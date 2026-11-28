@@ -68,6 +68,7 @@ nav:
       - Orchestrate agents: onboarding/09-orchestrate-agents.md
       - Adapt it: onboarding/10-adapt-it.md
       - Connect Telegram: onboarding/11-telegram.md
+      - Accept host commands on two machines: onboarding/12-host-commands.md
   - Reference:
       - Architecture: architecture.md
       - Your vault: vault.md
