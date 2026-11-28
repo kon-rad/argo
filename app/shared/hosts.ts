@@ -7,16 +7,51 @@ const unique = (values: string[]) => new Set(values).size === values.length;
 export const commandDefinition = z.strictObject({
   id, handler: z.literal('word-count'), minRamGiB: z.number().positive().optional(),
 });
+const ids = z.array(id).refine(unique, 'duplicate ID');
+const account = z.string().regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/);
+const repositoryDefinition = z.strictObject({
+  id, url: z.string().regex(/^github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/),
+  base: z.string().min(1).max(255),
+});
+const machineRepository = z.strictObject({
+  repo: id,
+  checkout: z.string().regex(/^\/[^\r\n\0]+$/).refine(path => !path.split('/').includes('..')),
+  githubIdentity: account,
+  credentialRef: id,
+  operations: z.array(z.enum(['read', 'push', 'pull-request'])).nonempty().refine(unique),
+});
+const agentGrant = z.strictObject({ id, commands: ids, githubIdentity: account.optional() });
 export const machineDefinition = z.strictObject({
   id, enabled: z.boolean(), slots: z.number().int().min(1).max(128),
   commands: z.array(id).refine(unique, 'duplicate command'),
   ramGiB: z.number().positive().optional(),
+  tools: ids.optional(),
+  servers: ids.optional(),
+  repositories: z.array(machineRepository)
+    .refine(rows => unique(rows.map(row => JSON.stringify([row.repo, row.githubIdentity.toLowerCase()]))),
+      'duplicate repository identity mapping').optional(),
   allowAgentSessions: z.boolean().optional(),
 });
 export const hostRegistry = z.strictObject({
   commands: z.array(commandDefinition), machines: z.array(machineDefinition),
+  agents: z.array(agentGrant).optional(), repositories: z.array(repositoryDefinition).optional(),
 }).superRefine((registry, ctx) => {
   const commands = registry.commands.map(record => record.id);
+  const repositories = (registry.repositories ?? []).map(record => record.id);
+  const agents = registry.agents ?? [];
+  const identities = new Set(agents.flatMap(agent => agent.githubIdentity ? [agent.githubIdentity.toLowerCase()] : []));
+  if (!unique(repositories) || !unique(agents.map(agent => agent.id)))
+    ctx.addIssue({ code: 'custom', message: 'duplicate repository or agent' });
+  for (const agent of agents)
+    for (const command of agent.commands)
+      if (!commands.includes(command)) ctx.addIssue({ code: 'custom', message: 'unknown agent command' });
+  for (const machine of registry.machines) {
+    for (const mapping of machine.repositories ?? []) {
+      if (!repositories.includes(mapping.repo)) ctx.addIssue({ code: 'custom', message: 'unknown repository' });
+      if (!identities.has(mapping.githubIdentity.toLowerCase()))
+        ctx.addIssue({ code: 'custom', message: 'unknown repository identity' });
+    }
+  }
   if (!unique(commands) || !unique(registry.machines.map(record => record.id)))
     ctx.addIssue({ code: 'custom', message: 'duplicate registry identity' });
   for (const machine of registry.machines)

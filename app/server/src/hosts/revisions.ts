@@ -9,7 +9,17 @@ export function registrySnapshot(input: HostRegistry) {
   const registry = hostRegistry.parse(input);
   registry.commands.sort(compareIds);
   registry.machines.sort(compareIds);
-  for (const machine of registry.machines) machine.commands.sort();
+  registry.agents?.sort(compareIds);
+  registry.repositories?.sort(compareIds);
+  for (const agent of registry.agents ?? []) agent.commands.sort();
+  for (const machine of registry.machines) {
+    machine.commands.sort();
+    machine.tools?.sort();
+    machine.servers?.sort();
+    for (const repository of machine.repositories ?? []) repository.operations.sort();
+    machine.repositories?.sort((a, b) => a.repo.localeCompare(b.repo, 'en')
+      || a.githubIdentity.localeCompare(b.githubIdentity, 'en'));
+  }
   return { registry, revision: digest(registry) };
 }
 

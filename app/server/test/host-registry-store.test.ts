@@ -74,3 +74,26 @@ it('holds the applied policy stable for a host action', async () => {
   });
   await pool.query('SELECT * FROM hc_registry_head FOR UPDATE NOWAIT');
 });
+
+it('normalizes policy ordering while revisions track effective grants', async () => {
+  const policy: HostRegistry = { ...initial,
+    agents: [{ id: 'writer', commands: ['words', 'count'], githubIdentity: 'sample-builder' }],
+    repositories: [{ id: 'engine', url: 'github.com/example/engine', base: 'main' }],
+    machines: [{ ...initial.machines[0]!, tools: ['node', 'git'], repositories: [
+      { repo: 'engine', checkout: '/srv/engine', githubIdentity: 'sample-builder', credentialRef: 'builder-key',
+        operations: ['push', 'read'] },
+    ] }],
+  };
+  const reordered: HostRegistry = { ...policy, commands: policy.commands.slice().reverse(),
+    agents: [{ ...policy.agents![0]!, commands: ['count', 'words'] }],
+    machines: [{ ...policy.machines[0]!, commands: ['words', 'count'], tools: ['git', 'node'],
+      repositories: [{ ...policy.machines[0]!.repositories![0]!, operations: ['read', 'push'] }] }],
+  };
+  const first = await store.preview(policy);
+  expect((await store.preview(reordered)).revision).toBe(first.revision);
+  expect((await store.preview({ ...policy, agents: [{ ...policy.agents![0]!, commands: ['count'] }] })).revision)
+    .not.toBe(first.revision);
+  expect((await store.preview({ ...policy, machines: [{ ...policy.machines[0]!, repositories: [
+    { ...policy.machines[0]!.repositories![0]!, operations: ['read'] },
+  ] }] })).revision).not.toBe(first.revision);
+});

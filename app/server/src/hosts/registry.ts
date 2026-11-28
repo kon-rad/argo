@@ -4,8 +4,8 @@ import type { Pool, PoolClient } from 'pg';
 import { HostServiceError } from './service.js';
 
 type Snapshot = { revision: string; registry: HostRegistry };
-type Section = 'commands' | 'machines';
-type Definition = HostRegistry[Section][number];
+type Section = keyof HostRegistry;
+type Definition = NonNullable<HostRegistry[Section]>[number];
 type Change = {
   section: Section;
   id: string;
@@ -24,9 +24,9 @@ function compile(candidate: unknown): Snapshot {
 
 function diff(before: HostRegistry | undefined, after: HostRegistry): Change[] {
   const changes: Change[] = [];
-  for (const section of ['commands', 'machines'] as const) {
+  for (const section of ['commands', 'machines', 'agents', 'repositories'] as const) {
     const prior = new Map<string, Definition>((before?.[section] ?? []).map(row => [row.id, row]));
-    const next = new Map<string, Definition>(after[section].map(row => [row.id, row]));
+    const next = new Map<string, Definition>((after[section] ?? []).map(row => [row.id, row]));
     for (const id of [...new Set([...prior.keys(), ...next.keys()])].sort()) {
       const oldRecord = prior.get(id) ?? null;
       const newRecord = next.get(id) ?? null;

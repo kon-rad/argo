@@ -103,3 +103,38 @@ may have started and the terminal receipt is missing, the run becomes
 matching terminal evidence. Inspect the effect at its destination before
 authorizing any fresh submission. Legacy workers retain their original lease
 format during rollout. Drain them before upgrading to durable recovery.
+
+## Agent grants and repository access
+
+The registry compiler reads two optional scheduling fields from each private
+agent roster file. The filename supplies the agent ID. `host_commands` is the
+list of command IDs the agent may request, and `github_identity` is the account
+identity required for repository work. Persona prose and other roster fields
+do not enter the applied registry revision. Unknown command IDs and malformed
+identities make preview fail closed.
+
+Repository definitions come from the private `repos/` directory. The filename
+supplies the repository ID, `url` uses the redacted `github.com/owner/repo`
+form, and `base` names the protected base branch (default `main`). A machine
+may map that ID to a local checkout and a logical credential reference:
+
+```yaml
+repositories:
+  - repo: sample-engine
+    checkout: /srv/sample-engine
+    githubIdentity: sample-builder
+    credentialRef: sample-builder-key
+    operations: [read, push, pull-request]
+```
+
+`operations` accepts only `read`, `push`, and `pull-request`. The identity must
+also be declared by an agent's `github_identity`; a repository ID must exist in
+`repos/`. `credentialRef` is a lookup key only. Keep the credential itself in
+the machine's protected credential store. The optional machine fields `tools`
+and `servers` are lists of logical capability IDs and grant no repository or
+command authority by themselves.
+
+Preview and apply the complete registry after any policy edit. Definition and
+list ordering are normalized, so reordering equivalent policy preserves its
+revision. Adding or removing a command grant, repository permission, identity
+mapping, or other effective policy changes the deterministic revision.
