@@ -2,9 +2,9 @@
 
 Status: **pilot, owner-only**. This is the canonical acceptance runbook for the
 `host-pilot` module at engine revision
-`d23796a713e9397d48a5153a798f894eeaeaff8c`. It uses only commands and HTTP
-routes present at that revision. It does not deploy, enroll, revoke or change a
-live installation by itself.
+`b973139ad3b77ef3c9c5cde40bfa6557feae0785`. It uses only commands and HTTP
+routes reachable at that revision. It does not deploy, enroll, revoke or change
+a live installation by itself.
 
 The pilot lets a signed-in owner submit a bounded text file to the board server.
 One of two enrolled workers downloads and verifies the file, counts its words,
@@ -19,27 +19,30 @@ that their installed engine does not contain.
 | Capability | Revision prerequisite | Acceptance status |
 |---|---|---|
 | YAML generator, registry preview/apply, owner HTTP API, foreground worker, artifacts, durable receipts and revocation | `d23796a713e9397d48a5153a798f894eeaeaff8c` or later | Available in this runbook |
-| `secondbrain host-command list`, `describe`, `stage`, `submit-file`, `status`, `download` | Unmerged reference `d48b2d9222d01c0bb3e7fca3c44fde4141979ded` | Gate. Do not use on the audited revision |
-| `secondbrain host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Unmerged reference `ff90783ab676d80f0d5a4ffda07877f16b680114` | Gate. Do not use on the audited revision |
+| `secondbrain host-command list`, `describe`, `submit`, `status`, `result` | Source landed through `21a32c47d032ef03467a9f3c6fee1d7996056b05`, but `app/server/src/addons/host-pilot/manifest.ts` does not register `cli-host-command.js` at the audited revision | Gate. The launcher cannot invoke it |
+| `secondbrain host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Source landed through `b973139ad3b77ef3c9c5cde40bfa6557feae0785`, but the same manifest does not register `cli-host.js` at the audited revision | Gate. The launcher cannot invoke it |
 | Agent identity, agent command grants, ticket-bound submission, filtered discovery, attempt logs and an explicit reconcile/retry operation | No implementation in the audited revisions above | Gate. Owner HTTP calls are not agent acceptance |
 | Host Commands web page | Historical onboarding work only, not the audited revision | Gate. Inspect HTTP evidence instead |
 
-The two unmerged revisions are references, not upgrade instructions. Do not
-merge or deploy them to complete this checklist. Repeat this source audit after
-upgrading: the feature manifest must name the CLI entry, the launcher must expose
-it, and the referenced route or handler must exist in the same revision.
+The two CLI implementations are source references, not usable commands at this
+revision. Do not bypass the feature manifest or call compiled entry files to
+complete this checklist. Repeat this source audit after upgrading: the feature
+manifest must name the CLI entry, the launcher must expose it, and the
+referenced route or handler must exist in the same revision.
 
 The shipped instructions trace to these implementation points at the audited
 revision:
 
 | Instruction | Implementation |
 |---|---|
-| `secondbrain host-config` | `app/server/src/cli-host-config.ts`, registered by `addons/host-pilot/manifest.ts` |
-| `secondbrain host-worker` | `app/server/src/cli-host-worker.ts`, `hosts/worker.ts` and the same manifest |
-| Registry preview and apply | `addons/host-pilot/routes.ts` and `hosts/registry.ts` |
-| Enroll, submit, poll, start, finish, status and revoke | `addons/host-pilot/routes.ts` and `hosts/service.ts` |
-| Input and output transfer with SHA-256 | `hosts/artifacts.ts` and `hosts/artifact-worker.ts` |
-| Restart receipts and unknown outcomes | `hosts/receiptJournal.ts`, `hosts/worker.ts` and `hosts/service.ts` |
+| `secondbrain host-config` | `app/server/src/cli-host-config.ts`, registered by `app/server/src/addons/host-pilot/manifest.ts` |
+| `secondbrain host-worker` | `app/server/src/cli-host-worker.ts`, `app/server/src/hosts/worker.ts` and the same manifest |
+| Gated owner CLI | `app/server/src/cli-host-command.ts` and `app/server/src/hosts/owner-client.ts`; absent from the manifest |
+| Gated managed worker CLI | `app/server/src/cli-host.ts` and `app/server/src/hosts/lifecycle.ts`; absent from the manifest |
+| Registry preview and apply | `app/server/src/addons/host-pilot/routes.ts` and `app/server/src/hosts/registry.ts` |
+| Enroll, submit, poll, start, finish, status and revoke | `app/server/src/addons/host-pilot/routes.ts` and `app/server/src/hosts/service.ts` |
+| Input and output transfer with SHA-256 | `app/server/src/hosts/artifacts.ts` and `app/server/src/hosts/artifact-worker.ts` |
+| Restart receipts and unknown outcomes | `app/server/src/hosts/receiptJournal.ts`, `app/server/src/hosts/worker.ts` and `app/server/src/hosts/service.ts` |
 
 ## Before machine A and machine B
 
