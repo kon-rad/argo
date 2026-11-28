@@ -4,7 +4,16 @@ Use the optional `host-pilot` module to send a word-count request from the board
 
 ## Configure the server
 
-Create these files in your private vault. Each filename must match its definition's ID. Both directories must exist. The worker supports the built-in `word-count` handler.
+After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
+
+```sh
+secondbrain host-config machine sample-host
+secondbrain host-config command count-words --handler word-count
+```
+
+Each command prints the path it created in the vault. Running it again reports that the definition already exists and preserves owner edits. For another machine, supply its own ID. A vault with the legacy aggregate machine roster must migrate it before using this generator.
+
+The command definition generated for this example is shown below.
 
 `.agents/org/config/commands/count-words.yaml`
 
@@ -12,6 +21,8 @@ Create these files in your private vault. Each filename must match its definitio
 id: count-words
 handler: word-count
 ```
+
+The generated machine starts disabled, with one slot and an empty command list. To allow this host to count words, edit its file to the following values before previewing and applying.
 
 `.agents/org/config/machines/sample-host.yaml`
 
@@ -67,6 +78,20 @@ A service uses the local enrollment file directly. The service definition contai
 ## Worker lifecycle and limitations
 
 The worker sends its bearer credential to `POST /poll`, `POST /start` and `POST /finish` under the same prefix. An enabled worker takes an eligible request when a slot is free. The server records a reservation, a start receipt and a terminal result. A lost or disconnected process can leave a reserved or running request that needs operator investigation.
+
+## Run a command from the owner CLI
+
+Set `SECONDBRAIN_OWNER_SESSION_FILE` to the path of a user-owned file readable only by its owner (mode 0600). Supply the signed-in owner's origin and session cookie as two JSON string fields, `origin` and `cookie`. The cookie field contains the single session cookie name/value pair. Store the file outside the vault. The CLI sends it only to that origin, requires HTTPS except on loopback, and refuses redirects.
+
+```sh
+secondbrain host-command list
+secondbrain host-command describe count-words
+printf 'one two three' | secondbrain host-command submit count-words example-1
+secondbrain host-command status <run-id>
+secondbrain host-command result <run-id>
+```
+
+List and describe read the applied registry revision. Submit reads text from stdin and returns a run ID. After a lost response, reuse the same request key and text. Result exits unsuccessfully until the run has succeeded.
 
 
 ## Count a private text file
