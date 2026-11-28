@@ -54,13 +54,18 @@ describe('secondbrain doctor', () => {
   });
 
   it('fails on a schema-invalid settings file and names the section and field', () => {
-    const vault = mkdtempSync(join(tmpdir(), 'sb-doctor-'));
-    writeFileSync(join(vault, 'secondbrain.json'), JSON.stringify({ socialMetrics: { staleHours: -1 } }));
+    // The path may contain the invalid value; only the validation message must redact it.
+    const vault = mkdtempSync(join(tmpdir(), 'sb-doctor-1-'));
+    const settingsPath = join(vault, 'secondbrain.json');
+    writeFileSync(settingsPath, JSON.stringify({ socialMetrics: { staleHours: -1 } }));
     const check = checkSettings(vault);
     expect(check.ok).toBe(false);
     expect(healthy([check])).toBe(false);
-    expect(check.detail).toContain('socialMetrics.staleHours');
-    expect(check.detail).not.toContain('-1');
+    const prefix = `${settingsPath} has invalid settings: `;
+    expect(check.detail.startsWith(prefix)).toBe(true);
+    const validationMessage = check.detail.slice(prefix.length);
+    expect(validationMessage).toContain('socialMetrics.staleHours');
+    expect(validationMessage).not.toContain('-1');
   });
 
   it('passes when the optional settings file is missing', () => {
