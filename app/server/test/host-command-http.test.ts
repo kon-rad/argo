@@ -15,7 +15,9 @@ import { codeAt, currentStep, generateSecret } from '../src/auth/totp.js';
 import { ReceiptJournal } from '../src/hosts/receiptJournal.js';
 import { runHostCommandOnce } from '../src/hosts/worker.js';
 
-it('takes an authenticated owner request through an enrolled HTTP worker to a verified result', async () => {
+it.each(['token', 'enrolled'] as const)('takes an authenticated owner request through a %s HTTP worker to a verified result', async (mode) => {
+  // Each case represents a fresh installation, with its own owner TOTP secret.
+  await pool.query('DELETE FROM auth_totp_state');
   const vaultRoot = await mkdtemp(join(tmpdir(), 'host-http-'));
   try {
     const machine = randomUUID();
@@ -43,6 +45,11 @@ it('takes an authenticated owner request through an enrolled HTTP worker to a ve
     await owner.post(api + 'registry/apply').set('Origin', origin).send(apply).expect(400);
     await writeFile(configFile, 'id: count\nhandler: word-count\n');
     await owner.post(api + 'registry/apply').set('Origin', origin).send(apply).expect(200);
+    await request(app).get(api + 'commands').expect(401);
+    const catalog = await owner.get(api + 'commands').expect(200);
+    expect(catalog.body).toMatchObject({ revision: apply.revision, commands: [{ id: 'count', handler: 'word-count' }] });
+    await owner.get(api + 'commands/count').expect(200, { revision: apply.revision, command: catalog.body.commands[0] });
+    await owner.get(api + 'commands/missing').expect(404);
     // An unapplied edit cannot change live scheduling, even across app restarts.
     await writeFile(configFile, 'id: count\nhandler: unknown\n');
     await owner.post(api + 'registry/preview').set('Origin', origin).expect(400);
@@ -62,8 +69,14 @@ it('takes an authenticated owner request through an enrolled HTTP worker to a ve
       if (!address || typeof address === 'string') throw new Error('missing port');
       const url = 'http://127.0.0.1:' + address.port;
       const worker = fileURLToPath(new URL('../src/cli-host-worker.ts', import.meta.url));
-      const child = promisify(execFile)(process.execPath, ['--import', 'tsx', worker, url, '--once'], {
-        env: { PATH: process.env.PATH, SECONDBRAIN_HOST_STATE_DIR: join(vaultRoot, 'receipts'), SECONDBRAIN_HOST_TOKEN: enrolled.body.token },
+      if (mode === 'enrolled') {
+        const dir = join(vaultRoot, '.config', 'secondbrain', 'host-worker');
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        await writeFile(join(dir, 'enrollment.json'), JSON.stringify({ ...enrolled.body, origin: url }), { mode: 0o600 });
+      }
+      const child = promisify(execFile)(process.execPath, ['--import', 'tsx', worker, mode === 'enrolled' ? '--enrolled' : url, '--once'], {
+        env: { PATH: process.env.PATH, HOME: vaultRoot, SECONDBRAIN_HOST_STATE_DIR: join(vaultRoot, 'receipts'),
+          ...(mode === 'token' ? { SECONDBRAIN_HOST_TOKEN: enrolled.body.token } : {}) },
         timeout: 15_000,
       });
       await child;
