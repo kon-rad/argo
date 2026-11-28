@@ -26,6 +26,7 @@ const Schema = z.object({
   // Supplied to the separately launched host worker.
   SECONDBRAIN_HOST_STATE_DIR: z.string().optional(),
   SECONDBRAIN_HOST_TOKEN: z.string().optional(),
+  SECONDBRAIN_OWNER_SESSION_FILE: z.string().optional(),
   GH_TOKEN: z.string().optional(),
   // Structured settings path, absolute or relative to VAULT_ROOT.
   SECONDBRAIN_SETTINGS: z.string().optional(),
