@@ -17,7 +17,7 @@ async function fixture(policy = MANAGED_POLICY) {
   return { f, service, plan, root: join(f.base, 'managed') };
 }
 
-describe('Vera review: skills transport and lifecycle', () => {
+describe('skills transport and lifecycle', () => {
   it.each(['node_modules/credentials.json', '__pycache__/hidden.txt', '.git/extra'])('refuses unhashed bundle member %s before changing an existing view', async (path) => {
     const { plan, root } = await fixture();
     syncViews(root, plan, { env: { PATH: '' } });
@@ -54,7 +54,7 @@ describe('Vera review: skills transport and lifecycle', () => {
     syncViews(root, plan, { env: { PATH: '' } });
     const before = readCurrent(root, 'alpha', 'zen-agent').dir;
     write(join(f.vault, '.agents', 'skills', 'report', 'SKILL.md'), skillMd('report', 'Updated report.'));
-    sh(f.vault, 'add', '-A'); sh(f.vault, 'commit', '-qm', 'fixture reviewed source update');
+    sh(f.vault, 'add', '-A'); sh(f.vault, 'commit', '-qm', 'fixture source update');
     service.invalidate();
     const state = await service.current();
     const next = planViews(state.catalog, state.policy, state.roster, { agents: ['alpha'] });

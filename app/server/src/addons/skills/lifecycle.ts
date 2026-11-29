@@ -16,16 +16,13 @@ import type { Roster } from './roster.js';
  * folders of the vault: drafts (packages being edited, never in a skill root, so never active) and
  * proposed changes (a target package and/or policy file plus the base digests they were made against).
  * Nothing becomes active here. `applyChange` (CLI) commits a proposed change on a new branch in a
- * temporary Git worktree, leaving the owner's checkout untouched, for the vault's normal review route.
+ * temporary Git worktree, leaving the owner's checkout untouched, for the owner's normal merge route.
  * Source packages are never deleted: removal is a policy state plus removal from managed deployments.
  */
 
 export class LifecycleError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
-
-export interface ReviewReceipt { repo: string; base: string; head: string; merged: string; branch: string }
-export type ReviewReceiptProvider = (repo: string) => Promise<ReviewReceipt[]>;
 
 export interface LifecycleContext {
   vaultRoot: string;
@@ -40,8 +37,6 @@ export interface LifecycleContext {
   /** Hosts' acknowledged views, for "affected hosts". */
   observed: { host: string; agent: string; runtime: string; skills: string[] }[];
   observationsAvailable?: boolean;
-  /** Trusted server-side accepted review receipts, never proposal/client input. Missing evidence stays pending. */
-  reviewReceipts?: ReviewReceiptProvider;
 }
 
 export const RUNNING_SESSIONS = 'Changes apply to new runs after the change is merged and machines are synced. Sessions already running keep what they loaded: zen-agent runs keep their pinned snapshot until they end, and other runtimes keep instructions already in context. Stop or restart a session to drop a revoked skill; a machine that is offline keeps its last deployment until it syncs.';
@@ -563,7 +558,7 @@ function occupied(path: string): boolean {
 }
 
 /** Check the actual accepted aggregate, since ancestry alone also includes commits later reverted. */
-async function reviewedTargetsMatch(top: string, revision: string, stored: StoredChange, packagePath: string | null, policyPath: string | null): Promise<boolean> {
+async function targetsMatch(top: string, revision: string, stored: StoredChange, packagePath: string | null, policyPath: string | null): Promise<boolean> {
   if (stored.hasPackage) {
     if (!packagePath || !stored.preview.targetDigest) return false;
     const tree = await treeAt(top, revision, packagePath);
@@ -601,32 +596,13 @@ async function mergedProvenance(ctx: LifecycleContext, stored: StoredChange): Pr
   const tip = (await git(top, ['rev-parse', '--verify', `${defaultRef}^{commit}`]))?.trim();
   const head = (await git(top, ['rev-parse', '--verify', 'HEAD^{commit}']))?.trim();
   if (!tip || head !== tip || (await git(top, ['merge-base', '--is-ancestor', stored.commit, tip])) === null) return false;
-  const remote = (await git(top, ['remote', 'get-url', 'origin']))?.trim() ?? '';
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote);
-  if (!match || !ctx.reviewReceipts) return false;
-  const repo = match[1]!.toLowerCase();
-  let receipts: ReviewReceipt[];
-  try { receipts = await ctx.reviewReceipts(repo); } catch { return false; }
   const packagePath = stored.hasPackage && stored.targetPath
     ? stored.kind === 'create' ? toPosix(relative(realpathSync(top), realpathSync(join(ctx.vaultRoot, stored.targetPath)))) : stored.targetPath
     : null;
   const policyPath = stored.hasPolicy ? toPosix(relative(realpathSync(top), realpathSync(ctx.policyFile))) : null;
   if ((stored.hasPackage && !packagePath) || (stored.hasPolicy && !policyPath)) return false;
-  let approved = false;
-  for (const receipt of receipts) {
-    if (receipt.repo.toLowerCase() !== repo || receipt.branch !== defaultRef.slice('refs/remotes/origin/'.length) || ![receipt.base, receipt.head, receipt.merged].every(sha => /^[0-9a-f]{40,64}$/.test(sha))) continue;
-    if ((await git(top, ['merge-base', '--is-ancestor', receipt.base, receipt.head])) === null ||
-        (await git(top, ['merge-base', '--is-ancestor', stored.commit, receipt.head])) === null ||
-        (await git(top, ['merge-base', '--is-ancestor', receipt.head, receipt.merged])) === null ||
-        (await git(top, ['merge-base', '--is-ancestor', receipt.merged, tip])) === null) continue;
-    // A later unrelated review must not approve an apply commit already present in its base.
-    const introduced: string | undefined = (await git(top, ['merge-base', stored.commit, receipt.base]))?.trim();
-    if (!introduced || introduced === stored.commit) continue;
-    if (!await reviewedTargetsMatch(top, receipt.head, stored, packagePath, policyPath) ||
-        (receipt.merged !== receipt.head && !await reviewedTargetsMatch(top, receipt.merged, stored, packagePath, policyPath))) continue;
-    approved = true; break;
-  }
-  if (!approved) return false;
+  if (!await targetsMatch(top, stored.commit, stored, packagePath, policyPath) ||
+      !await targetsMatch(top, tip, stored, packagePath, policyPath)) return false;
   const paths = [packagePath, policyPath].filter((path): path is string => path !== null);
   const dirty = await git(top, ['status', '--porcelain=v1', '--untracked-files=all', '--', ...paths]);
   return dirty === '';
@@ -643,7 +619,7 @@ export async function listChanges(ctx: LifecycleContext): Promise<Change[]> {
 /**
  * Commit a proposed change on a new branch `skills/<id>` through a temporary worktree. The owner's
  * checkout and its branch are not touched; nothing is pushed or merged. The result is a branch for the
- * vault's normal review; the change goes live when that branch is merged and machines sync.
+ * owner's normal merge route; the change goes live when that branch is merged and machines sync.
  */
 export async function applyChange(ctx: LifecycleContext, id: string, opts: { message?: string } = {}): Promise<{ branch: string; commit: string; worktreeFiles: string[] }> {
   const stored = readStored(ctx, id);

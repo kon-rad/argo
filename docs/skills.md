@@ -171,9 +171,9 @@ The default managed root is `~/.local/share/secondbrain/skills` (`skills.managed
 
 ### Policy approval and online authorization
 
-A valid local policy is an inspection proposal, not deployment authority. Before `pack` or `sync` (including `--dry-run`), the CLI contacts the canonical HTTPS server using a live device token. The server reloads its clean, tracked, committed default-branch policy and requires an accepted Vera review receipt or an explicit owner approval for that exact repository, path, revision and digest. The accepted review must actually introduce the policy change after its recorded base and preserve its exact blob on merge; an unrelated later PR cannot approve policy already present in its base. Lifecycle merge evidence likewise must introduce the recorded apply commit. It resolves the requested agents/runtimes itself and compares the complete plan fingerprint. A serialized bundle cannot grant itself authority by carrying a reviewed flag or copied receipt.
+A valid local policy is an inspection proposal, not deployment authority. Before `pack` or `sync` (including `--dry-run`), the CLI contacts the canonical HTTPS server using a live device token. The server reloads its clean, tracked, committed default-branch policy and requires explicit owner approval for that exact repository, path, revision and digest. It resolves the requested agents and runtimes itself and compares the complete plan fingerprint. A serialized bundle cannot grant itself authority by carrying a copied receipt.
 
-When the policy has no accepted review receipt, the authenticated owner can approve its exact committed version through the owner-only API or from a trusted database-owning operator session:
+The authenticated owner approves the policy's exact committed version through the owner-only API or from a trusted database-owning operator session:
 
 ```sh
 secondbrain skills approve-policy --digest "$POLICY_DIGEST" --revision "$POLICY_REVISION" --source "owner approval reference" --reviewer "$OWNER_ID"
@@ -362,6 +362,6 @@ Flat source folders remain visible as invalid packages when SKILL.md is missing.
 
 Sync prepares every selected view before switching any active link. A preparation or switch failure rolls back all selected links and repaired stores; pruning and collection follow a successful transaction. Verified installations with missing declared binaries or environment variables report not-ready (Needs setup), not current. Missing names stay visible, and a later inspection can establish readiness without reinstalling files. No prerequisites are installed automatically.
 
-Matching source bytes alone leave a proposal pending. Live requires a recorded apply commit, a clean default tracking tip, and a trusted accepted review receipt whose accepted and merged trees contain the exact previewed package and policy digests. Generic or offline installations without that evidence may remain pending after a merge. This source status does not claim machine adoption. Exported policy bytes are digest-checked, parsed and compared with the preview before apply; unsupported private roots fail create preview immediately.
+Matching source bytes alone leave a proposal pending. Live requires a recorded apply commit, a clean default tracking tip and exact previewed package and policy digests at that tip. This source status does not claim machine adoption. Exported policy bytes are digest-checked, parsed and compared with the preview before apply; unsupported private roots fail create preview immediately.
 
 Skills routes show a loading message while their code is fetched. Draft conflicts retain both local text and executable mode. If another client removed the file, explicit recreate uses the absent-file version token; discard is also explicit.
