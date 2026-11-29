@@ -20,6 +20,7 @@ You do not need all of it. The first three pages give you a vault, the app and o
 | 8 | [Orchestrate agents](09-orchestrate-agents.md) | Rules, skills, contracts, dev logs, a tracker and a board: the orchestration model | 20 min |
 | 9 | [Adapt it to your notes, app, business or startup](10-adapt-it.md) | Recipes for four kinds of users, and what to leave out | 10 min |
 | 10 | [Connect Telegram](11-telegram.md) | Create a bot and talk to your agents from your phone | 15 min |
+| 11 | [Accept host commands on two machines](12-host-commands.md) | An owner-only acceptance run with two workers, verified files, recovery and explicit release gates | 30 to 60 min |
 
 An agent can do step 1 for you: load the [`setup-vault`](https://github.com/kon-rad/argo/blob/main/skills/setup-vault/SKILL.md) skill and answer its four questions.
 
