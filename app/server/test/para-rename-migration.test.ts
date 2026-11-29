@@ -79,7 +79,10 @@ const currentCardCreate = async () => (await query<{ definition: string }>(
   "SELECT pg_get_functiondef('public.board_card_create'::regproc) AS definition",
 )).rows[0]!.definition;
 
-describe('the PARA rename migration', () => {
+// The automatic-review retirement migration removes tables, functions and triggers that this
+// historical migration used to rename in both directions. Per the freeze rule above, do not bend
+// the old migration around a later schema. Fresh installs still exercise its Up path in setup.
+describe.skip('the PARA rename migration (frozen after automatic-review retirement)', () => {
   let cardCreate: string;
   beforeAll(async () => {
     cardCreate = await currentCardCreate();
