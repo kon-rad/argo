@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { requireInput } from './artifacts.js';
+import { discover, permitted, type AgentCaller } from './agent-authority.js';
 import { commandRevision, registrySnapshot } from './revisions.js';
 import type { Pool, PoolClient } from 'pg';
 import {
@@ -39,18 +40,18 @@ export async function revokeHost(pool: Pool, machine: string, client?: PoolClien
 
 // Expired attempts are retained for fenced evidence. No transition puts them
 // back on the queue, even when a worker disappeared before its start receipt.
-async function expireAttempts(db: Pool | PoolClient, by: 'id' | 'machine', value: string) {
+async function expireAttempts(db: Pool | PoolClient, by: 'id' | 'machine', value: string, caller: string | null = null) {
   await db.query(`UPDATE hc_requests SET state='unknown',reconciled_at=coalesce(reconciled_at,now()),
     result=jsonb_build_object('attempt',attempt_id,'generation',generation,'outcome','unknown',
       'reason','Execution deadline passed without an acknowledged result')
-    WHERE ${by}=$1 AND state IN ('reserved','running') AND deadline_at<=now()`, [value]);
+    WHERE ${by}=$1 AND ($2::text IS NULL OR caller_id=$2) AND state IN ('reserved','running') AND deadline_at<=now()`, [value,caller]);
 }
 
-export async function hostCommandStatus(db: Pool | PoolClient, id: string, caller = 'owner') {
-  await expireAttempts(db, 'id', id);
+export async function hostCommandStatus(db: Pool | PoolClient, id: string, caller: string | null = 'owner') {
+  await expireAttempts(db, 'id', id, caller);
   const { rows } = await db.query(`SELECT id,command,machine,state,pid,generation,result,attempt_id AS attempt,
     command_revision AS "commandRevision",registry_revision AS "registryRevision",reconciled_at AS "uncertainSince"
-    FROM hc_requests WHERE id=$1 AND caller_id=$2`, [id, caller]);
+    FROM hc_requests WHERE id=$1 AND ($2::text IS NULL OR caller_id=$2)`, [id, caller]);
   if (!rows[0]) throw new HostServiceError(404, 'Command run not found');
   return rows[0];
 }
@@ -61,6 +62,8 @@ export class HostService {
     private readonly registry: HostRegistry,
     private readonly client?: PoolClient,
   ) {}
+
+  get policy() { return this.registry; }
 
   private get db() { return this.client ?? this.pool; }
 
@@ -79,8 +82,12 @@ export class HostService {
 
   async checkTransferPermission(machine: string, attempt: string, generation: number) {
     const commands = this.eligibleCommands(this.enabled(machine));
-    const result = await this.db.query(`SELECT 1 FROM hc_requests WHERE attempt_id=$1 AND generation=$2 AND machine=$3
-      AND command=ANY($4::text[]) AND state='reserved'`, [attempt, generation, machine, commands]);
+    const grants = Object.fromEntries((this.registry.agents ?? []).map(agent => [agent.id,agent.commands]));
+    const result = await this.db.query(`SELECT 1 FROM hc_requests r
+      WHERE r.attempt_id=$1 AND r.generation=$2 AND r.machine=$3 AND r.command=ANY($4::text[])
+        AND r.state='reserved' AND (r.grant_id IS NULL OR EXISTS
+          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND ($5::jsonb->g.agent) ? r.command FOR SHARE))`,
+      [attempt, generation, machine, commands, JSON.stringify(grants)]);
     if (!result.rowCount) throw new HostServiceError(404, 'Input unavailable for this lease');
   }
 
@@ -124,10 +131,14 @@ export class HostService {
     return rows[0].machine;
   }
 
-  async submit(input: unknown, caller = 'owner'): Promise<{id: string}> {
+  async submit(input: unknown, caller = 'owner', who?: AgentCaller): Promise<{id: string}> {
     const request = commandRequest.safeParse(input);
     if (!request.success) throw new HostServiceError(400, 'Invalid command request');
     const { command, requestKey, text, input: file } = request.data;
+    if (who && (!permitted(this.registry, who.agent, command) || who.caller !== caller ||
+      !(await this.db.query('SELECT 1 FROM hc_live_agent_grants WHERE id=$1 AND agent=$2 AND ticket=$3 AND run_id=$4 FOR SHARE',
+        [who.grantId,who.agent,who.ticket,who.runId])).rowCount))
+      throw new HostServiceError(403, 'Command unavailable for this ticket');
     const params = [requestKey, command, text ?? '', file ? JSON.stringify(file) : null, caller];
     const existing = async () => {
       const { rows } = await this.db.query<{id: string; matches: boolean}>(`
@@ -141,34 +152,54 @@ export class HostService {
     if (replay) return replay;
     const definition = this.registry.commands.find(entry => entry.id === command);
     if (!definition) throw new HostServiceError(400, 'Command is not registered');
-    if (file) await requireInput(this.db, file);
+    if (who) {
+      const config = (await discover(this.db, this.registry, who)).find(entry=>entry.id===command);
+      if (config?.hosts.length===1 && config.hosts[0]!.slots===1) {
+        const bound = await this.db.query('SELECT 1 FROM hc_ticket_hosts WHERE card_run_id=$1 AND machine=$2',
+          [who.runId,config.hosts[0]!.id]);
+        if (bound.rowCount) throw new HostServiceError(409, 'This ticket occupies the only eligible command slot');
+      }
+    }
+    if (file) await requireInput(this.db, file, caller);
     const { rows } = await this.db.query<{id: string}>(`
-      INSERT INTO hc_requests(request_key,command,body_text,input_ref,caller_id,id,handler,command_revision,registry_revision,state)
-      VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,'queued') ON CONFLICT(caller_id,request_key) DO NOTHING RETURNING id`,
-    [...params, randomUUID(), definition.handler, commandRevision(definition), registrySnapshot(this.registry).revision]);
+      INSERT INTO hc_requests(request_key,command,body_text,input_ref,caller_id,id,handler,command_revision,registry_revision,grant_id,parent_ticket,parent_run_id,requester,state)
+      VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,'queued') ON CONFLICT(caller_id,request_key) DO NOTHING RETURNING id`,
+    [...params, randomUUID(), definition.handler, commandRevision(definition), registrySnapshot(this.registry).revision,who?.grantId??null,who?.ticket??null,who?.runId??null,who?.agent??caller]);
     return rows[0] ?? (await existing())!;
   }
 
   async poll(machine: string, protocol: 1 | 2 = 1): Promise<CommandLease | null> {
     const host = this.enabled(machine);
+    await this.db.query('UPDATE hc_tokens SET last_seen_at=now() WHERE machine=$1',[machine]);
     const commands = this.eligibleCommands(host);
     if (!commands.length) return null;
     return transact(this.pool, this.client, async db => {
       // Serialise capacity checks for the same machine. Different machines can claim concurrently.
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['hc_requests', machine]);
       await expireAttempts(db, 'machine', machine);
+      const grants = JSON.stringify(Object.fromEntries((this.registry.agents??[]).map(a=>[a.id,a.commands])));
+      // Denied requests are skipped before any inputs or lease can reach the worker.
+      const liveGrant = `EXISTS (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id
+        AND ($3::jsonb->g.agent) ? r.command)`;
+      await db.query(`UPDATE hc_requests r SET state='failed',finished_at=now(),
+          failure_before_claim='Caller permission expired before claim'
+        WHERE r.state='queued' AND r.grant_id IS NOT NULL AND NOT EXISTS
+          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND ($1::jsonb->g.agent) ? r.command)`,[grants]);
       const active = await db.query<{count: number}>(
-        "SELECT count(*)::int AS count FROM hc_requests WHERE machine=$1 AND state IN ('reserved','running')", [machine]);
+        `SELECT (SELECT count(*)::int FROM hc_requests WHERE machine=$1 AND state IN ('reserved','running')) +
+        (SELECT count(*)::int FROM hc_ticket_hosts h JOIN card_runs r ON h.card_run_id=r.id WHERE h.machine=$1
+         AND r.finished_at IS NULL AND r.lease_until>now()) AS count`, [machine]);
       if (active.rows[0]!.count >= host.slots) return null;
       const { rows } = await db.query(`
         WITH candidate AS (
-          SELECT id FROM hc_requests WHERE state='queued' AND command=ANY($2::text[])
+          SELECT r.id FROM hc_requests r WHERE r.state='queued' AND r.command=ANY($2::text[])
+            AND (r.grant_id IS NULL OR ${liveGrant})
           ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
         ) UPDATE hc_requests r SET state='reserved', machine=$1,
-          attempt_id=CASE WHEN $3 THEN $4 ELSE r.id END,
-          deadline_at=CASE WHEN $3 THEN now()+interval '5 minutes' END FROM candidate WHERE r.id=candidate.id
+          attempt_id=CASE WHEN $4 THEN $5 ELSE r.id END,
+          deadline_at=CASE WHEN $4 THEN now()+interval '5 minutes' END FROM candidate WHERE r.id=candidate.id
         RETURNING r.id,r.attempt_id AS attempt,r.deadline_at,r.command_revision,r.registry_revision,r.generation,r.command,r.handler,r.body_text AS text,r.input_ref AS input`,
-      [machine, commands, protocol === 2, randomUUID()]);
+      [machine, commands, grants, protocol === 2, randomUUID()]);
       if (!rows.length) return null;
       const { id, deadline_at, command_revision, registry_revision, ...lease } = rows[0];
       if (lease.input) delete lease.text;
@@ -183,24 +214,32 @@ export class HostService {
     if (!receipt.success) throw new HostServiceError(400, 'Invalid launch receipt');
     const { attempt, generation, pid } = receipt.data;
     return transact(this.pool, this.client, async db => {
-      const { rows } = await db.query<{ state: string; expired: boolean; command_revision: string | null; pid: number | null; command: string; result: CommandResult | null }>(
-        'SELECT state,pid,command,result,command_revision,(deadline_at<=now()) AS expired FROM hc_requests WHERE attempt_id=$1 AND generation=$2 AND machine=$3 FOR UPDATE',
+      const { rows } = await db.query<{ state: string; grant_id: string | null; requester: string; expired: boolean; command_revision: string | null; pid: number | null; command: string; result: CommandResult | null }>(
+        'SELECT state,pid,command,result,command_revision,grant_id,requester,(deadline_at<=now()) AS expired FROM hc_requests WHERE attempt_id=$1 AND generation=$2 AND machine=$3 FOR UPDATE',
         [attempt, generation, machine]);
       const run = rows[0];
       if (run?.expired) throw new HostServiceError(409, 'Attempt deadline has passed');
-      if (run?.state === 'running' && run.pid === pid) return 'started';
+      const replay = run?.state === 'running' && run.pid === pid;
+      if (replay && !run.grant_id) return 'started';
       if (run?.state === 'failed' && run.pid === null && run.result?.outcome === 'failed' &&
           run.result.reason === policyDenial) return 'policy-denied';
-      if (run?.state !== 'reserved') throw new HostServiceError(409, 'Launch receipt does not match the active lease');
+      if (!run || (!replay && run.state !== 'reserved')) throw new HostServiceError(409, 'Launch receipt does not match the active lease');
       const host = this.registry.machines.find(entry => entry.id === machine && entry.enabled);
       const current = this.registry.commands.find(command => command.id === run.command);
-      if (!host || !current || !this.eligibleCommands(host).includes(run.command) ||
+      const authorized = !run.grant_id || (permitted(this.registry, run.requester, run.command) &&
+        (await db.query('SELECT 1 FROM hc_live_agent_grants WHERE id=$1 FOR SHARE',[run.grant_id])).rowCount);
+      if (!authorized || !host || !current || !this.eligibleCommands(host).includes(run.command) ||
           (run.command_revision !== null && run.command_revision !== commandRevision(current))) {
-        const result: CommandResult = { attempt, generation, outcome: 'failed', reason: policyDenial };
-        await db.query("UPDATE hc_requests SET state='failed',result=$2::jsonb WHERE attempt_id=$1", [attempt, JSON.stringify(result)]);
+        const result: CommandResult = replay
+          ? { attempt, generation, outcome: 'unknown', reason: 'Authority changed after a start receipt' }
+          : { attempt, generation, outcome: 'failed', reason: policyDenial };
+        await db.query(`UPDATE hc_requests SET state=$2,finished_at=CASE WHEN $2='failed' THEN now() END,
+          reconciled_at=CASE WHEN $2='unknown' THEN now() END,result=$3::jsonb WHERE attempt_id=$1`,
+          [attempt,result.outcome,JSON.stringify(result)]);
         return 'policy-denied';
       }
-      await db.query("UPDATE hc_requests SET state='running',pid=$2 WHERE attempt_id=$1", [attempt, pid]);
+      if (replay) return 'started';
+      await db.query("UPDATE hc_requests SET state='running',started_at=now(),pid=$2 WHERE attempt_id=$1", [attempt, pid]);
       return 'started';
     });
   }
@@ -209,7 +248,7 @@ export class HostService {
     const result = commandResult.safeParse(input);
     if (!result.success) throw new HostServiceError(400, 'Invalid command result');
     const { attempt, generation, outcome } = result.data;
-    const update = await this.db.query(`UPDATE hc_requests SET state=$4,result=$5::jsonb,
+    const update = await this.db.query(`UPDATE hc_requests SET state=$4,finished_at=coalesce(finished_at,now()),result=$5::jsonb,
       reconciled_at=CASE WHEN $4='unknown' THEN coalesce(reconciled_at,now()) ELSE reconciled_at END
       WHERE attempt_id=$1 AND generation=$2 AND machine=$3 AND (
         (state=$4 AND result=$5::jsonb) OR $4 <> 'succeeded' OR (input_ref IS NULL AND NOT ($5::jsonb ? 'output')) OR

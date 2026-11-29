@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, expect, it } from 'vitest';
+import { pool } from '../src/db.js';
+import { createToken, revokeToken } from '../src/features/board/service/index.js';
+import { exchangeGrant, issueSessionGrant, readGrant, discover, history } from '../src/hosts/agent-authority.js';
+import { HostService } from '../src/hosts/service.js';
+
+afterAll(() => pool.end());
+
+it('binds discovery, execution and evidence to the running board attempt', async () => {
+  const uid = randomUUID().slice(0,8), agent='writer-'+uid, ticket='t_'+uid, machine='mac-'+uid, command='count-'+uid;
+  await pool.query("INSERT INTO boards(slug,name) VALUES('exo','Exo') ON CONFLICT DO NOTHING");
+  await pool.query("INSERT INTO org_agents(name,runtime,role,org_version) VALUES($1,'session','fixture','test')", [agent]);
+  await pool.query("INSERT INTO cards(id,board_slug,title,status,assignee,created_by) VALUES($1,'exo','fixture','running',$2,$2)", [ticket,agent]);
+  const {rows:[run]}=await pool.query("INSERT INTO card_runs(card_id,agent_name,runtime,lease_until) VALUES($1,$2,'session',now()+interval '1 hour') RETURNING id", [ticket,agent]);
+  const board=await createToken(agent);
+  const grant=await exchangeGrant(pool,board.token,ticket,run.id);
+  const who=await readGrant(pool,grant.token);
+  await expect(exchangeGrant(pool,board.token,'t_deadbee0',run.id)).rejects.toThrow();
+  const foreign='reader-'+uid;
+  await pool.query("INSERT INTO org_agents(name,runtime,role,org_version) VALUES($1,'session','fixture','test')", [foreign]);
+  const foreignBoard=await createToken(foreign);
+  await expect(exchangeGrant(pool,foreignBoard.token,ticket,run.id)).rejects.toMatchObject({status:403});
+  const registry={agents:[{id:agent,commands:[command]}],commands:[{id:command,handler:'word-count' as const}],
+    machines:[{id:machine,enabled:true,slots:1,commands:[command]}]};
+  const service=new HostService(pool,registry);
+  const catalog=async()=> (await discover(pool,registry,who))[0];
+  expect((await catalog()).availability).toBe('offline');
+  const enrolled=await service.enroll((await service.issueCode(machine)).code);
+  await service.poll(machine,2);
+  expect((await catalog()).availability).toBe('available');
+  const runReq=await service.submit({command,requestKey:uid,text:'sample'},who.caller,who);
+  const lease=await service.poll(machine,2);
+  expect((await catalog()).availability).toBe('busy');
+  expect((await history(pool,who,{})).runs[0].parentTicket).toBe(ticket);
+  expect(lease?.runId).toBe(runReq.id);
+  const denied=new HostService(pool,{...registry,agents:[]});
+  expect((await discover(pool,{...registry,agents:[]},who))).toEqual([]);
+  await expect(denied.start(machine,{attempt:lease!.attempt,generation:1,pid:123})).resolves.toBe('policy-denied');
+  expect((await discover(pool,{...registry,machines:[]},who))[0]?.availability).toBe('unconfigured');
+  await pool.query('INSERT INTO hc_ticket_hosts(card_run_id,machine) VALUES ($1,$2)', [who.runId,machine]);
+  expect((await catalog()).availability).toBe('busy');
+  const alternate=machine+'-alternate';
+  const alternateRegistry={...registry,machines:[...registry.machines,{id:alternate,enabled:true,slots:1,commands:[command]}]};
+  await expect(new HostService(pool,alternateRegistry).submit(
+    {command,requestKey:randomUUID(),text:'use alternate'},who.caller,who)).resolves.toHaveProperty('id');
+  await expect(service.submit({ command,requestKey:randomUUID(),text:'deadlocked' },who.caller,who)).rejects.toMatchObject({status:409});
+  await expect(issueSessionGrant(pool,ticket,who.runId,agent,'other-machine',enrolled.token)).rejects.toThrow();
+  const hosted=await issueSessionGrant(pool,ticket,who.runId,agent,machine,enrolled.token);
+  expect((await readGrant(pool,hosted.token)).caller).toEqual(who.caller);
+  await pool.query('DELETE FROM hc_ticket_hosts WHERE card_run_id=$1',[who.runId]);
+  await expect(readGrant(pool,hosted.token)).rejects.toThrow();
+  const beforeClaim=await service.submit({ command, requestKey:randomUUID(),text:'pending' },who.caller,who);
+  expect(await new HostService(pool,{...registry,agents:[]}).poll(machine,2)).toBeNull();
+  expect((await pool.query('SELECT state,pid FROM hc_requests WHERE id=$1',[beforeClaim.id])).rows[0]).toEqual({state:'failed',pid:null});
+  expect(await discover(pool,{...registry,agents:[]},who)).toEqual([]);
+  const late=await service.submit({ command,requestKey:randomUUID(),text:'running' },who.caller,who);
+  const accepted=await service.poll(machine,2);
+  const fence={attempt:accepted!.attempt,generation:accepted!.generation};
+  await service.start(machine,{...fence,pid:456});
+  await pool.query("UPDATE hc_agent_grants SET expires_at=now()-interval '1 second' WHERE id=$1",[who.grantId]);
+  await expect(readGrant(pool,grant.token)).rejects.toThrow();
+  await service.finish(machine,{...fence,outcome:'succeeded',count:1});
+  expect((await pool.query('SELECT state FROM hc_requests WHERE id=$1',[late.id])).rows[0].state).toBe('succeeded');
+  const expired=await exchangeGrant(pool,board.token,ticket,run.id);
+  const expiredWho=await readGrant(pool,expired.token);
+  await pool.query("UPDATE hc_agent_grants SET expires_at=now()-interval '1 second' WHERE id=$1",[expiredWho.grantId]);
+  await expect(service.submit({command,requestKey:randomUUID(),text:'too late'},expiredWho.caller,expiredWho))
+    .rejects.toMatchObject({status:403});
+  const renewed=await exchangeGrant(pool,board.token,ticket,run.id);
+  await revokeToken(board.id);
+  await expect(readGrant(pool,renewed.token)).rejects.toThrow();
+});

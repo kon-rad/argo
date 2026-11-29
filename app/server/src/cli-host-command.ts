@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
-import { ownerSession, runOwnerCommand, usage } from './hosts/owner-client.js';
+import { open, writeFile } from 'node:fs/promises';
+import { agentSession, commandSession, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -8,15 +8,35 @@ async function main() {
     console.log(usage);
     return;
   }
-  const path = process.env.SECONDBRAIN_OWNER_SESSION_FILE;
-  if (!path) throw new Error('Set SECONDBRAIN_OWNER_SESSION_FILE to a private session file');
+  if (args[0] === 'authorize') {
+    const [,ticket,run,dest] = args;
+    if (args.length !== 4 || !/^t_[0-9a-f]{6,32}$/.test(ticket!) || !/^[1-9][0-9]{0,17}$/.test(run!)) throw Error(usage);
+    const board = new URL(process.env.BOARD_URL ?? '');
+    if (board.username || board.password || board.search || board.hash || !['/','/api/board','/api/board/'].includes(board.pathname))
+      throw Error('Expected the configured board origin');
+    const origin = validatedOrigin(board.origin).origin;
+    const token = process.env.BOARD_TOKEN;
+    if (!token || !/^sbb_[A-Za-z0-9_-]{43}$/.test(token)) throw Error('Set BOARD_TOKEN to the agent board credential');
+    const res = await fetch(origin+'/api/host-pilot/agent-grants',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(30_000),
+      headers:{'content-type':'application/json', Authorization:'Bearer '+token},body:JSON.stringify({ticket,run}),
+    });
+    if (!res.ok) throw Error('Agent grant exchange returned HTTP '+res.status);
+    const output = await res.json() as {token?:string};
+    const credentials = agentSession.parse({origin,token:output.token});
+    await writeFile(dest!,JSON.stringify(credentials),{flag:'wx',mode:0o600});
+    console.log('Saved private command session.');
+    return;
+  }
+  const path = process.env.SECONDBRAIN_HOST_SESSION_FILE ?? process.env.SECONDBRAIN_OWNER_SESSION_FILE;
+  if (!path) throw new Error('Set SECONDBRAIN_HOST_SESSION_FILE to a private session file');
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let session;
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) || stat.size > 4096)
       throw new Error('Expected a private session file owned by the current user');
-    session = ownerSession.parse(JSON.parse(await file.readFile('utf8')));
+    session = commandSession.parse(JSON.parse(await file.readFile('utf8')));
   } finally { await file.close(); }
 
   const result = await runOwnerCommand(args, session, async () => {
