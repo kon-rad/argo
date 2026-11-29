@@ -169,3 +169,24 @@ Preview and apply the complete registry after any policy edit. Definition and
 list ordering are normalized, so reordering equivalent policy preserves its
 revision. Adding or removing a command grant, repository permission, identity
 mapping, or other effective policy changes the deterministic revision.
+
+## Use commands from a running ticket
+
+An agent needs a current board claim and permission for the command in its private agent YAML. With the agent’s configured `BOARD_URL` and `BOARD_TOKEN`, run:
+
+```sh
+secondbrain host-command authorize <ticket-id> <board-run-id> <new-private-session-file>
+export SECONDBRAIN_HOST_SESSION_FILE=<new-private-session-file>
+secondbrain host-command list
+secondbrain host-command describe count-words
+printf 'one two three\n' | secondbrain host-command submit count-words <stable-key>
+secondbrain host-command status <run-id>
+secondbrain host-command result <run-id>
+secondbrain host-command history
+```
+
+Use the numeric attempt ID from the active board claim. The exchange verifies the board credential, assignment, attempt and lease. Its token lasts up to fifteen minutes and expires earlier if the board lease ends. To renew an active session, exchange into another new private file. The CLI also accepts hosted sessions issued by the trusted ticket launcher. A fresh credential for the same agent and attempt can retrieve earlier results. Command access ends when the owner removes the permission or the claim ends. Keep session files outside the vault.
+
+Discovery reports the permitted command schema and the configured machines that meet its requirements. A worker is online for 45 seconds after an authenticated poll. A full worker is busy. If the requesting ticket itself occupies the only slot on every eligible host, submission returns HTTP 409 so the agent can report the capacity blocker. A worker that has already started can deliver its fenced receipt after a grant expires. Agent reads, including output downloads, still require a current grant and current command permission.
+
+The CLI and the Commands page use the same catalog. `GET /api/host-pilot/history` returns the 100 most recent matching runs. The owner can filter by `command`, `state`, `machine` or `ticket`. An agent sees runs for its active ticket attempt and permitted commands. Logs contain submission, start and completion events, with run and host identifiers kept separately from private input content.

@@ -12,17 +12,17 @@ export function verifyArtifact(content: Buffer, expected: string) {
   if (sha256(content) !== expected) throw new HostServiceError(422, 'Artifact digest mismatch');
 }
 
-export async function storeInput(db: DB, content: Buffer, expected: string): Promise<ArtifactRef> {
+export async function storeInput(db: DB, content: Buffer, expected: string, caller = 'owner'): Promise<ArtifactRef> {
   verifyArtifact(content, expected);
   await db.query('DELETE FROM hc_artifacts WHERE expires_at <= now()');
-  const { rows } = await db.query(`INSERT INTO hc_artifacts(id,sha256,content) VALUES($1,$2,$3) RETURNING ${manifest}`,
-    [randomUUID(), expected, content]);
+  const { rows } = await db.query(`INSERT INTO hc_artifacts(id,sha256,content,caller_id) VALUES($1,$2,$3,$4) RETURNING ${manifest}`,
+    [randomUUID(), expected, content, caller]);
   return artifactRef.parse(rows[0]);
 }
 
-export async function requireInput(db: DB, input: ArtifactRef): Promise<void> {
+export async function requireInput(db: DB, input: ArtifactRef, caller = 'owner'): Promise<void> {
   const result = await db.query(`SELECT 1 FROM hc_artifacts WHERE id=$1 AND sha256=$2 AND octet_length(content)=$3
-    AND run_id IS NULL AND expires_at > now()`, [input.id, input.sha256, input.bytes]);
+    AND caller_id=$4 AND run_id IS NULL AND expires_at > now()`, [input.id, input.sha256, input.bytes, caller]);
   if (!result.rowCount) throw new HostServiceError(404, 'Input artifact unavailable');
 }
 
@@ -46,10 +46,10 @@ export async function storeOutput(db: DB, machine: string, attempt: string, gene
   return artifactRef.parse(rows[0]);
 }
 
-export async function resultContent(db: DB, run: string) {
+export async function resultContent(db: DB, run: string, caller: string | null = 'owner') {
   const { rows } = await db.query(`SELECT a.content FROM hc_requests r JOIN hc_artifacts a
     ON a.id::text=r.result->'output'->>'id' AND a.run_id=r.id AND a.generation=r.generation
-    WHERE r.id=$1 AND r.caller_id='owner' AND r.state='succeeded' AND a.expires_at>now()`, [run]);
+    WHERE r.id=$1 AND ($2::text IS NULL OR r.caller_id=$2) AND r.state='succeeded' AND a.expires_at>now()`, [run, caller]);
   if (!rows[0]) throw new HostServiceError(404, 'Result file unavailable');
   return rows[0].content as Buffer;
 }

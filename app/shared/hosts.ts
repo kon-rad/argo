@@ -83,3 +83,16 @@ export const commandResult = z.discriminatedUnion('outcome', [
 export type HostRegistry = z.infer<typeof hostRegistry>;
 export type CommandLease = z.infer<typeof commandLease>;
 export type CommandResult = z.infer<typeof commandResult>;
+
+export type HostAvailability = 'unconfigured' | 'offline' | 'busy' | 'available';
+export type DiscoveredCommand = z.infer<typeof commandDefinition> & {
+  permitted: true; availability: HostAvailability;
+  hosts: { id: string; slots: number; online: boolean; lastSeen: string | null; freeSlots: number }[];
+  inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown>;
+};
+export type HostCommandLog = { at: string; event: string };
+export type HostCommandHistoryEntry = {
+  id: string; command: string; machine: string | null; state: string; attempt: string | null;
+  parentTicket: string | null; requester: string; createdAt: string; startedAt: string | null;
+  finishedAt: string | null; result: CommandResult | null; logs: HostCommandLog[];
+};
