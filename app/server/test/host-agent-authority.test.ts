@@ -9,6 +9,7 @@ afterAll(() => pool.end());
 
 it('binds discovery, execution and evidence to the running board attempt', async () => {
   const uid = randomUUID().slice(0,8), agent='writer-'+uid, ticket='t_'+uid, machine='mac-'+uid, command='count-'+uid;
+  await pool.query("INSERT INTO boards(slug,name) VALUES('exo','Exo') ON CONFLICT DO NOTHING");
   await pool.query("INSERT INTO org_agents(name,runtime,role,org_version) VALUES($1,'session','fixture','test')", [agent]);
   await pool.query("INSERT INTO cards(id,board_slug,title,status,assignee,created_by) VALUES($1,'exo','fixture','running',$2,$2)", [ticket,agent]);
   const {rows:[run]}=await pool.query("INSERT INTO card_runs(card_id,agent_name,runtime,lease_until) VALUES($1,$2,'session',now()+interval '1 hour') RETURNING id", [ticket,agent]);
