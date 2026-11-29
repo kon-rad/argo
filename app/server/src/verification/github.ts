@@ -1,6 +1,6 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { z } from 'zod';
-import { childEnv, command, commandBytes } from '../review/process.js';
+import { childEnv, command, commandBytes } from '../subprocess.js';
 import { admit, ALLOWED_PROBES, failure, Contract, Sha, VerificationPolicy, type Failure } from './contract.js';
 import { activationPending, artifactLimit, artifactName, docOrigin, evaluate, integrations, offStatePending, RunnerEvidence,
   type Collected, type Decision, type IntegrationStatus, type JobInfo, type RunInfo } from './evidence.js';

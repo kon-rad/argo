@@ -197,7 +197,7 @@ describe('skills lifecycle', () => {
     expect(readFileSync(join(f.vault, '.agents', 'skill-changes', c.id, 'policy.yaml'), 'utf8')).toMatch(/^# fixture policy/);
   });
 
-  it('rolls a package back to an earlier revision through a review branch, leaving the checkout untouched; restore re-activates', async () => {
+  it('rolls a package back through an owner-merged branch, leaving the checkout untouched; restore re-activates', async () => {
     const f = skillsFixture();
     const original = readFileSync(join(f.vault, '.agents', 'skills', 'clip', 'scripts', 'cut.sh'), 'utf8');
     const first = sh(f.vault, 'rev-parse', 'HEAD');
@@ -217,12 +217,12 @@ describe('skills lifecycle', () => {
     expect(sh(f.vault, 'worktree', 'list').split('\n')).toHaveLength(1);
     expect((await s.changes()).find((x) => x.id === c.id)!.status).toBe('branch');
     await expect(s.apply(c.id)).rejects.toThrow(/already on branch/);
-    // A merge without an authoritative review receipt remains pending.
+    // An owner merge to the clean default tip makes the exact recorded change live.
     sh(f.vault, 'merge', '-q', '--ff-only', r.branch);
     sh(f.vault, 'update-ref', 'refs/remotes/origin/main', r.commit);
     sh(f.vault, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
     s.invalidate();
-    expect((await s.changes()).find((x) => x.id === c.id)!.status).toBe('pending');
+    expect((await s.changes()).find((x) => x.id === c.id)!.status).toBe('live');
     expect((await s.library(true)).skills.find((x) => x.name === 'clip')!.effective!.digest).toBe(p.targetDigest);
     // Disable then restore through the same flow.
     policy(f.vault, `${MANAGED_POLICY}lifecycle:\n  clip: { status: disabled }\n`);
