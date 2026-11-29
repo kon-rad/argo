@@ -2,6 +2,11 @@
 
 Use the optional `host-pilot` module to send a word-count request from the board server to an enrolled worker. The server stores requests and results in its database. The worker polls the server over HTTPS. Each request carries a string of up to 65,536 characters.
 
+For a fresh-owner walkthrough, a two-machine test matrix and the exact boundary
+between shipped and unmerged commands, follow the canonical
+[two-machine acceptance runbook](onboarding/12-host-commands.md). This page is
+the lower-level API and storage reference.
+
 ## Configure the server
 
 After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
