@@ -16,7 +16,8 @@ function directory(parent: string, name: string): string {
   return path;
 }
 
-function definitions(config: string, kind: 'machines' | 'commands'): unknown[] {
+function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos'): unknown[] {
+  if ((kind === 'agents' || kind === 'repos') && !lstatSync(join(config, kind), { throwIfNoEntry: false })) return [];
   const path = directory(config, kind);
   return readdirSync(path).filter(name => name.endsWith('.yaml')).sort().map(name => {
     const filename = join(path, name);
@@ -24,8 +25,15 @@ function definitions(config: string, kind: 'machines' | 'commands'): unknown[] {
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || stat.size > 65536) throw new Error('Invalid source');
-      const data = yaml.safeLoad(readFileSync(fd, 'utf8'));
-      if (!data || typeof data !== 'object' || !('id' in data) || data.id !== name.slice(0, -5))
+      const parsed = yaml.safeLoad(readFileSync(fd, 'utf8'));
+      const data = z.record(z.string(), z.unknown()).parse(parsed);
+      const id = name.slice(0, -5);
+      if (kind === 'agents') {
+        if (!('host_commands' in data) && !('github_identity' in data)) return null;
+        return { id, commands: 'host_commands' in data ? data.host_commands : [], githubIdentity: data.github_identity };
+      }
+      if (kind === 'repos') return { id, url: data.url, base: data.base ?? 'main' };
+      if (!('id' in data) || data.id !== id)
         throw new Error('ID must match filename');
       if (kind === 'machines' && 'routing' in data) {
         const { routing, ...policy } = data;
@@ -42,7 +50,13 @@ function definitions(config: string, kind: 'machines' | 'commands'): unknown[] {
 
 export function readHostRegistry(vaultRoot: string): HostRegistry {
   const config = ['.agents', 'org', 'config'].reduce(directory, resolve(vaultRoot));
-  const result = hostRegistry.safeParse({ commands: definitions(config, 'commands'), machines: definitions(config, 'machines') });
+  const agents = definitions(config, 'agents').filter(row => row !== null);
+  const repositories = definitions(config, 'repos');
+  const result = hostRegistry.safeParse({
+    ...(agents.length ? { agents } : {}),
+    ...(repositories.length ? { repositories } : {}),
+    commands: definitions(config, 'commands'), machines: definitions(config, 'machines'),
+  });
   if (!result.success) throw new Error('Invalid host registry fields or command reference');
   return result.data;
 }
