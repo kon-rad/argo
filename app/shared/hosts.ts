@@ -112,10 +112,33 @@ export type DiscoveredCommand = z.infer<typeof commandDefinition> & {
   permitted: true; availability: HostAvailability;
   hosts: { id: string; slots: number; online: boolean; lastSeen: string | null; freeSlots: number }[];
   inputSchema: Record<string, unknown>; outputSchema: Record<string, unknown>;
+  /** Owner view only: the agents the applied policy lets request this command. Never sent to an agent caller. */
+  grantedTo?: string[];
 };
 export type HostCommandLog = { at: string; event: string };
+/** What an operator sees for a run, derived from the stored state. `delivered` means the result is stored. */
+export type HostCommandDelivery = 'queued' | 'claimed' | 'running' | 'delivered' | 'failed' | 'reconciling';
+/** Where a failed run stopped: before any lease, while staging or preflighting, or while the program ran. */
+export type HostCommandFailurePhase = 'authorization' | 'preflight' | 'execution' | 'unknown';
 export type HostCommandHistoryEntry = {
   id: string; command: string; machine: string | null; state: string; attempt: string | null;
   parentTicket: string | null; requester: string; createdAt: string; startedAt: string | null;
   finishedAt: string | null; result: CommandResult | null; logs: HostCommandLog[];
+  delivery: HostCommandDelivery; failurePhase: HostCommandFailurePhase | null; failureReason: string | null;
+  commandRevision: string | null; registryRevision: string | null;
+  input: ArtifactRef | null; output: ArtifactRef | null;
 };
+
+const secretPatterns: [RegExp, (match: string) => string][] = [
+  [/\b(?:hca|sbb)_[A-Za-z0-9_-]{8,}/g, () => '[redacted]'],
+  [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, () => 'Bearer [redacted]'],
+  [/\b(?:__Host-)?sb_session=[^\s;]+/g, () => 'sb_session=[redacted]'],
+  [/(?:authorization|cookie|password|secret|token)\s*[:=]\s*\S+/gi, match => match.split(/[:=]/)[0] + '=[redacted]'],
+  [/(?:\/Users|\/home)\/[^\s/]+/g, () => '~'],
+];
+/** Strip credentials and home-directory prefixes from text a worker reported, before any page shows it. */
+export function redactLog(text: string, limit = 512): string {
+  let out = text;
+  for (const [pattern, replace] of secretPatterns) out = out.replace(pattern, replace);
+  return out.length > limit ? out.slice(0, limit) + '...' : out;
+}

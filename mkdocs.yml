@@ -69,6 +69,7 @@ nav:
       - Adapt it: onboarding/10-adapt-it.md
       - Connect Telegram: onboarding/11-telegram.md
       - Accept host commands on two machines: onboarding/12-host-commands.md
+      - Hosts and commands (quickstart): hosts-and-commands.md
   - Reference:
       - Architecture: architecture.md
       - Your vault: vault.md

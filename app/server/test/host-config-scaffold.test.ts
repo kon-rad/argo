@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { readHostRegistry } from '../src/hosts/config.js';
-import { scaffoldHostDefinition } from '../src/hosts/scaffold.js';
+import { scaffoldHostDefinition, setupHost } from '../src/hosts/scaffold.js';
 
 let vault: string;
 beforeEach(() => { vault = mkdtempSync(join(tmpdir(), 'host-scaffold-')); });
@@ -43,3 +43,21 @@ it('preserves the legacy roster for migration before creating per-machine files'
   expect(() => scaffoldHostDefinition(vault, ['machine', 'sample'])).toThrow(/legacy/);
   expect(existsSync(join(config, 'machines'))).toBe(false);
 });
+
+it('repeats setup without touching an existing definition or an agent roster file', () => {
+  const first = setupHost(vault, ['sample', 'count-words', 'writer']);
+  expect(first.slice(0, 2)).toEqual(['created command count-words', 'created machine sample']);
+  expect(first.join('\n')).toContain('host_commands: [count-words]');
+  expect(readHostRegistry(vault).machines).toEqual([{ id: 'sample', enabled: true, slots: 1, commands: ['count-words'] }]);
+  const machine = join(vault, '.agents/org/config/machines/sample.yaml');
+  writeFileSync(machine, 'id: sample\nenabled: true\nslots: 4\ncommands: [count-words]\n');
+  expect(setupHost(vault, ['sample', 'count-words']).slice(0, 2).every(line => line.startsWith('kept '))).toBe(true);
+  expect(readFileSync(machine, 'utf8')).toContain('slots: 4');
+  expect(existsSync(join(vault, '.agents/org/config/agents'))).toBe(false);
+});
+
+it.each([[['sample']], [['../x', 'count']], [['sample', 'count', 'a/b']], [['a', 'b', 'c', 'd']]])(
+  'rejects invalid setup arguments before writing (%j)', args => {
+    expect(() => setupHost(vault, args)).toThrow();
+    expect(existsSync(join(vault, '.agents'))).toBe(false);
+  });
