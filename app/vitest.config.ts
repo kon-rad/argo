@@ -1,6 +1,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
+import { ADDON_TEST_FILES } from './server/test/addon-test-files.js';
 
 // The suite must be hermetic. It runs from inside someone's vault as often as
 // from a standalone engine checkout, and config.ts reads VAULT_ROOT/.env and
@@ -14,6 +15,9 @@ import { defineConfig } from 'vitest/config';
 // (a route that 404s as "no such endpoint" becomes a session-gated 401 instead).
 const engineRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+// SB_TEST_ADDONS: unset = core gate (addon test files skipped), 'only' = just the addon files, 'all' = everything.
+const addonMode = process.env.SB_TEST_ADDONS;
+
 export default defineConfig({
   test: {
     projects: [
@@ -22,7 +26,8 @@ export default defineConfig({
           name: 'server',
           root: './server',
           environment: 'node',
-          include: ['test/**/*.test.ts'],
+          include: addonMode === 'only' ? [...ADDON_TEST_FILES] : ['test/**/*.test.ts'],
+          exclude: addonMode ? configDefaults.exclude : [...configDefaults.exclude, ...ADDON_TEST_FILES],
           globalSetup: ['./test/globalSetup.ts'],
           // Clear ambient board settings before any test imports config (test/hermetic.ts).
           setupFiles: ['./test/hermetic.ts'],
