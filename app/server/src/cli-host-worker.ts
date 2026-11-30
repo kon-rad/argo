@@ -5,6 +5,8 @@ import { ReceiptJournal } from './hosts/receiptJournal.js';
 import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HostCredentialRejected, runHostCommandOnce } from './hosts/worker.js';
+import { runTicketOnce } from './hosts/ticket-worker.js';
+import { codingTicketOptions } from './hosts/ticket-poll.js';
 
 async function main() {
   const [server, mode, ...extra] = process.argv.slice(2);
@@ -18,6 +20,9 @@ async function main() {
   const binding = createHash('sha256').update(new URL(origin).origin).update('\0').update(token).digest('hex');
   const root = process.env.SECONDBRAIN_HOST_STATE_DIR ?? join(homedir(), '.secondbrain', 'host-receipts');
   const journal = new ReceiptJournal(join(root, binding));
+  // Coding tickets are opt-in: set the vault that holds this host's registry. Unset, only commands are polled.
+  const codingVault = process.env.SECONDBRAIN_HOST_CODING_VAULT;
+  const tickets = codingVault ? codingTicketOptions(codingVault, homedir(), process.env.SECONDBRAIN_HOST_CODEX ?? 'codex') : undefined;
   const drain = new AbortController();
   const stop = () => drain.abort();
   process.on('SIGINT', stop);
@@ -25,7 +30,8 @@ async function main() {
   if (enrollment) console.log('Polling as ' + enrollment.machine);
   try {
     while (!drain.signal.aborted) {
-      const worked = await runHostCommandOnce(origin, token, fetch, { journal });
+      let worked = await runHostCommandOnce(origin, token, fetch, { journal });
+      if (tickets && !drain.signal.aborted) worked = (await runTicketOnce(origin, token, tickets)) || worked;
       if (mode === '--once') break;
       if (!worked && !drain.signal.aborted) {
         await delay(5000, undefined, { signal: drain.signal }).catch(error => {
