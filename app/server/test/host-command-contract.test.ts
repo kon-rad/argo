@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { commandDefinition, commandRequest, hostRegistry, launchReceipt, machineDefinition } from '@secondbrain/contracts/hosts';
+import { commandDefinition, commandRequest, hostRegistry, launchReceipt, machineDefinition, redactLog } from '@secondbrain/contracts/hosts';
+
+it('redacts credentials and home paths from worker-reported text', () => {
+  const text = redactLog('failed: Authorization: Bearer abcdefghijklmnop at /Users/someone/work with hca_' + 'A'.repeat(43) + ' and sb_session=' + 'B'.repeat(43));
+  expect(text).not.toMatch(/abcdefghijklmnop|someone|AAAA|BBBB/);
+  expect(text).toContain('~/work');
+  expect(redactLog('x'.repeat(600))).toHaveLength(515);
+});
 
 describe('host command protocol', () => {
   it('takes typed text input without an executable or claimed identity', () => {

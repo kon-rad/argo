@@ -2,7 +2,7 @@
 
 Use the optional `host-pilot` module to send a word-count request from the board server to an enrolled worker. The server stores requests and results in its database. The worker polls the server over HTTPS. Each request carries a string of up to 65,536 characters.
 
-For a fresh-owner walkthrough, a two-machine test matrix and the exact boundary
+For first setup, the Commands page and the agent workflow, start with [Hosts and commands](hosts-and-commands.md). For a fresh-owner walkthrough, a two-machine test matrix and the exact boundary
 between shipped and unmerged commands, follow the canonical
 [two-machine acceptance runbook](onboarding/12-host-commands.md). This page is
 the lower-level API and storage reference.
@@ -12,9 +12,13 @@ the lower-level API and storage reference.
 After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
 
 ```sh
+secondbrain host-config setup sample-host count-words
+# or one definition at a time:
 secondbrain host-config machine sample-host
 secondbrain host-config command count-words --handler word-count
 ```
+
+`setup` is the repeatable form: it creates the command and an enabled machine that offers it, and reports `kept` for anything that already exists.
 
 Each command prints the path it created in the vault. Running it again reports that the definition already exists and preserves owner edits. For another machine, supply its own ID. A vault with the legacy aggregate machine roster must migrate it before using this generator.
 

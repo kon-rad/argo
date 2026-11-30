@@ -1,4 +1,4 @@
-import { type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { redactLog, type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { findToken } from '../features/board/service/index.js';
@@ -71,21 +71,37 @@ export async function discover(db: DB, registry: HostRegistry, who?: AgentCaller
     });
     const availability: DiscoveredCommand['availability']=!hosts.length?'unconfigured':hosts.some(h=>h.online && h.freeSlots>0)?'available':
       hosts.some(h=>h.online)?'busy':'offline';
-    return {...command, permitted:true,availability,hosts,
+    const grantedTo = who ? undefined : (registry.agents??[]).filter(a=>a.commands.includes(command.id)).map(a=>a.id);
+    return {...command, permitted:true,availability,hosts,...(grantedTo?{grantedTo}:{}),
       inputSchema:{oneOf:[{required:['text'],properties:{text:{type:'string',maxLength:65536}}},
         {required:['input'], properties:{input:{type:'object',required:['id','sha256','bytes']}}}]},
       outputSchema:{type:'object',properties:{count:{type:'integer',minimum:0},output:{type:'object',required:['id','sha256','bytes']}}}};
   });
 }
 
+const deliveryOf: Record<string, HostCommandHistoryEntry['delivery']> = {
+  queued: 'queued', reserved: 'claimed', running: 'running', succeeded: 'delivered', failed: 'failed', unknown: 'reconciling',
+};
+
 export async function history(db: DB, who: AgentCaller | undefined,
   filters: {command?:string;machine?:string;state?:string;ticket?:string}, allowed?: string[]): Promise<{runs:HostCommandHistoryEntry[]}> {
-  const {rows}=await db.query(`SELECT id,command,machine,state,attempt_id AS attempt,parent_ticket AS "parentTicket",
-    requester,created_at AS "createdAt",started_at AS "startedAt",finished_at AS "finishedAt",failure_before_claim AS "failureBeforeClaim",result
+  const {rows}=await db.query(`SELECT id,command,machine,state,attempt_id AS attempt,parent_ticket AS "parentTicket",pid,
+    requester,created_at AS "createdAt",started_at AS "startedAt",finished_at AS "finishedAt",failure_before_claim AS "failureBeforeClaim",result,
+    command_revision AS "commandRevision",registry_revision AS "registryRevision",input_ref AS "inputRef"
     FROM hc_requests WHERE ($1::text IS NULL OR caller_id=$1) AND ($2::text IS NULL OR command=$2)
     AND ($3::text IS NULL OR machine=$3) AND ($4::text IS NULL OR state=$4) AND ($5::text IS NULL OR parent_ticket=$5)
     AND ($6::text[] IS NULL OR command=ANY($6)) ORDER BY created_at DESC,id LIMIT 100`,
   [who?.caller??null,filters.command??null,filters.machine??null,filters.state??null,filters.ticket??null,allowed??null]);
-  return {runs:rows.map(r=>({...r,logs:[{at:r.createdAt,event:'submitted'},...(r.startedAt?[{at:r.startedAt,event:'started'}]:[]),
-    ...(r.finishedAt?[{at:r.finishedAt,event:r.failureBeforeClaim??r.state}]:[])]}))};
+  return {runs:rows.map(({pid,inputRef,...r})=>{
+    const stopped = r.state==='failed' || r.state==='unknown';
+    const reason = r.failureBeforeClaim ?? (r.result && 'reason' in r.result ? r.result.reason : null);
+    const failurePhase: HostCommandHistoryEntry['failurePhase'] = !stopped ? null : r.state==='unknown' ? 'unknown' :
+      r.failureBeforeClaim || !r.machine ? 'authorization' : pid===null ? 'preflight' : 'execution';
+    const failureReason = reason ? redactLog(String(reason)) : null;
+    const output = r.result && 'output' in r.result ? r.result.output ?? null : null;
+    const shown = r.result && 'reason' in r.result ? {...r.result, reason: redactLog(r.result.reason)} : r.result;
+    return {...r, result:shown, delivery:deliveryOf[r.state] ?? 'failed', failurePhase, failureReason, input:inputRef ?? null, output,
+      logs:[{at:r.createdAt,event:'submitted'},...(r.startedAt?[{at:r.startedAt,event:'started'}]:[]),
+        ...(r.finishedAt?[{at:r.finishedAt,event:failureReason ? r.state+': '+failureReason : r.state}]:[])]};
+  })};
 }

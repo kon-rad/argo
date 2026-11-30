@@ -61,6 +61,8 @@ const EXACT: Record<string, Reply> = {
   // ring, fund
   'GET /ring': fx.ringOverview,
   'GET /fund': fx.fundOverview,
+  'GET /host-pilot/commands': fx.hostCatalog,
+  'GET /host-pilot/history': fx.hostHistory,
 };
 
 /** Paths with a parameter. A handler that returns undefined means "no such thing": the call is answered 404. */

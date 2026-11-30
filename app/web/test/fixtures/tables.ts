@@ -24,7 +24,7 @@ const SMALL_MODEL = 'model-small-5';
 export const auth = { required: false, authenticated: true } satisfies AuthState;
 
 export const meta = {
-  modules: ['ring', 'agents', 'projects', 'org', 'board', 'usage', 'summaries', 'fund'],
+  modules: ['ring', 'agents', 'projects', 'org', 'board', 'usage', 'summaries', 'fund', 'host-pilot'],
   nav: [
     { section: 'Work', label: 'Projects', path: '/projects' },
     { section: 'Work', label: 'Org', path: '/org' },
@@ -729,3 +729,28 @@ export const fundOverview = {
   chainErrors: [],
   asOf: '2026-11-14T11:58:00Z',
 } satisfies FundOverview;
+
+// ---- host commands ----
+const digest = 'a1b2c3d4'.repeat(8);
+const hostOut = { id: '11111111-1111-4111-8111-111111111111', bytes: 12, sha256: digest };
+const hostRun = (id: string, delivery: string, extra: Record<string, unknown> = {}) => ({
+  id, command: 'count-words', machine: null, state: 'queued', attempt: null, parentTicket: 't_abc123', requester: 'agent:writer:7',
+  createdAt: '2026-10-24T08:00:00Z', startedAt: null, finishedAt: null, result: null, logs: [{ at: '2026-10-24T08:00:00Z', event: 'submitted' }],
+  delivery, failurePhase: null, failureReason: null, commandRevision: 'c'.repeat(64), registryRevision: 'd'.repeat(64), input: null, output: null, ...extra,
+});
+export const hostCatalog = {
+  revision: 'e'.repeat(64),
+  commands: [
+    { id: 'count-words', handler: 'word-count', permitted: true, availability: 'offline', inputSchema: {}, outputSchema: {}, grantedTo: ['writer'],
+      hosts: [{ id: 'sample-host', slots: 2, online: false, lastSeen: null, freeSlots: 2 }] },
+    { id: 'render', handler: 'word-count', permitted: true, availability: 'unconfigured', inputSchema: {}, outputSchema: {}, grantedTo: [], hosts: [] },
+  ],
+};
+export const hostHistory = { runs: [
+  hostRun('run-queued', 'queued'),
+  hostRun('run-failed', 'failed', { state: 'failed', machine: 'sample-host', attempt: 'attempt-1234', failurePhase: 'preflight',
+    failureReason: 'Input digest mismatch', logs: [{ at: '2026-10-24T08:00:00Z', event: 'submitted' }, { at: '2026-10-24T08:01:00Z', event: 'failed: Input digest mismatch' }] }),
+  hostRun('run-done', 'delivered', { state: 'succeeded', machine: 'sample-host', attempt: 'attempt-5678', startedAt: '2026-10-24T08:00:30Z',
+    finishedAt: '2026-10-24T08:00:40Z', input: { ...hostOut, id: '22222222-2222-4222-8222-222222222222' }, output: hostOut,
+    result: { attempt: 'attempt-5678', generation: 1, outcome: 'succeeded', count: 3, output: hostOut } }),
+] };
