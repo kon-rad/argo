@@ -1,6 +1,6 @@
 # Host task contracts
 
-Status: **pilot** - ready research tickets run on an enrolled host through a versioned task contract; coding and vault-writing contracts are specified here but no worker executes them yet.
+Status: **pilot** - ready research and coding tickets run on an enrolled host through a versioned task contract; coding ends in an independent decision, and vault-writing contracts are specified here but no worker executes them yet.
 
 This page is the contract for a **worker-owned ticket**: a board card that an enrolled host claims, runs in a prepared workspace and completes with a verified artifact. It belongs to the optional `host-pilot` module and extends the [host command pilot](host-command-pilot.md): same machine credential and approved HTTPS transport, a separate lease and receipt protocol. It is not generic peer pairing; a host talks only to the board server that enrolled it.
 
@@ -12,8 +12,8 @@ This page is the contract for a **worker-owned ticket**: a board card that an en
 | Research tickets: claim, temporary read-only workspace, receipts, verified artifact | Shipped, tested with an injected launcher |
 | One dispatch owner, dependency gate, duplicate-delivery, cancellation and late-completion fencing | Shipped |
 | Scoped vault read/write primitive with traversal, symlink and conflict defences | Shipped as a library (`hosts/vault-scope.ts`), used by research for **read** |
-| A launcher that starts a real Codex session | **Not shipped.** The worker takes a `TicketLauncher`; wire your own |
-| Coding tickets (worktree, tests, PR) | Defined only. A contract naming `coding` is refused at registration |
+| A launcher that starts a real Codex session for research | **Not shipped.** The worker takes a `TicketLauncher`; wire your own |
+| Coding tickets (isolated worktree, tests, branch, pull request, independent decision, correction rounds) | Shipped, tested with a temporary repository, a mocked publisher and an injected launcher. A Codex coding launcher and runtime factory exist (`hosts/coding-worker.ts`); the worker poll loop does not call them yet, and no live run has been recorded |
 | Vault-writing tickets | Defined only. Refused at registration. Claim-time write-root conflict checks arrive with the first executable write kind |
 | Multiple harnesses | Not shown. Only `codex` is listed as a harness for the one executable kind |
 
@@ -63,7 +63,7 @@ The catalogue lives in `app/shared/tasks.ts` and is the single source for the se
 | Kind (v1) | Status | Harnesses | Workspace | Vault | Board work types |
 |---|---|---|---|---|---|
 | `research` | executable | `codex` | `temp-readonly` | read roots only, no write | `research` |
-| `coding` | defined | `codex`, `claude-code` | `git-worktree` | none | `coding` |
+| `coding` | executable | `codex` | `git-worktree` | none | `coding` |
 | `vault-write` | defined | `codex` | `scoped-vault` | read and write roots | `writing`, `ops` |
 
 A contract outside its row fails with a reason **before any workspace is prepared**: at registration (HTTP 422), again at claim time against the registry in force then (the card is blocked with the reason), and again at launch. No attempt or workspace exists for a refused contract.
@@ -108,10 +108,11 @@ All receipts use the host's bearer credential and carry `attempt` and `generatio
 | `POST /api/host-pilot/tickets/poll` | Claim one eligible ready card | `{lease: null or {attempt, generation, card, deadline, contract, contractDigest, registryRevision, title, body}}` |
 | `POST .../tickets/prepared` | Workspace preparation has begun | 204, or 409 if fenced |
 | `POST .../tickets/start` | Launched: pid, native session id, actual host name | 204; 409 duplicate or fenced; 412 authority changed (nothing launched) |
+| `POST .../tickets/authorize` | Coding only. `phase` `build` (before the runtime starts) or `publish` (before a push and before the pull request) | 204 granted; 409 fenced; 412 authority changed |
 | `POST .../tickets/heartbeat` | Extend the lease | `{state: "ok", deadline}`, `{state: "cancelled"}` (stop now), or 409 |
 | `POST .../tickets/finish` | `succeeded` (with digest-verified artifact), `failed`, or `unknown` | 204; 409 if fenced |
 
-Owner session routes: `POST /tickets/contracts` (register), `GET /tickets/:card/explain` (why a card is not running, per machine), `POST /tickets/:card/cancel`.
+Owner session routes: `POST /tickets/contracts` (register), `GET /tickets/:card/explain` (why a card is not running, per machine), `POST /tickets/:card/cancel`, `POST /tickets/:card/decision` (coding only, see below).
 
 ### Claim
 
@@ -137,7 +138,7 @@ The claim writes the immutable attempt: the contract as resolved at that moment,
 
 ## Worker preparation (research)
 
-`runTicketOnce` in `app/server/src/hosts/ticket-worker.ts`:
+`runTicketOnce` in `app/server/src/hosts/ticket-worker.ts` (a `coding` ticket takes the path described under Coding tickets instead):
 
 1. Report `prepared`. Copy the granted read roots into a fresh temporary directory through `ScopedVault`, then lock it read-only (0500 directories, 0400 files).
 2. Check each capability in a **child process started in that workspace with only `PATH` in its environment**, not in the worker's own shell. Check each credential reference is available on the host by name.
@@ -161,19 +162,69 @@ Failures during preparation report a short code (for example `symlink` or `outsi
 | Concurrent writers | A lock file serialises writers per path; the loser gets `conflict`. Replacement is by atomic rename (create is by `link`), so readers never see a partial file |
 | Concurrent grants | `scopesOverlap` detects overlapping write roots. Enforcing it at claim time is part of the first executable write kind |
 
-## Example: coding contract (defined, not executable)
+## Coding tickets
+
+A `coding` contract names a registry repository. The card's `repo` must equal it, and the registry must give the persona a builder grant on some enabled machine.
 
 ```json
 {
   "version": 1, "kind": "coding", "kindVersion": 1, "persona": "example-builder",
-  "harness": { "runtime": "codex" }, "capabilities": ["git", "node"],
+  "harness": { "runtime": "codex", "model": "example-model" }, "capabilities": ["git", "node"],
   "workspace": { "type": "git-worktree" }, "environment": { "profile": "node-scratch-db" },
-  "credentialRefs": ["repo-push"], "vault": { "read": [], "write": [] },
+  "credentialRefs": [], "repository": "engine", "vault": { "read": [], "write": [] },
   "limits": { "minutes": 90 }
 }
 ```
 
-Registration answers 422 `kind coding is defined but no worker executes it`.
+Registry grant (existing registry files): the agent's `github_identity`, the repository's `url` and `base`, and on the machine a `repositories` entry with `checkout`, `githubIdentity`, `credentialRef` and all of `read`, `push`, `pull-request`. There is no `merge` operation. The persona, the account and the machine mapping must name the same account.
+
+### Who holds what
+
+| Part | Holds | Never holds |
+|---|---|---|
+| Coordinator (the host worker process) | The GitHub token, the approved checkout, the publisher | |
+| Coding runtime (Codex) | A sandboxed worktree it may write | The token, the publisher, the approved checkout, the vault, the home directory, the worktree's `.git`, network access, web search, sub-agents |
+| Server | The frozen policy, the evidence, the decision | Any GitHub credential |
+
+The runtime is told to return only a JSON object with two bounded strings, `summary` and `tests`. Anything else fails the attempt before a commit exists. The coordinator, not the runtime, stages and commits (as the builder account on the single branch `bot/<persona>/<card>`), scans the exact commit and pull request text, and pushes.
+
+### Order of an attempt
+
+1. **Claim.** The server resolves the builder grant once and freezes it on the attempt (`coding_policy`), with the head a correction builds on (`prior_head`) and its `round`. The lease carries them.
+2. **Local check.** The worker resolves the same grant from its own registry. If it differs from the lease, nothing starts.
+3. **`authorize build`.** The server re-reads the registry and the board: a changed account, a withdrawn operation, a disabled machine, a paused or retired persona or a cancelled attempt answers no, and nothing is launched.
+4. **Identity preflight.** The coordinator asks GitHub who the token is and what the repository allows. Another account, an archived repository or missing push permission stops the attempt before the runtime starts.
+5. **Build.** Fetch the base (or the reviewed head) into a bare repository, add a worktree, launch the runtime, send the start receipt, heartbeat.
+6. **Publish.** Scan the exact commit; `authorize publish` (the server must already hold the start receipt, so a lost launch receipt can never lead to a push); push the exact commit only if the branch does not already hold it; `authorize publish` again; find or open the one pull request. The commit is written to a private receipt before any push, so a retry after a lost response reuses it, and an open pull request for the branch is reused rather than duplicated.
+7. **Finish.** The artifact is the evidence: card, attempt, machine, persona, repository, branch, native session, pull request number and URL, author and exact head. The server checks every field against the frozen policy and the launch receipt. A mismatch holds the card as `unknown` for the owner.
+
+An error after the first `authorize publish` is retried once in the same process from the stored commit; if that fails the attempt is reported `unknown`, never `failed`, because a push may have happened.
+
+### Review is independent of the builder
+
+A successful finish moves the card to **`review`**, never `done`. A database trigger refuses `done` on a coding card from every lane (`board_card_finish`, `board_card_move`, a direct update) unless it happens inside a decision. The builder's runtime has no board credential, and the decision route has no builder path.
+
+`POST /tickets/:card/decision` (owner session):
+
+```json
+{ "decision": "approved", "head": "<40 hex of the pull request head>", "note": "optional", "mergeReceipt": { "commit": "<40 hex>", "url": "https://..." } }
+```
+
+- The decision names the exact head it judged; if the pull request moved, it answers 409.
+- A rejection needs a `note`. The card returns to `ready` with `rounds` incremented. The next claim builds a correction on the same branch, bound to the rejected head, with the note as feedback. A correction that adds no commit is held as `unknown`.
+- A card returned to `ready` without a recorded rejection is not continued. After 3 corrections the card is blocked for the owner.
+- An approval records who decided and an optional merge receipt the person recorded. The engine never merges, and approval does not deploy.
+- One decision per attempt, final, and the builder persona name is refused.
+
+Automatic review and shipping were retired in PR #264. This decision is an owner decision; a registered reviewer other than the builder can be added later behind the same route.
+
+### Known limits
+
+- The worker poll loop does not yet call the coding runtime; `hostCodingRuntime` is the factory a caller wires in.
+- The Codex permission flags in `codingSandbox` come from the preserved adapter and were not exercised against a live Codex CLI in this change.
+- An attempt whose process dies after the start receipt expires as `unknown` and needs the owner. A new claim over an `unknown` attempt is not blocked by the server; the coordinator refuses a branch that already exists.
+- If the start receipt is lost after the launch, nothing is published, but the preparing attempt expires and the card is requeued, so a second harness may begin.
+- The coding sandbox has no network, so a task that needs a package install cannot run in it.
 
 ## Example: scoped vault-writing contract (defined, not executable)
 
@@ -195,4 +246,4 @@ Adding an executable kind is a code change reviewed with its tests: a catalogue 
 
 ## Not covered
 
-No contract field can carry a secret, a command line or a path outside the vault. A real harness launcher, coding, vault writing, multi-harness support, UI and CLI wrappers for registering contracts are not part of this change.
+No contract field can carry a secret, a command line or a path outside the vault. A real research launcher, vault writing, multi-harness support, UI and CLI wrappers for registering contracts or deciding on a pull request are not part of this change.

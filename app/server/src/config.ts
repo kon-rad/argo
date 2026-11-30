@@ -25,6 +25,8 @@ const Schema = z.object({
   SECONDBRAIN_HOST_STATE_DIR: z.string().optional(),
   SECONDBRAIN_HOST_SESSION_FILE: z.string().optional(),
   SECONDBRAIN_HOST_TOKEN: z.string().optional(),
+  // Coding tickets: JSON map from a registry credential reference to a GitHub token. Read only by the coordinator.
+  SECONDBRAIN_HOST_GITHUB_CREDENTIALS: z.string().optional(),
   SECONDBRAIN_OWNER_SESSION_FILE: z.string().optional(),
   GH_TOKEN: z.string().optional(),
   // Structured settings path, absolute or relative to VAULT_ROOT.
