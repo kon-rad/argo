@@ -75,8 +75,33 @@ const LATER_UP = LATER.slice(0, LATER.indexOf('-- Down Migration'));
 const LATER_DOWN = LATER.slice(LATER.indexOf('-- Down Migration'));
 const hasLog = async (): Promise<boolean> => (await query<{ t: string | null }>(`SELECT to_regclass('public.tracker_events')::text AS t`)).rows[0]!.t !== null;
 
+const RETIRE = readFileSync(join(import.meta.dirname, '..', '..', 'db', 'migrations', '1756000021800_retire-automatic-review.sql'), 'utf8');
+const RETIRE_UP = RETIRE.slice(0, RETIRE.indexOf('-- migrate:down'));
+const LEGACY_REVIEW_FIXTURE = `
+  CREATE TABLE review_jobs (
+    id bigint PRIMARY KEY,
+    card text NOT NULL,
+    reviewer text NOT NULL,
+    round integer NOT NULL DEFAULT 0,
+    snapshot jsonb NOT NULL DEFAULT '{}'::jsonb,
+    verdict jsonb NOT NULL DEFAULT '{}'::jsonb,
+    state text NOT NULL DEFAULT 'done'
+  );
+  CREATE FUNCTION review_authorize() RETURNS void LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;
+  CREATE FUNCTION review_evidence_lock() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+  CREATE TRIGGER review_lock_areas AFTER UPDATE OR DELETE ON areas FOR EACH ROW EXECUTE FUNCTION review_evidence_lock();
+  CREATE TRIGGER review_lock_projects AFTER UPDATE OR DELETE ON projects FOR EACH ROW EXECUTE FUNCTION review_evidence_lock();
+`;
+
+const currentCardCreate = async () => (await query<{ definition: string }>(
+  "SELECT pg_get_functiondef('public.board_card_create'::regproc) AS definition",
+)).rows[0]!.definition;
+
 describe('the PARA rename migration', () => {
+  let cardCreate: string;
   beforeAll(async () => {
+    cardCreate = await currentCardCreate();
+    await migrate(LEGACY_REVIEW_FIXTURE);
     await seed();
     await migrate(LATER_DOWN);
   });
@@ -84,6 +109,13 @@ describe('the PARA rename migration', () => {
   afterAll(async () => {
     if (!(await renamed())) await migrate(UP);
     if (!(await hasLog())) await migrate(LATER_UP);
+    await migrate(RETIRE_UP);
+    // Tracker-events recreates its own historical version of board_card_create.
+    // Restore the installed version so later tests keep the current dependency rules.
+    if (cardCreate) {
+      await migrate(cardCreate);
+      expect(await currentCardCreate()).toBe(cardCreate);
+    }
     await truncateAll();
   });
 

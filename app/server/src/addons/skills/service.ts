@@ -15,7 +15,7 @@ import { loadedEvidence, machineStates, readAcks } from './machines.js';
 import { isText, LIMITS, packageFileAllowed, splitFrontmatter } from './package.js';
 import { dependentsOf, lifecycleOf, loadPolicyFile, policyWarnings, resolveAgent, selectedCandidate, supportFor, unresolvedAssignments, type LoadedPolicy } from './policy.js';
 import { loadRoster, type Roster } from './roster.js';
-import { acceptedPolicyReview, cleanTrackedRoster, markPolicyReviewed, matchesApproval, policySnapshot, PolicyReviewError, type PolicyApprovalProvider, type PolicyProvenance } from './policy-review.js';
+import { cleanTrackedRoster, markPolicyReviewed, matchesApproval, policySnapshot, PolicyReviewError, type PolicyApprovalProvider, type PolicyProvenance } from './policy-review.js';
 
 /**
  * The one application service behind `/api/skills` and `secondbrain skills`: catalog, policy, roster,
@@ -56,22 +56,12 @@ type AckData = Awaited<ReturnType<typeof readAcks>>;
 const TTL_MS = 30_000;
 const MAX_FILE_BYTES = 512 * 1024;
 
-/** Only accepted, merged jobs with verdicts bound to the exact repository and reviewed head qualify. */
-async function acceptedReviewReceipts(repo: string): Promise<life.ReviewReceipt[]> {
-  const result = await query<life.ReviewReceipt>(`SELECT snapshot->>'repo' AS repo, snapshot->>'base' AS base, verdict->>'head' AS head, merged, snapshot->>'branch' AS branch
-    FROM review_jobs WHERE lower(snapshot->>'repo')=$1 AND verdict->>'repo'=snapshot->>'repo'
-      AND verdict->>'decision'='accept' AND verdict->>'head'=snapshot->>'head' AND verdict->>'base'=snapshot->>'base'
-      AND verdict->>'reviewer'=reviewer AND reviewer<>builder AND merged IS NOT NULL
-      AND state IN ('merged','deploying','deployed','done')`, [repo]);
-  return result.rows;
-}
-
 export class SkillsService {
   private state: State | null = null;
   private loading: Promise<State> | null = null;
   readonly policyPath: string;
 
-  constructor(readonly vaultRoot: string, readonly settings: SkillsSettings, private readonly opts: { engineSkills?: string | null; git?: boolean; db?: boolean; observations?: typeof readAcks; reviewReceipts?: life.ReviewReceiptProvider; policyApprovals?: PolicyApprovalProvider } = {}) {
+  constructor(readonly vaultRoot: string, readonly settings: SkillsSettings, private readonly opts: { engineSkills?: string | null; git?: boolean; db?: boolean; observations?: typeof readAcks; policyApprovals?: PolicyApprovalProvider } = {}) {
     this.policyPath = expandPath(vaultRoot, settings.policyFile);
   }
 
@@ -113,19 +103,8 @@ export class SkillsService {
       if (approvals.length > 1) throw new Error('Approval provider must return only the latest receipt per policy path.');
       latest = approvals[0] ?? null;
     } catch (err) { throw new PolicyReviewError(`Policy approval evidence is unavailable: ${(err as Error).message}`, 503); }
-    let receipt = latest && matchesApproval(snapshot, latest) ? latest : null;
-    const reviews = this.opts.reviewReceipts ?? (this.opts.db === false ? async () => [] : acceptedReviewReceipts);
-    if (!receipt) {
-      // A reviewed successor may supersede an owner receipt. An older review cannot resurrect it
-      // after a branch rewind; the owner must approve that new snapshot explicitly.
-      const successor = !latest || latest.repo === snapshot.repo && latest.path === snapshot.path && /^[0-9a-f]{40,64}$/.test(latest.revision) &&
-        (await git(snapshot.top, ['merge-base', '--is-ancestor', latest.revision, snapshot.revision])) !== null;
-      if (successor) {
-        try { receipt = await acceptedPolicyReview(snapshot, await reviews(snapshot.repo)); }
-        catch (err) { throw new PolicyReviewError(`Accepted policy review evidence is unavailable: ${(err as Error).message}`, 503); }
-      }
-    }
-    if (!receipt) throw new PolicyReviewError('This committed skills policy has no current accepted review or explicit owner approval for its exact repository, path, revision and digest; older approvals cannot authorize a superseded policy.');
+    const receipt = latest && matchesApproval(snapshot, latest) ? latest : null;
+    if (!receipt) throw new PolicyReviewError('This committed skills policy has no explicit owner approval for its exact repository, path, revision and digest; older approvals cannot authorize a superseded policy.');
     markPolicyReviewed(policy, receipt);
     return receipt;
   }
@@ -381,7 +360,6 @@ export class SkillsService {
     return {
       vaultRoot: this.vaultRoot, policyFile: this.policyPath, policyRel: toPosix(relative(this.vaultRoot, this.policyPath)),
       draftsDir: expandPath(this.vaultRoot, this.settings.draftsDir), changesDir: expandPath(this.vaultRoot, this.settings.changesDir),
-      reviewReceipts: this.opts.reviewReceipts ?? (this.opts.db === false ? undefined : acceptedReviewReceipts),
       privateRoot: expandPath(this.vaultRoot, this.settings.privateRoot), catalog: s.catalog, policy: s.policy, roster: s.roster, observed, observationsAvailable: data !== null,
     };
   }

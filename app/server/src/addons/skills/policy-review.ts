@@ -4,7 +4,6 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { blob, git, gitTop, lastRevision, toPosix } from './git.js';
 import { parsePolicy, type LoadedPolicy } from './policy.js';
 import { rosterSourceDigest } from './roster.js';
-import type { ReviewReceipt } from './lifecycle.js';
 
 export class PolicyReviewError extends Error { constructor(message: string, readonly status = 409) { super(message); } }
 export interface PolicyProvenance { repo: string; path: string; revision: string; digest: string; source: string; approvedBy: string }
@@ -24,7 +23,7 @@ function fingerprint(policy: LoadedPolicy): string {
       parsed.digest !== policy.digest || JSON.stringify(parsed.policy) !== JSON.stringify(policy.policy)) throw new PolicyReviewError('Managed policy bytes or parsed policy changed; obtain approval for the exact committed policy.');
   return JSON.stringify([policy.text, policy.digest, policy.policy]);
 }
-/** Authorization belongs to this exact in-memory parsed policy, never a serializable reviewed boolean. */
+/** Authorization belongs to this exact in-memory parsed policy, never a serializable boolean. */
 export function markPolicyReviewed(policy: LoadedPolicy, provenance: PolicyProvenance): void {
   const value = fingerprint(policy);
   if (provenance.digest !== policy.digest || !digestPattern.test(provenance.digest) || !sha.test(provenance.revision) ||
@@ -33,7 +32,7 @@ export function markPolicyReviewed(policy: LoadedPolicy, provenance: PolicyProve
   marked.set(policy, { fingerprint: value, provenance: { ...provenance }, at: Date.now() });
 }
 export function assertPolicyReviewed(policy: LoadedPolicy): void {
-  if (!marked.has(policy) || Date.now() - marked.get(policy)!.at > 60_000 || marked.get(policy)!.fingerprint !== fingerprint(policy)) throw new PolicyReviewError('Managed skills policy has no approval for these exact bytes. Commit the policy and obtain an accepted review or explicit owner policy approval before synchronization.');
+  if (!marked.has(policy) || Date.now() - marked.get(policy)!.at > 60_000 || marked.get(policy)!.fingerprint !== fingerprint(policy)) throw new PolicyReviewError('Managed skills policy has no approval for these exact bytes. Commit the policy and obtain explicit owner policy approval before synchronization.');
 }
 /** Require a regular file and ancestors inside the vault, without resolving away a policy-path symlink. */
 function regularPolicyPath(vaultRoot: string, policyPath: string): string {
@@ -73,7 +72,7 @@ export async function policySnapshot(vaultRoot: string, policyPath: string, poli
   const repoMatch = /^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(remote?.trim() ?? '');
   if (!repoMatch || !defaultRef?.trim().startsWith('refs/remotes/origin/') || !head || !sha.test(head.trim())) throw new PolicyReviewError('Policy repository origin/default branch provenance is unavailable.');
   if (status === null || tracked === null || ignored === null) throw new PolicyReviewError('Git policy dirty/tracked state is unknown; approval refused.');
-  if (status !== '' || ignored !== '' || !tracked.split('\0').includes(path)) throw new PolicyReviewError('Policy must be clean and tracked in Git; commit and review its exact bytes first.');
+  if (status !== '' || ignored !== '' || !tracked.split('\0').includes(path)) throw new PolicyReviewError('Policy must be clean and tracked in Git; commit its exact bytes and obtain owner approval first.');
   const tip = (await git(top, ['rev-parse', '--verify', `${defaultRef.trim()}^{commit}`]))?.trim();
   if (!tip || tip !== head.trim()) throw new PolicyReviewError('Policy approval requires the current origin default branch tip.');
   const revision = await lastRevision(top, path), committed = await regularBlob(top, tip, path);
@@ -85,34 +84,6 @@ export function matchesApproval(snapshot: PolicySnapshot, receipt: PolicyProvena
   return receipt.repo === snapshot.repo && receipt.path === snapshot.path && receipt.revision === snapshot.revision && receipt.digest === snapshot.digest &&
     !!receipt.source && !!receipt.approvedBy;
 }
-/** The accepted review must contain this policy change, preserve the exact blob on merge, and reach the current tip. */
-export async function acceptedPolicyReview(snapshot: PolicySnapshot, receipts: ReviewReceipt[]): Promise<PolicyProvenance | null> {
-  for (const receipt of receipts) {
-    if (receipt.repo.toLowerCase() !== snapshot.repo || receipt.branch !== snapshot.branch || !sha.test(receipt.base) || !sha.test(receipt.head) || !sha.test(receipt.merged)) continue;
-    const ancestry = await Promise.all([
-      git(snapshot.top, ['merge-base', '--is-ancestor', receipt.base, receipt.head]),
-      git(snapshot.top, ['merge-base', '--is-ancestor', snapshot.revision, receipt.head]),
-      git(snapshot.top, ['merge-base', '--is-ancestor', receipt.head, receipt.merged]),
-      git(snapshot.top, ['merge-base', '--is-ancestor', receipt.merged, snapshot.head]),
-    ]);
-    if (ancestry.some(value => value === null)) continue;
-    // Prove that this PR introduced the policy revision, rather than inheriting it in its base.
-    // A successful merge-base answer distinguishes non-ancestry from unavailable Git evidence.
-    const introduced: string | undefined = (await git(snapshot.top, ['merge-base', snapshot.revision, receipt.base]))?.trim();
-    if (!introduced || introduced === snapshot.revision) continue;
-    const baseTree = await git(snapshot.top, ['ls-tree', '-z', receipt.base, '--', snapshot.path]);
-    if (baseTree === null) continue;
-    if (baseTree !== '') {
-      const baseEntry = /^100(?:644|755) blob ([0-9a-f]+)\t[^\0]+\0$/.exec(baseTree);
-      if (!baseEntry || baseEntry[1] === snapshot.blob) continue;
-    }
-    const [reviewed, merged] = await Promise.all([regularBlob(snapshot.top, receipt.head, snapshot.path), regularBlob(snapshot.top, receipt.merged, snapshot.path)]);
-    if (reviewed?.id !== snapshot.blob || merged?.id !== snapshot.blob) continue;
-    return { repo: snapshot.repo, path: snapshot.path, revision: snapshot.revision, digest: snapshot.digest, source: `review:${receipt.head}:${receipt.merged}`, approvedBy: 'accepted-review' };
-  }
-  return null;
-}
-
 /** Team/name/runtime authorization inputs must also come from clean tracked vault files. */
 export async function cleanTrackedRoster(vaultRoot: string): Promise<string> {
   const root = realpathSync(vaultRoot), top = await gitTop(root);

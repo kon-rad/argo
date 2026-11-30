@@ -389,12 +389,6 @@ Use another slug, such as `laptop-b`, on the next Mac. The installer accepts `CO
 
 Doctor checks saved local discovery, not remote connectivity. After upload, open Usage Sessions and filter harness to `codex` and host to your chosen slug, then open a session. Missing local usage remains unknown. `USAGE_PUSH_MAX_BYTES` remains a soft budget for whole Codex session replay. Follow the [native conversation setup](modules.md#native-codex-conversation-usage) for troubleshooting, disable/uninstall and redaction limits.
 
-### Automatic review host settings
-
-Automatic review is off until the owner enables `review_policy` in PostgreSQL. The standalone worker receives `REVIEW_DB_URL` only in its dedicated service environment and takes an explicit owner-owned host JSON policy path. Repository mappings, required checks, the sole reviewer, note exclusions, subscription transport, registered deployment targets and the optional `notify` program (one line to the owner when a review is rejected or blocked) have no personal defaults. This service does not load the app's vault environment. See [automatic review setup](automatic-review.md).
-
-
-
 ### Codex quotas in a hardened server service
 
 The systemd app service keeps `ProtectHome=read-only`. The Codex CLI still needs writable local state for a read-only quota request, so the template permits only the app user's optional `~/.codex` directory in addition to the vault and app data. The leading `-` on this `ReadWritePaths` entry lets services without a Codex installation start normally. It does not create a login or copy credentials.
@@ -407,10 +401,6 @@ ReadWritePaths=-/srv/codex-state
 ```
 
 Replace the example path with the selected `CODEX_HOME`, keep its ownership with the app user, and restart the app after `sudo systemctl daemon-reload`. Leave `ProtectHome=read-only` enabled. Verify quota retrieval through the running app's authenticated `/api/usage/subscriptions` endpoint; a successful shell probe does not verify the systemd sandbox.
-
-### Review scope CLI configuration
-
-The standalone `review scope` commands take an optional owner-controlled JSON configuration, separate from app env and worker host configuration. Defaults are `softTarget: 24` and `exclude: []`; the soft target accepts 1 through the unchanged hard limit of 30. There are no configurable hard-cap increases. Copy [review-scope.example.json](https://github.com/kon-rad/argo/blob/main/app/deploy/review-scope.example.json), keep private exclusion prefixes outside public source, and supply the same exclusions to the reviewer host. See [scope checkpoints](automatic-review.md#scope-checkpoints-before-building-and-submitting) for the versioned plan, request schema, exit codes and module-off direct Node command.
 
 Session collection liveness is configured separately from Vault sync. See
 [collection health](collection-health.md) for the schema, acknowledgement protocol
@@ -429,3 +419,9 @@ and operator runbook.
 |---|---|---|
 | `LOCAL_AI_EXPORT_URL` | unset | Base URL of the local model gateway; no pull when unset |
 | `LOCAL_AI_HOST` | `local` | Registered `usage_hosts` slug for collected rows |
+
+## Host worker
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SECONDBRAIN_HOST_TOKEN` | Unset | Worker-only bearer credential obtained through enrollment in the optional host-pilot addon. |

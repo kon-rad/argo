@@ -49,7 +49,7 @@ export interface MediaPost {
   network: string;
   body: string;
   options: Record<string, unknown>;
-  status: 'draft' | 'queued' | 'publishing' | 'posted' | 'failed' | 'canceled';
+  status: 'draft' | 'queued' | 'publishing' | 'posted' | 'failed' | 'canceled' | 'uncertain';
   scheduled_for: string;
   posted_at: string | null;
   remote_url: string | null;
@@ -254,7 +254,7 @@ export interface FeatureNav {
 }
 
 export interface AppMeta {
-  modules: ('ring' | 'agents' | 'projects' | 'org' | 'board' | 'usage' | 'summaries' | 'map' | 'tv' | 'voice' | 'livestream' | 'media' | 'fund' | 'social' | 'chat' | 'uploads' | 'warehouse' | 'skills' | 'localai' | 'observatory')[];
+  modules: ('ring' | 'agents' | 'projects' | 'org' | 'board' | 'usage' | 'summaries' | 'map' | 'tv' | 'voice' | 'livestream' | 'media' | 'fund' | 'social' | 'chat' | 'uploads' | 'warehouse' | 'skills' | 'localai' | 'observatory' | 'host-pilot')[];
   /** The header links of the core features that are on. */
   nav?: FeatureNav[];
   owner: string;
@@ -651,12 +651,12 @@ export interface AgentSessionRun {
 export interface AgentSessionFilters {
   harness?: string[]; host?: string[]; profile?: string[]; provider?: string[]; channel?: string[]; tool?: string[];
   type?: string[]; persona?: string[];
-  q?: string; errors?: boolean; subagents?: boolean;
+  q?: string; errors?: boolean; subagents?: boolean; cron?: boolean;
 }
 export type AgentSessionFacets = Record<'harness' | 'host' | 'profile' | 'provider' | 'channel' | 'tool', Array<{ value: string; n: number }>> & Partial<Record<'type' | 'persona', Array<{ value: string; n: number }>>>;
 const agentParams = (f: AgentSessionFilters): Params => ({
   harness: f.harness?.join(','), host: f.host?.join(','), profile: f.profile?.join(','), provider: f.provider?.join(','),
-  channel: f.channel?.join(','), type: f.type?.join(','), persona: f.persona?.join(','), tool: f.tool?.join(','), q: f.q, errors: f.errors ? '1' : undefined, subagents: f.subagents ? '1' : undefined,
+  channel: f.channel?.join(','), type: f.type?.join(','), persona: f.persona?.join(','), tool: f.tool?.join(','), q: f.q, cron: f.cron ? '1' : undefined, errors: f.errors ? '1' : undefined, subagents: f.subagents ? '1' : undefined,
 });
 
 export interface UsageMessage {

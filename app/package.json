@@ -11,6 +11,8 @@
     "build": "npm run build:shared && npm run build:server && npm run build:web",
     "start": "node server/dist/index.js",
     "test": "vitest run",
+    "test:addons": "SB_TEST_ADDONS=only vitest run --project server",
+    "test:all": "SB_TEST_ADDONS=all vitest run",
     "migrate": "node-pg-migrate -m db/migrations -j sql",
     "migrate:up": "npm run migrate -- up",
     "scan": "npm -w server run scan",
