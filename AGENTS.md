@@ -50,7 +50,7 @@ Run all of them before you open a PR. Say in the PR which ones you ran and what 
 3. If you are working inside someone's vault, do not edit their pinned `.secondbrain/` checkout in place. Make a worktree: `git -C .secondbrain worktree add ../secondbrain-<slug> -b feat/<slug>`.
 4. Tests first for behaviour changes. Every new setting gets a safe default, an entry in the right `.example` file, and a line in the docs.
 5. Commit messages: `type(scope): what`, then why in the body.
-6. Push the branch and open a PR with `gh pr create`. **Agents never merge their own PR.**
+6. Push the branch and open a PR with `gh pr create`.
 7. Migrations only move forward. Never edit a migration that has shipped; add a new one.
 
 ## Modules
