@@ -283,9 +283,9 @@ describe('coding attempt in a temporary repository', () => {
 
 describe('sandbox and output integrity', () => {
   it('limits the runtime to its own worktree, offline, with its .git and every protected path denied', () => {
-    const args = codingSandbox('/work/tree', ['/home/builder', '/vault', '/home/builder/checkout']);
+    const args = codingSandbox('/work/tree', ['/worker/home', '/vault', '/worker/home/checkout']);
     const table = args.find(arg => arg.startsWith('permissions.host_coding.filesystem='))!;
-    expect(table).toBe('permissions.host_coding.filesystem={"/home/builder"="deny","/vault"="deny","/home/builder/checkout"="deny","/work/tree"="write","/work/tree/.git"="deny"}');
+    expect(table).toBe('permissions.host_coding.filesystem={"/worker/home"="deny","/vault"="deny","/worker/home/checkout"="deny","/work/tree"="write","/work/tree/.git"="deny"}');
     expect(args).toContain('permissions.host_coding.network.enabled=false');
     expect(args).toContain('features.multi_agent=false');
     expect(args).toContain('web_search="disabled"');
