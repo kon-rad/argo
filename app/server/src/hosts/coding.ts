@@ -24,6 +24,14 @@ export function codingPolicy(registry: HostRegistry, input: { machine: string; p
   return resolveCodingPolicy(registry, input);
 }
 
+/** Equal as data, whatever order jsonb or a parser gave the keys. */
+export function samePolicy(a: unknown, b: unknown): boolean {
+  const canonical = (value: unknown): string => Array.isArray(value) ? '[' + value.map(canonical).join(',') + ']'
+    : value && typeof value === 'object' ? '{' + Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + canonical((value as Record<string, unknown>)[key])).join(',') + '}'
+    : JSON.stringify(value) ?? 'null';
+  return canonical(a) === canonical(b);
+}
+
 export type Publisher = ReturnType<typeof githubPublisher>;
 type Transfer = 'fetch' | 'push';
 const hex = z.string().regex(/^[a-f0-9]{40}$/);

@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { ticketLease, type TicketLease } from '@secondbrain/contracts/tasks';
 import { workerOrigin, HostCredentialRejected } from './worker.js';
 import { ScopedVault } from './vault-scope.js';
-import { runCodingAttempt, type Policy, type Publisher } from './coding.js';
+import { runCodingAttempt, samePolicy, type Policy, type Publisher } from './coding.js';
 import { builderReport } from './coding-worker.js';
 
 /**
@@ -120,7 +120,7 @@ export async function runTicketOnce(origin: string, token: string, options: {
       if (!coding || !lease.coding) throw new Error(failure);
       failure = 'Builder grant on this host differs from the lease';
       const policy = coding.policy(lease);
-      if (JSON.stringify(policy) !== JSON.stringify(lease.coding)) throw new Error(failure);
+      if (!samePolicy(policy, lease.coding)) throw new Error(failure);
       failure = 'Builder authority changed before coding';
       await authorize('build');
       failure = 'GitHub identity, credential or repository preflight failed';

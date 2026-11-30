@@ -6,6 +6,7 @@ import {
   codingEvidence, contractProblems, registryProblems, resolveCodingPolicy, taskContract, ticketAuthorize, ticketFence, ticketLease,
   ticketResult, ticketStart, TASK_KINDS, type CodingPolicy, type TaskContract, type TicketLease,
 } from '@secondbrain/contracts/tasks';
+import { samePolicy } from './coding.js';
 import { HostServiceError, transact } from './service.js';
 import { registrySnapshot } from './revisions.js';
 
@@ -23,7 +24,7 @@ const OPEN = ['reserved', 'preparing', 'running'];
 export const MAX_PREPARATION_RETRIES = 2;
 /** A coding card may be rejected and corrected this many times before it waits for a person. */
 export const MAX_CORRECTION_ROUNDS = 3;
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sameJson = samePolicy;
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type Row = {
@@ -369,7 +370,8 @@ export class TicketService {
       } else {
         await db.query("UPDATE cards SET status='ready',block_kind=NULL,block_reason=NULL,rounds=rounds+1 WHERE id=$1", [card]);
       }
-      await db.query("SELECT board_event($1,'moved',$2,$3::jsonb)", [card, by, JSON.stringify({ from: 'review', decision: request.decision, head: request.head, attempt: row.id })]);
+      // The deciding person is not an org agent, so the event has no actor row; who decided is in the payload and the decision record.
+      await db.query("SELECT board_event($1,'moved',NULL,$2::jsonb)", [card, JSON.stringify({ from: 'review', decision: request.decision, by, head: request.head, attempt: row.id })]);
       return { decision: request.decision, round: row.round };
     });
   }
