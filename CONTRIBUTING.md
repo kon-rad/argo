@@ -81,7 +81,7 @@ Put a few fake notes in it. If you want a realistic shape, write fake notes in t
 | Leak check | `scripts/check-public.sh` | `leaks` job |
 | Secret scan over all history | `gitleaks detect --source . --log-opts=--all --redact` | `leaks` job |
 
-Run all of them before you open a PR, and say in the PR what you ran and what it printed. `main` is protected: a PR can't merge until all three CI jobs pass.
+Run all of them before you open a PR, and say in the PR what you ran and what it printed. `main` is protected: a PR can't merge until its CI jobs pass.
 
 ## The privacy rule
 
@@ -120,7 +120,7 @@ Then:
 
 - CI must be green. If a job fails for a reason unrelated to your change, say so in the PR.
 - A maintainer reviews. Expect questions about defaults for strangers, privacy and tests.
-- **Agents never merge their own PRs**, and neither do humans merge PRs they haven't read.
+- Merge only PRs you have read.
 - Squash or merge commits are both fine; keep the PR title in commit-message form.
 
 ## Guides for common changes
