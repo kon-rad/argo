@@ -8,6 +8,8 @@ import { z } from 'zod';
 import { ticketLease, type TicketLease } from '@secondbrain/contracts/tasks';
 import { workerOrigin, HostCredentialRejected } from './worker.js';
 import { ScopedVault } from './vault-scope.js';
+import { runCodingAttempt, type Policy, type Publisher } from './coding.js';
+import { builderReport } from './coding-worker.js';
 
 /**
  * The worker's side of ticket execution. It prepares a temporary, read-only copy of the granted vault roots,
@@ -20,6 +22,16 @@ export interface LaunchedTicket {
   /** The harness's own session or thread id, recorded on the attempt. */
   nativeSession: string;
   done: Promise<{ report: string; summary: string }>;
+}
+/** Everything a host adds to run `coding` tickets. Absent: the host refuses them before it builds anything. */
+export interface CodingRuntime {
+  /** Private state directory for per-attempt receipts. */
+  stateRoot: string;
+  /** The grant this host's own registry gives the builder for the lease. It must equal the lease's frozen policy. */
+  policy: (lease: TicketLease) => Policy;
+  /** The trusted publisher for a policy. Resolves the credential here; the runtime never receives it. */
+  publisher: (policy: Policy) => Promise<Publisher>;
+  checkPublication: (gitDir: string, head: string, body: string) => Promise<void>;
 }
 export type TicketLauncher = (lease: TicketLease, workspace: string, signal: AbortSignal) => Promise<LaunchedTicket>;
 
@@ -57,6 +69,7 @@ export async function runTicketOnce(origin: string, token: string, options: {
   probe?: (tool: string, workspace: string) => Promise<boolean>;
   /** Does this host hold the named credential? Names only; the worker never passes a value to the harness through here. */
   hasCredential?: (ref: string) => Promise<boolean>;
+  coding?: CodingRuntime;
 }): Promise<boolean> {
   const server = workerOrigin(origin);
   const send = options.send ?? fetch;
@@ -72,14 +85,101 @@ export async function runTicketOnce(origin: string, token: string, options: {
   if (!lease) return false;
   const fence = { attempt: lease.attempt, generation: lease.generation };
   const finish = async (body: object) => { await (await post('finish', { ...fence, ...body })).body?.cancel(); };
+  /** Heartbeat until cleared. A 409, an error status or a cancel answer stops the harness and nothing more is sent. */
+  function heartbeat(controller: AbortController) {
+    let stopped = false;
+    const timer = setInterval(() => {
+      post('heartbeat', fence).then(async response => {
+        const body = response.ok ? z.object({ state: z.string() }).safeParse(await response.json().catch(() => null)) : null;
+        if (!response.ok || (body?.success && body.data.state === 'cancelled')) { stopped = true; controller.abort(); }
+        else await response.body?.cancel();
+      }).catch(() => undefined);
+    }, options.heartbeatMs ?? 30_000);
+    return { timer, stopped: () => stopped, stop: () => { stopped = true; controller.abort(); } };
+  }
+
+  /**
+   * A coding ticket. The coordinator (this process) holds the GitHub credential and does every external effect;
+   * the runtime only edits files in a sandboxed worktree. Order is fixed: local policy must equal the lease, the
+   * server authorizes the build, the GitHub identity and repository are checked, then the runtime launches. The
+   * server must record the start receipt before it will authorize publication, so a lost start never publishes.
+   */
+  async function codingTicket(lease: TicketLease, controller: AbortController): Promise<boolean> {
+    const coding = options.coding;
+    let failure = 'This host has no coding runtime';
+    let published = false;
+    let beating: ReturnType<typeof heartbeat> | undefined;
+    class Stopped extends Error {}
+    const authorize = async (phase: 'build' | 'publish') => {
+      const response = await post('authorize', { ...fence, phase });
+      await response.body?.cancel();
+      if (response.status === 409) { controller.abort(); throw new Stopped(); }
+      if (!response.ok) throw new Error('Authority changed');
+    };
+    try {
+      if (!coding || !lease.coding) throw new Error(failure);
+      failure = 'Builder grant on this host differs from the lease';
+      const policy = coding.policy(lease);
+      if (JSON.stringify(policy) !== JSON.stringify(lease.coding)) throw new Error(failure);
+      failure = 'Builder authority changed before coding';
+      await authorize('build');
+      failure = 'GitHub identity, credential or repository preflight failed';
+      const publisher = await coding.publisher(policy);
+      await publisher.preflight();
+      failure = 'Coding session failed before publication';
+      const build = async (path: string) => {
+        const launched = await options.launcher(lease, path, controller.signal);
+        const settled = launched.done.then(value => ({ value }), () => ({ error: true as const }));
+        const start = await post('start', { ...fence, pid: launched.pid, nativeSession: launched.nativeSession, host: options.host ?? hostname() });
+        await start.body?.cancel();
+        if (!start.ok) { controller.abort(); throw new Stopped(); }
+        beating = heartbeat(controller);
+        const outcome = await Promise.race([
+          settled,
+          new Promise<{ aborted: true }>(resolve => controller.signal.addEventListener('abort', () => resolve({ aborted: true }))),
+        ]);
+        if ('aborted' in outcome) throw new Stopped();
+        if ('error' in outcome) throw new Error('Harness ended abnormally after launch');
+        // The runtime's answer is data: two bounded strings, nothing else.
+        const written = builderReport.parse(JSON.parse(outcome.value.report));
+        return { session: launched.nativeSession, ...written };
+      };
+      const attempt = {
+        stateRoot: coding.stateRoot, title: lease.title, policy, publisher, priorHead: lease.priorHead, build, checkPublication: coding.checkPublication,
+        authorize: async () => { await authorize('publish'); published = true; },
+      };
+      let evidence;
+      try { evidence = await runCodingAttempt(attempt); }
+      catch (error) {
+        // A dropped push or pull request response is reconciled from the exact stored commit, once, in this process.
+        if (!published || error instanceof Stopped || beating?.stopped()) throw error;
+        failure = 'Could not reconcile the original coding commit or pull request';
+        evidence = await runCodingAttempt(attempt);
+      }
+      if (beating?.stopped()) return true;
+      const text = JSON.stringify(evidence);
+      await finish({ outcome: 'succeeded', summary: evidence.summary.slice(0, 500), artifact: { text, sha256: sha256(text), bytes: Buffer.byteLength(text) } });
+      return true;
+    } catch (error) {
+      if (error instanceof Stopped || beating?.stopped()) return true;
+      // After the first authorization to publish, an effect may have happened: never report plain failure.
+      if (published) await finish({ outcome: 'unknown', reason: failure });
+      else await finish({ outcome: 'failed', reason: failure });
+      return true;
+    } finally { if (beating) clearInterval(beating.timer); }
+  }
+
   let workspace: string | undefined;
   try {
     // Preparation. Nothing is launched until the copy is complete and locked read-only.
     await (await post('prepared', fence)).body?.cancel();
     try {
       workspace = await mkdtemp(join(tmpdir(), 'sb-ticket-'));
-      await new ScopedVault(options.vaultRoot, lease.contract.vault).copyReadable(workspace);
-      await lockDown(workspace);
+      // A coding ticket takes no vault. Its worktree is made later, by the coordinator, from the approved checkout.
+      if (lease.contract.kind !== 'coding') {
+        await new ScopedVault(options.vaultRoot, lease.contract.vault).copyReadable(workspace);
+        await lockDown(workspace);
+      }
     } catch (error) {
       // Report the failure class, not the path: scope errors may name private files.
       await finish({ outcome: 'failed', reason: 'Workspace preparation failed: ' + ((error as { code?: string }).code ?? 'error') });
@@ -97,6 +197,7 @@ export async function runTicketOnce(origin: string, token: string, options: {
     if (Date.now() >= Date.parse(lease.deadline)) { await finish({ outcome: 'failed', reason: 'Deadline elapsed before launch' }); return true; }
 
     const controller = new AbortController();
+    if (lease.contract.kind === 'coding') return await codingTicket(lease, controller);
     let launched: LaunchedTicket;
     try { launched = await options.launcher(lease, workspace, controller.signal); } catch {
       await finish({ outcome: 'failed', reason: 'Harness could not be launched' });
@@ -109,20 +210,14 @@ export async function runTicketOnce(origin: string, token: string, options: {
     if (!start.ok) { controller.abort(); return true; }
 
     // Heartbeat until the harness ends. 409 or a cancelled state stops it and nothing more is sent.
-    let stopped = false;
-    const beat = setInterval(() => {
-      post('heartbeat', fence).then(async response => {
-        const body = response.ok ? z.object({ state: z.string() }).safeParse(await response.json().catch(() => null)) : null;
-        if (!response.ok || (body?.success && body.data.state === 'cancelled')) { stopped = true; controller.abort(); }
-        else await response.body?.cancel();
-      }).catch(() => undefined);
-    }, options.heartbeatMs ?? 30_000);
+    const beating = heartbeat(controller);
+    const beat = beating.timer;
     try {
       const outcome = await Promise.race([
         settled,
         new Promise<{ aborted: true }>(resolve => controller.signal.addEventListener('abort', () => resolve({ aborted: true }))),
       ]);
-      if (stopped || 'aborted' in outcome) return true;
+      if (beating.stopped() || 'aborted' in outcome) return true;
       if ('error' in outcome) { await finish({ outcome: 'unknown', reason: 'Harness ended abnormally after launch' }); return true; }
       const { report, summary } = outcome.value;
       await finish({ outcome: 'succeeded', summary, artifact: { text: report, sha256: sha256(report), bytes: Buffer.byteLength(report) } });

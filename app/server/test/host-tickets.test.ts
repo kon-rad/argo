@@ -52,7 +52,7 @@ describe('registering a contract', () => {
       await expect(service.registerContract(id, f.contract(over), 'owner')).rejects.toMatchObject({ status, message: expect.stringMatching(message) });
     };
     await refused({ harness: { runtime: 'claude-code' } }, 422, /does not run on claude-code/);
-    await refused({ kind: 'coding', workspace: { type: 'git-worktree' }, vault: { read: [], write: [] } }, 422, /no worker executes it/);
+    await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } }, 422, /no worker executes it/);
     await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } }, 422, /no worker executes it/);
     await refused({ vault: { read: [], write: ['Areas/example'] } }, 422, /may not write/);
     await refused({ environment: { profile: 'unknown' } }, 422, /not in the registry/);
@@ -135,7 +135,7 @@ describe('claiming a ready research ticket', () => {
     expect((await f.service({ enabled: false }).explain(id)).machines[0]!.reasons).toContain('host disabled');
     // Missing runtime, kind, environment or capability: nothing is leased.
     for (const [over, reason] of [
-      [{ runtimes: ['claude-code'], taskKinds: ['coding'] }, /missing runtime codex/], [{ taskKinds: ['coding'] }, /does not serve kind research/],
+      [{ runtimes: ['claude-code'], taskKinds: [] }, /missing runtime codex/], [{ taskKinds: ['coding'] }, /does not serve kind research/],
       [{ environments: [] }, /lacks environment/], [{ tools: [] }, /lacks capability codex-cli/],
     ] as [Record<string, unknown>, RegExp][]) {
       expect(await f.service(over).claim(f.machine)).toBeNull();
@@ -147,11 +147,11 @@ describe('claiming a ready research ticket', () => {
   });
 
   it('blocks a contract that stopped being supported before anything is prepared', async () => {
-    const f = await fixture({ machine: { taskKinds: ['research', 'coding'] } });
+    const f = await fixture({ machine: { taskKinds: ['research', 'vault-write'] } });
     const id = await f.card();
     // Seeded directly: registration would refuse it, but an older registry revision could have accepted it.
-    const stale = f.contract({ kind: 'coding', workspace: { type: 'git-worktree' }, vault: { read: [], write: [] } });
-    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'coding',1,$2::jsonb,$3,'owner')",
+    const stale = f.contract({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
+    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'vault-write',1,$2::jsonb,$3,'owner')",
       [id, JSON.stringify(stale), sha('stale')]);
     expect(await f.service().claim(f.machine)).toBeNull();
     expect(await f.state(id)).toMatchObject({ status: 'blocked', block_kind: 'tool-error', result: null });
@@ -324,7 +324,7 @@ describe('interrupted preparation, expiry and late completion', () => {
     const id = await f.card();
     await f.service().registerContract(id, f.contract(), 'owner');
     const lease = (await f.service().claim(f.machine))!;
-    const result = await f.service({ runtimes: ['claude-code'], taskKinds: ['coding'] }).start(f.machine, { attempt: lease.attempt, generation: 1, pid: 3, nativeSession: 's', host: 'h' });
+    const result = await f.service({ runtimes: ['claude-code'], taskKinds: [] }).start(f.machine, { attempt: lease.attempt, generation: 1, pid: 3, nativeSession: 's', host: 'h' });
     expect(result).toBe('policy-denied');
     expect((await f.attempts(id))[0]).toMatchObject({ state: 'failed', failure_phase: 'preparation', pid: null });
     expect((await f.state(id)).status).toBe('ready');

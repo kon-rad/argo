@@ -55,15 +55,21 @@ describe('supported combinations', () => {
     expect(contractProblems(parsed(over)).join()).toMatch(message);
   });
 
+  it('names the repository of a coding contract and only of a coding contract', () => {
+    const coding = parsed({ kind: 'coding', harness: { runtime: 'codex', model: 'example-model' }, workspace: { type: 'git-worktree' }, vault: { read: [], write: [] } });
+    expect(contractProblems(coding).join()).toMatch(/names a registry repository/);
+    expect(contractProblems({ ...coding, repository: 'engine' })).toEqual([]);
+    expect(contractProblems(parsed({ repository: 'engine' })).join()).toMatch(/takes no repository/);
+    expect(contractProblems({ ...coding, repository: 'engine', harness: { runtime: 'claude-code' } }).join()).toMatch(/does not run on claude-code/);
+  });
+
   it('refuses kinds that are defined but not executable', () => {
-    const coding = parsed({ kind: 'coding', workspace: { type: 'git-worktree' }, vault: { read: [], write: [] } });
-    expect(contractProblems(coding).join()).toMatch(/no worker executes it/);
     const writing = parsed({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
     expect(contractProblems(writing).join()).toMatch(/no worker executes it/);
   });
 
-  it('only the research kind is executable today', () => {
-    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['research']);
+  it('only the research and coding kinds are executable today', () => {
+    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['research', 'coding']);
   });
 });
 
