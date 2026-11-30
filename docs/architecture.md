@@ -200,6 +200,14 @@ The optional `localai` addon imports local gateway export pages transactionally 
 
 Brain Map replay at `/map?activity=1` shares Observatory's replay component and URL state. A separate read/write overlay uses exact scoped note references on one pinned stored layout. Optional version selection on `/api/map/graph` never substitutes the newest layout for an unavailable pin. The original graph retains its coordinates and zero simulation ticks while the overlay changes. Current topology and historical activity remain explicitly distinct; unresolved paths retain source evidence and repository targets stay separate. Raw absolute tool paths are scoped only beneath the configured vault root, without guessing relative working directories or historical moves. Both map and Observatory modules must be enabled; ordinary map and kiosk behavior remain available without Observatory. See [Brain Map activity](observatory.md#brain-map-activity-observatory-3).
 
+The org runtime profile service (`app/server/src/org-runtime/`) is shared by
+owner HTTP routes and `cli-org runtime`. Append-only profile revisions feed
+expiring previews bound to a roster/override/registry snapshot. Apply serializes
+with roster imports and commits desired versions, org overrides and receipts in
+one Postgres transaction. The effective org view continues to drive future
+claims, leaving active runs unchanged. Unsupported launcher inventory is visible
+and blocks fleet scope; future host controllers must reconcile outside the app
+transaction and sandbox. See `docs/agent-company.md` for status semantics.
 ### Agent Dock voice
 
 The optional macOS companion captures echo-processed microphone audio and owns playback and the menu-bar controls. A bundled local worker receives PCM over stdio, decodes with an offline adapter, and sends final utterances to one Codex app-server thread in a selected linked worktree. Ghostty attaches to the worker over a private Unix socket for public text, tool progress, approvals and interruption. Audio interruption and task interruption have separate commands. The compiled vault roster supplies persona, model and tool scope. See the [Agent Dock voice guide](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#local-codex-voice-macos-14-apple-silicon).
