@@ -42,6 +42,7 @@ export function codexPreamble(persona: string | null, writable: boolean): string
   const lines: string[] = [];
   if (persona) lines.push(persona, '');
   lines.push('Your checklist for the message board is the `org-member` skill: read `.agents/skills/org-member/SKILL.md` before you post, DM or hand off.');
+  lines.push('If a step needs a machine you are not on, `.agents/skills/host-commands/SKILL.md` says how to request a registered command under your ticket; if it lists none for you, report that blocker.');
   lines.push(writable
     ? 'This run can write inside your worktree.'
     : 'This run is read-only: a message woke you, not a card. You cannot create, edit or sync files. If the work needs writes, say so once on the card and stop; do not report the same blocker again in a DM and a channel.');

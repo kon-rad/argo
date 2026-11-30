@@ -19,10 +19,10 @@ that their installed engine does not contain.
 | Capability | Revision prerequisite | Acceptance status |
 |---|---|---|
 | YAML generator, registry preview/apply, owner HTTP API, foreground worker, artifacts, durable receipts and revocation | `d23796a713e9397d48a5153a798f894eeaeaff8c` or later | Available in this runbook |
-| `secondbrain host-command list`, `describe`, `submit`, `status`, `result` | Source landed through `21a32c47d032ef03467a9f3c6fee1d7996056b05`, but `app/server/src/addons/host-pilot/manifest.ts` does not register `cli-host-command.js` at the audited revision | Gate. The launcher cannot invoke it |
-| `secondbrain host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Source landed through `b973139ad3b77ef3c9c5cde40bfa6557feae0785`, but the same manifest does not register `cli-host.js` at the audited revision | Gate. The launcher cannot invoke it |
-| Agent identity, agent command grants, ticket-bound submission, filtered discovery, attempt logs and an explicit reconcile/retry operation | No implementation in the audited revisions above | Gate. Owner HTTP calls are not agent acceptance |
-| Host Commands web page | Historical onboarding work only, not the audited revision | Gate. Inspect HTTP evidence instead |
+| `secondbrain host-command list`, `describe`, `submit`, `status`, `result`, `history`, `authorize` | Source landed through `21a32c47d032ef03467a9f3c6fee1d7996056b05`. The launcher registers it from the revision that adds the Commands page | Available from that revision. The audited revision above cannot invoke it |
+| `secondbrain host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Source landed through `b973139ad3b77ef3c9c5cde40bfa6557feae0785`. The launcher registers it from the same revision | Available from that revision. The audited revision above cannot invoke it |
+| Agent identity, agent command grants, ticket-bound submission, filtered discovery and attempt history | Merged after the audited revision (ticket-bound authority) and covered by `host-agent-authority.test.ts` and `host-commands-fresh-workflow.test.ts` | Implemented and tested. An explicit reconcile/retry operation is still absent; a live agent run is not yet recorded |
+| Host Commands web page | `/commands` (Work menu), `app/web/src/routes/HostCommands.tsx`; see [Hosts and commands](../hosts-and-commands.md) | Available from the revision that adds it; on the audited revision inspect HTTP evidence instead |
 
 The two CLI implementations are source references, not usable commands at this
 revision. Do not bypass the feature manifest or call compiled entry files to
@@ -37,8 +37,8 @@ revision:
 |---|---|
 | `secondbrain host-config` | `app/server/src/cli-host-config.ts`, registered by `app/server/src/addons/host-pilot/manifest.ts` |
 | `secondbrain host-worker` | `app/server/src/cli-host-worker.ts`, `app/server/src/hosts/worker.ts` and the same manifest |
-| Gated owner CLI | `app/server/src/cli-host-command.ts` and `app/server/src/hosts/owner-client.ts`; absent from the manifest |
-| Gated managed worker CLI | `app/server/src/cli-host.ts` and `app/server/src/hosts/lifecycle.ts`; absent from the manifest |
+| Owner CLI | `app/server/src/cli-host-command.ts` and `app/server/src/hosts/owner-client.ts`; registered as `host-command` from the Commands page revision |
+| Managed worker CLI | `app/server/src/cli-host.ts` and `app/server/src/hosts/lifecycle.ts`; registered as `host` from the same revision |
 | Registry preview and apply | `app/server/src/addons/host-pilot/routes.ts` and `app/server/src/hosts/registry.ts` |
 | Enroll, submit, poll, start, finish, status and revoke | `app/server/src/addons/host-pilot/routes.ts` and `app/server/src/hosts/service.ts` |
 | Input and output transfer with SHA-256 | `app/server/src/hosts/artifacts.ts` and `app/server/src/hosts/artifact-worker.ts` |
