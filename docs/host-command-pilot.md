@@ -7,6 +7,8 @@ between shipped and unmerged commands, follow the canonical
 [two-machine acceptance runbook](onboarding/12-host-commands.md). This page is
 the lower-level API and storage reference.
 
+Ready board tickets that a host runs (research with a versioned task contract) use the same machine credential and a separate lease protocol; see [Host task contracts](host-task-contracts.md).
+
 ## Configure the server
 
 After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
