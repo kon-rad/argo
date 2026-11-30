@@ -206,8 +206,10 @@ expiring previews bound to a roster/override/registry snapshot. Apply serializes
 with roster imports and commits desired versions, org overrides and receipts in
 one Postgres transaction. The effective org view continues to drive future
 claims, leaving active runs unchanged. Unsupported launcher inventory is visible
-and blocks fleet scope; future host controllers must reconcile outside the app
-transaction and sandbox. See `docs/agent-company.md` for status semantics.
+and blocks fleet scope. A separately installed controller publishes expiring
+adapter preflight results and reconciles versioned intent for external launchers.
+A Postgres advisory lock serializes host operations with new desired versions.
+Each verified or failed receipt commits with the corresponding version status. See `docs/agent-company.md` for status semantics.
 ### Agent Dock voice
 
 The optional macOS companion captures echo-processed microphone audio and owns playback and the menu-bar controls. A bundled local worker receives PCM over stdio, decodes with an offline adapter, and sends final utterances to one Codex app-server thread in a selected linked worktree. Ghostty attaches to the worker over a private Unix socket for public text, tool progress, approvals and interruption. Audio interruption and task interruption have separate commands. The compiled vault roster supplies persona, model and tool scope. See the [Agent Dock voice guide](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#local-codex-voice-macos-14-apple-silicon).
