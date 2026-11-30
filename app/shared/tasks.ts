@@ -33,11 +33,11 @@ type KindEntry = {
 
 /**
  * The supported combinations. A contract naming anything outside its kind's row is refused before any
- * preparation. `coding` and `vault-write` are defined so the contract is reviewable; no worker prepares them.
+ * preparation. `vault-write` is defined so the contract is reviewable; no worker prepares it.
  */
 export const TASK_KINDS = {
   research: { version: 1, workTypes: ['research'], status: 'executable', harnesses: ['codex'], workspaces: ['temp-readonly'], vault: 'read' },
-  coding: { version: 1, workTypes: ['coding'], status: 'defined', harnesses: ['codex', 'claude-code'], workspaces: ['git-worktree'], vault: 'none' },
+  coding: { version: 1, workTypes: ['coding'], status: 'executable', harnesses: ['codex'], workspaces: ['git-worktree'], vault: 'none' },
   'vault-write': { version: 1, workTypes: ['writing', 'ops'], status: 'defined', harnesses: ['codex'], workspaces: ['scoped-vault'], vault: 'read-write' },
 } as const satisfies Record<string, KindEntry>;
 export type TaskKind = keyof typeof TASK_KINDS;
@@ -70,6 +70,8 @@ export const taskContract = z.strictObject({
   /** A registry environment profile: tools, network and credential references the host must offer. */
   environment: z.strictObject({ profile: id }),
   credentialRefs: z.array(credentialRef).max(16).refine(unique, 'duplicate credential reference'),
+  /** A registry repository id. Required by `coding`, refused elsewhere. The grant itself comes from the registry, never from here. */
+  repository: id.optional(),
   vault: z.strictObject({ read: z.array(vaultPath).max(64), write: z.array(vaultPath).max(64) }),
   limits: z.strictObject({ minutes: z.number().int().min(1).max(240), maxArtifactBytes: z.number().int().min(1).max(1024 * 1024).default(262144) }),
 });
@@ -87,13 +89,58 @@ export function contractProblems(contract: TaskContract): string[] {
   if (kind.vault === 'none' && (read.length || write.length)) problems.push(`kind ${contract.kind} takes no vault access`);
   if (kind.vault === 'read' && write.length) problems.push(`kind ${contract.kind} may not write the vault`);
   if (kind.vault === 'read-write' && !write.length) problems.push(`kind ${contract.kind} needs at least one write root`);
+  if (contract.kind === 'coding' && !contract.repository) problems.push('kind coding names a registry repository');
+  if (contract.kind !== 'coding' && contract.repository) problems.push(`kind ${contract.kind} takes no repository`);
   return problems;
 }
 
 type RegistryShape = {
   environmentProfiles?: { id: string; tools?: string[] }[];
-  machines: { enabled: boolean; runtimes?: string[]; taskKinds?: string[]; environments?: string[]; tools?: string[] }[];
+  agents?: { id: string; githubIdentity?: string }[];
+  repositories?: { id: string; url: string; base: string }[];
+  machines: {
+    id?: string; enabled: boolean; runtimes?: string[]; taskKinds?: string[]; environments?: string[]; tools?: string[];
+    repositories?: { repo: string; checkout: string; githubIdentity: string; credentialRef: string; operations: string[] }[];
+  }[];
 };
+
+export const codingBinding = z.strictObject({ machine: id, persona: id, repo: id, card: id, attempt: id });
+export type CodingBinding = z.infer<typeof codingBinding>;
+/** Everything a coding attempt may do, resolved once from the registry at claim time and frozen on the attempt. */
+export const codingPolicy = codingBinding.extend({
+  login: z.string().min(1), checkout: z.string().startsWith('/'), credentialRef: id,
+  remote: z.string().startsWith('https://github.com/'), slug: z.string().regex(/^[\w.-]+\/[\w.-]+$/),
+  base: z.string().min(1), branch: z.string().startsWith('bot/'),
+});
+export type CodingPolicy = z.infer<typeof codingPolicy>;
+const hex40 = z.string().regex(/^[a-f0-9]{40}$/);
+export const CODING_OPERATIONS = ['read', 'push', 'pull-request'] as const;
+
+/**
+ * The builder grant: this persona may use this machine's checkout of this repository, under one GitHub account, to
+ * read, push and open a pull request. The persona, the account and the machine mapping must all agree. No merge
+ * operation exists in the vocabulary. Throws a reason-free error: grant details do not leave the registry.
+ */
+export function resolveCodingPolicy(registry: RegistryShape, input: CodingBinding): CodingPolicy {
+  const b = codingBinding.parse(input);
+  const login = registry.agents?.find(row => row.id === b.persona)?.githubIdentity;
+  const host = registry.machines.find(row => row.id === b.machine);
+  const repo = registry.repositories?.find(row => row.id === b.repo);
+  const access = host?.repositories?.find(row => row.repo === b.repo && row.githubIdentity.toLowerCase() === login?.toLowerCase());
+  if (!host?.enabled || !login || !repo || !access || !CODING_OPERATIONS.every(op => access.operations.includes(op)))
+    throw new Error('Coding requires machine, repository and builder identity grants');
+  const branch = 'bot/' + b.persona + '/' + b.card;
+  if (repo.base === branch) throw new Error('Coding branch cannot be the base branch');
+  return codingPolicy.parse({ ...b, login, checkout: access.checkout, credentialRef: access.credentialRef,
+    remote: 'https://' + repo.url + '.git', slug: repo.url.slice('github.com/'.length), base: repo.base, branch });
+}
+
+/** The pull request a finished coding attempt reports. The server checks it against the frozen policy. */
+export const codingEvidence = codingBinding.extend({
+  branch: z.string(), runtime: z.literal('codex'), session: z.string().min(1).max(256), summary: z.string().trim().min(1).max(2000),
+  tests: z.string().trim().min(1).max(4000), number: z.number().int().positive(), url: z.url(), author: z.string().min(1), head: hex40,
+});
+export type CodingEvidence = z.infer<typeof codingEvidence>;
 
 /** Registry fit: the profile exists, declares the capabilities, and one enabled machine could serve the whole contract. */
 export function registryProblems(contract: TaskContract, registry: RegistryShape): string[] {
@@ -101,9 +148,14 @@ export function registryProblems(contract: TaskContract, registry: RegistryShape
   if (!profile) return [`environment profile ${contract.environment.profile} is not in the registry`];
   const missing = contract.capabilities.filter(tool => !(profile.tools ?? []).includes(tool));
   if (missing.length) return [`environment profile ${profile.id} does not declare ${missing.join(', ')}`];
+  const grants = (machine: RegistryShape['machines'][number]) => {
+    if (contract.kind !== 'coding') return true;
+    try { resolveCodingPolicy(registry, { machine: machine.id ?? '', persona: contract.persona, repo: contract.repository ?? '', card: 'probe', attempt: 'probe' }); return true; }
+    catch { return false; }
+  };
   const served = registry.machines.some(machine => machine.enabled && machine.runtimes?.includes(contract.harness.runtime) &&
     machine.taskKinds?.includes(contract.kind) && machine.environments?.includes(profile.id) &&
-    contract.capabilities.every(tool => machine.tools?.includes(tool)));
+    contract.capabilities.every(tool => machine.tools?.includes(tool)) && grants(machine));
   return served ? [] : ['no enabled machine offers this runtime, kind, environment and capability set'];
 }
 
@@ -117,6 +169,12 @@ export const ticketLease = z.strictObject({
   ...fence, card: z.string().regex(/^t_[0-9a-f]{6,32}$/), deadline: z.iso.datetime(),
   contract: taskContract, contractDigest: sha, registryRevision: sha,
   title: z.string().max(200), body: z.string().max(20000).nullable(),
+  /** Coding only. The frozen policy of this attempt; the worker refuses to run if its own registry disagrees. */
+  coding: codingPolicy.optional(),
+  /** Coding corrections only. The reviewed head the new commit must build on, and the round (1 is the first correction). */
+  priorHead: hex40.optional(), round: z.number().int().positive().optional(),
+  /** Coding corrections only. The reviewer's reason for rejecting the previous head. */
+  feedback: z.string().max(4000).optional(),
 });
 export type TicketLease = z.infer<typeof ticketLease>;
 export const ticketFence = z.strictObject(fence);
@@ -124,6 +182,8 @@ export const ticketFence = z.strictObject(fence);
 export const ticketStart = z.strictObject({
   ...fence, pid: z.number().int().positive(), nativeSession: z.string().min(1).max(200), host: z.string().min(1).max(128),
 });
+/** Asked before the coordinator builds (`build`, nothing has run) and before it pushes or opens the pull request (`publish`). */
+export const ticketAuthorize = z.strictObject({ ...fence, phase: z.enum(['build', 'publish']) });
 export const ticketArtifact = z.strictObject({ text: z.string().min(1), sha256: sha, bytes: z.number().int().positive() });
 export const ticketResult = z.discriminatedUnion('outcome', [
   z.strictObject({ ...fence, outcome: z.literal('succeeded'), artifact: ticketArtifact, summary: z.string().min(1).max(500) }),

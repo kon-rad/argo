@@ -425,3 +425,4 @@ and operator runbook.
 | Variable | Default | Purpose |
 |---|---|---|
 | `SECONDBRAIN_HOST_TOKEN` | Unset | Worker-only bearer credential obtained through enrollment in the optional host-pilot addon. |
+| `SECONDBRAIN_HOST_GITHUB_CREDENTIALS` | Unset | Worker-only JSON map from a registry credential reference to a GitHub token, read by the coordinator that publishes coding tickets. The coding runtime never receives it. A `gh-user.<login>` reference uses that exact GitHub CLI account instead. See [host task contracts](host-task-contracts.md). |

@@ -98,7 +98,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     parseOr400(z.strictObject({}), req.body);
     res.set('Cache-Control', 'no-store').json({ lease: await tickets(hostToken(req), (svc, machine) => svc.claim(machine)) });
   });
-  const receipt = { prepared: 'prepared', start: 'start', heartbeat: 'heartbeat', finish: 'finish' } as const;
+  const receipt = { prepared: 'prepared', start: 'start', authorize: 'authorize', heartbeat: 'heartbeat', finish: 'finish' } as const;
   for (const action of Object.keys(receipt) as (keyof typeof receipt)[]) {
     host.post('/tickets/' + action, async (req, res) => {
       const outcome: string | object = await tickets(hostToken(req), (svc, machine): Promise<string | object> => svc[action](machine, req.body));
@@ -147,6 +147,11 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   owner.get('/tickets/:card/explain', async (req, res) => {
     const card = parseOr400(cardId, req.params.card);
     res.set('Cache-Control', 'no-store').json(await ownerTickets(service => service.explain(card)));
+  });
+  owner.post('/tickets/:card/decision', async (req, res) => {
+    const card = parseOr400(cardId, req.params.card);
+    // The decision is the owner's, made at a session. The builder persona has no route here and the service refuses its name.
+    res.set('Cache-Control', 'no-store').json(await ownerTickets(service => service.decide(card, req.body, 'owner')));
   });
   owner.post('/tickets/:card/cancel', async (req, res) => {
     const card = parseOr400(cardId, req.params.card);
