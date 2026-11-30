@@ -9,6 +9,8 @@ import { registrySnapshot } from '../../hosts/revisions.js';
 import { pool } from '../../db.js';
 import type { FeatureRoutes } from '../../features/types.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
+import { TicketService } from '../../hosts/tickets.js';
+import { taskContractRequest } from '@secondbrain/contracts/tasks';
 import { readHostRegistry } from '../../hosts/config.js';
 import { hostCommandStatus, HostService, HostServiceError, revokeHost } from '../../hosts/service.js';
 import { HttpError, parseOr400 } from '../../routes/http.js';
@@ -89,6 +91,24 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       else res.sendStatus(204);
     });
   }
+  // Ticket execution: the same machine credential, a separate lease and receipt protocol (docs/host-task-contracts.md).
+  const tickets = <T>(token: string, action: (service: TicketService, machine: string) => Promise<T>) =>
+    current(async (service, db) => action(new TicketService(pool, service.policy, db), await service.authenticate(token)));
+  host.post('/tickets/poll', async (req, res) => {
+    parseOr400(z.strictObject({}), req.body);
+    res.set('Cache-Control', 'no-store').json({ lease: await tickets(hostToken(req), (svc, machine) => svc.claim(machine)) });
+  });
+  const receipt = { prepared: 'prepared', start: 'start', heartbeat: 'heartbeat', finish: 'finish' } as const;
+  for (const action of Object.keys(receipt) as (keyof typeof receipt)[]) {
+    host.post('/tickets/' + action, async (req, res) => {
+      const outcome: string | object = await tickets(hostToken(req), (svc, machine): Promise<string | object> => svc[action](machine, req.body));
+      // A fenced or duplicate receipt is evidence, not an error to retry: 409 tells the worker to stop and not resend.
+      if (outcome === 'fenced' || outcome === 'duplicate') res.sendStatus(409);
+      else if (outcome === 'policy-denied') res.sendStatus(412);
+      else if (typeof outcome === 'object') res.set('Cache-Control', 'no-store').json(outcome);
+      else res.sendStatus(204);
+    });
+  }
   host.post('/agent-grants', async (req,res)=>{
     const token = /^Bearer (sbb_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization')??'')?.[1];
     if (!token) throw new HttpError(401,'Board credential required');
@@ -115,6 +135,22 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     const revision = z.string().regex(/^[a-f0-9]{64}$/);
     const input = parseOr400(z.strictObject({ baseRevision: revision.nullable(), revision }), req.body);
     res.json(await store.apply(candidate(), input.baseRevision, input.revision));
+  });
+  const ownerTickets = <T>(action: (service: TicketService) => Promise<T>) =>
+    current(async (service, db) => action(new TicketService(pool, service.policy, db)));
+  const cardId = z.string().regex(/^t_[0-9a-f]{6,32}$/);
+  owner.post('/tickets/contracts', async (req, res) => {
+    const { card, contract } = parseOr400(taskContractRequest, req.body);
+    // The owner is a person at a session; the card's own persona never registers its contract.
+    res.set('Cache-Control', 'no-store').json(await ownerTickets(service => service.registerContract(card, contract, 'owner')));
+  });
+  owner.get('/tickets/:card/explain', async (req, res) => {
+    const card = parseOr400(cardId, req.params.card);
+    res.set('Cache-Control', 'no-store').json(await ownerTickets(service => service.explain(card)));
+  });
+  owner.post('/tickets/:card/cancel', async (req, res) => {
+    const card = parseOr400(cardId, req.params.card);
+    res.set('Cache-Control', 'no-store').json(await ownerTickets(service => service.cancel(card)));
   });
   owner.post('/enrollment-codes', async (req, res) => {
     const { machine } = parseOr400(machineInput, req.body);
