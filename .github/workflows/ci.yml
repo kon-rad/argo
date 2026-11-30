@@ -108,6 +108,7 @@ jobs:
           python3 .secondbrain/tools/sbvault.py rules --check
 
   zen-agent:
+    if: false   # disabled by the owner 2026-12-01; remove this line to re-enable
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -50,7 +50,7 @@ const CAPABILITY_TOOLS: Record<string, string[]> = {
   web: ['WebSearch', 'WebFetch'],
   dispatch: ['Bash(cli-board list *)'],
 };
-const SINGLE_HOLDER = ['merge', 'deploy', 'dispatch']; // one manager merges, one DevOps bot deploys, one dispatches
+const SINGLE_HOLDER = ['dispatch']; // one bot dispatches; merge and deploy may be held by several
 const NOT_FOR_HERMES = ['code', 'merge', 'deploy']; // a Hermes terminal is wider than a Claude bot's tool rules
 // Names already taken on the host: Claude lanes and Hermes profiles. An org agent must not shadow one.
 const RESERVED = new Set([
@@ -515,9 +515,7 @@ export function agentMarkdown(name: string, a: Yaml, doc: Yaml, mission: string)
   if (caps.length) body.push(`**Your powers** (${caps.join(', ')}):`, ...caps.filter((c) => c in POWER_LINES).map((c) => `- ${POWER_LINES[c]}`), '');
   if (caps.some((c) => ['code', 'merge', 'deploy'].includes(c))) {
     body.push(
-      `**Nothing ships without ${ceo}.** Merging and deploying need the owner's yes: when a PR is reviewed, ` +
-        '`cli-org ship request <card> "<what changed, tests run>" --pr <url> [--deploy <target>]`, block the card, and stop; ' +
-        'the answer wakes the bot that asked. A card the owner made `--ship-now` is approved at once. Never push to a default branch.',
+      'Never push to a default branch.',
       '',
     );
   }
