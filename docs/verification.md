@@ -1,4 +1,4 @@
-Status: **pilot** - the contract, entry point, isolated CI backend, coordinator checks and review-gate hooks are in the engine; an installation must register its own policy before any of it gates real work.
+Status: **pilot** - the contract, entry point and isolated CI backend are in the engine. Evidence informs the owner and grants no shipping authority.
 
 # Capability-aware verification
 
@@ -12,7 +12,7 @@ Builders write code with no credentials and no services. Verification executes t
 | Entry point and supervisor | `scripts/verify.mjs` | Repository | Only at the contents the installation pinned |
 | Disposable verifier | `.github/workflows/ci.yml`, job `app` | Repository | Only at the contents the installation pinned |
 | Installation policy | outside the repository (example: `app/deploy/verification-policy.example.json`) | Owner | Yes |
-| Coordinator | `app/server/src/verification/`, `cli-review verify`, the review worker | Engine release installed by the owner | Yes |
+| Evidence reader | `app/server/src/verification/` | Engine release installed by the owner | Yes |
 
 Repository content can never choose a runner, mount, privilege, credential, environment variable, download source or deployment target. Contract fields outside the schema are rejected.
 
@@ -85,20 +85,6 @@ sha256sum .github/workflows/ci.yml scripts/verify.mjs   # on the reviewed base y
 | `mergeDisabled` | Default `false`. When `true`, an unverified external integration may merge only if its off-state check passed and the target attests the flag is off |
 | `activation` | Optional owner program for activation and off-state receipts (below) |
 
-To gate automatic review, put the same object under `repositories.<name>.verification` in the review host policy ([automatic review](automatic-review.md#owner-setup)). Without it the worker behaves as before.
-
-## Coordinator commands
-
-```sh
-node app/server/dist/cli-review.js verify admit request.json /etc/secondbrain/verification-policy.json
-node app/server/dist/cli-review.js verify check request.json /etc/secondbrain/verification-policy.json
-```
-
-- `admit`, before a builder is launched: request `{"repository":"/srv/engine","revision":"<40-hex base>","github":"example/engine","gh":"/usr/bin/gh","home":"/srv/review/service-home"}`. It reads the contract from local Git objects and admits it against the policy. Then it establishes the backend: GitHub Actions enabled for the repository, the configured workflow `active`, and a successful `push` run of it within `backend.maxAgeDays` whose configured job ran on a GitHub-hosted runner and whose evidence proved the sandbox and every capability the contract requests. Answers `admitted` (exit 0), `unavailable` (exit 3: an unoffered capability, Actions disabled, workflow disabled, no recent proven run, GitHub unreachable) or `invalid` (exit 1). This is the generic hook a private card runner calls; on exit 3 it must not launch the builder.
-- `check`, after CI: request `{"github":"example/engine","gitDir":"/srv/review/engine.git","head":"<40-hex>","gh":"/usr/bin/gh","git":"/usr/bin/git","home":"/srv/review/service-home"}`. Prints the verification record and exits 0 on pass, 3 when the failure is infrastructure, 1 otherwise.
-
-Neither command executes repository checks. Both run on the coordinator host, so they must not.
-
 ## What makes evidence acceptable
 
 The coordinator fetches everything itself. It never reads builder-produced JSON, PR text or URLs:
@@ -125,7 +111,7 @@ A new commit, an edited contract or an edited workflow or runner gives a differe
 | `external-contract` | integration validation | An external assumption lacks independent support and merge-disabled is not allowed |
 | `authorization` | activation pending | Reserved for owner authorization; activation reports it as pending, never as a failure of the code |
 
-A nonzero exit or a log line such as `AssertionError` is not enough to call something an assertion. The review gate routes each failure independently. Typed assertions and contract errors go back to the builder as findings. Every other failure is recorded in the job error (`Retained blockers for other routes: ...`), with trust failures listed first, so a real assertion is not hidden behind an unrelated external blocker and the blocker is not lost. With no builder-actionable failure, the job blocks with an error such as `Verification infrastructure -> verifier [service-lost]: ...`. A red CI job whose cause is infrastructure is therefore not sent back to the builder.
+A nonzero exit or a log line such as `AssertionError` is not enough to call something an assertion. The evidence reader classifies each failure independently so the owner can distinguish a code assertion from infrastructure, trust or external-integration failures.
 
 ## External integrations: merge-disabled, activation-pending, complete
 

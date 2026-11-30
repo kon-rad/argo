@@ -62,6 +62,7 @@ const VIEWS: View[] = [
   { name: 'usage-running', route: '/usage?view=running', tables: [] },
   { name: 'ring', route: '/ring', tables: [{ label: 'Every day', phone: 'scroll' }] },
   { name: 'fund', route: '/fund', tables: [{ label: 'Transactions', phone: 'cards' }, { label: 'Harness', phone: 'scroll' }] },
+  { name: 'host-commands', route: '/commands', tables: [{ label: 'Commands', phone: 'cards' }, { label: 'Run history', phone: 'scroll' }] },
   { name: 'file-markdown', route: FILE_ROUTE, tables: [] },
 ];
 

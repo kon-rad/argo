@@ -27,6 +27,7 @@ const DATA_TABLES: Record<string, string[]> = {
   'routes/Cron.tsx': ['cards'],
   'routes/Database.tsx': ['scroll'],
   'routes/Fund.tsx': ['cards', 'scroll'],
+  'routes/HostCommands.tsx': ['cards', 'scroll'],
   'routes/Projects.tsx': ['cards', 'cards'],
   'routes/Ring.tsx': ['scroll'],
   'routes/Warehouse.tsx': ['cards', 'scroll', 'cards', 'cards'],

@@ -131,6 +131,12 @@ A second hook, `devlog_gate.py`, runs when an agent tries to finish: if the sess
 
 ---
 
+## Commands on other machines
+
+If a task needs a step only another machine can do, and the optional host-command module is on, read `.agents/skills/host-commands/SKILL.md` before you try anything else. List the commands you are allowed to run (`secondbrain host-command list`), request one under your own ticket, and verify the result. If the list is empty or the request is refused, report that exact blocker; never reach another machine by any other route.
+
+---
+
 ## Dev logs and feature docs: required for every build
 
 **Any agent that builds a feature or changes code, infrastructure, a skill, a cron job or a server leaves a dev log and documentation in the vault before calling the work done.**

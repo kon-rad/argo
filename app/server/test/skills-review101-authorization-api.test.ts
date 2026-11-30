@@ -42,7 +42,7 @@ async function fixture() {
   const writes:PolicyProvenance[]=[];
   // A trusted test-only approval provider isolates HTTP authority from DB ACL tests.
   // Production uses the operational table; separate service tests exercise its role grants.
-  const service=new SkillsService(f.vault,{...SETTINGS,authorityOrigin:ORIGIN},{engineSkills:f.engine,db:false,reviewReceipts:async()=>[],policyApprovals:{
+  const service=new SkillsService(f.vault,{...SETTINGS,authorityOrigin:ORIGIN},{engineSkills:f.engine,db:false,policyApprovals:{
     read:async()=>latest?[latest]:[],write:async receipt=>{latest=receipt;writes.push(receipt);},
   }});
   const state=await service.current();
@@ -145,7 +145,7 @@ it('maps explicit CLI owner approval and refuses device-only approval without ow
   const x=await fixture(),io=x.io();
   const args=['approve-policy','--digest',x.body.digest,'--revision',x.body.revision,'--source','Owner CLI decision','--reviewer','operator'];
   expect(await runSkillsCli(args,x.service,io)).toBe(0);expect(x.writes[0]).toMatchObject({source:'Owner CLI decision',approvedBy:'operator'});
-  const unprivileged=new SkillsService(x.f.vault,SETTINGS,{engineSkills:x.f.engine,db:false,reviewReceipts:async()=>[]});
+  const unprivileged=new SkillsService(x.f.vault,SETTINGS,{engineSkills:x.f.engine,db:false});
   expect(await runSkillsCli(args,unprivileged,io)).toBe(1);
   expect((io.err as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0]).toMatch(/database/);
   expect(await runSkillsCli(['approve-policy','--digest',x.body.digest],x.service,io)).toBe(1);
