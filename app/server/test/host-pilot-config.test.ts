@@ -87,3 +87,16 @@ it('projects agent grants and repository mappings from the private roster', () =
   writeFileSync(join(config, 'agents', 'writer.yaml'), 'host_commands: [unregistered]\n');
   expect(() => readHostRegistry(root)).toThrow();
 });
+
+it('reads environment profiles and ticket fields as documented in host-task-contracts', () => {
+  mkdirSync(join(config, 'environments'));
+  writeFileSync(join(config, 'environments', 'research-basic.yaml'), 'id: research-basic\ntools: [codex-cli]\ncredentialRefs: [notes-read]\n');
+  writeFileSync(join(config, 'machines', 'example-worker.yaml'),
+    'id: example-worker\nenabled: true\nslots: 1\ncommands: []\ntools: [codex-cli]\nruntimes: [codex]\ntaskKinds: [research]\nenvironments: [research-basic]\n');
+  const result = readHostRegistry(root);
+  expect(result.environmentProfiles).toEqual([{ id: 'research-basic', tools: ['codex-cli'], credentialRefs: ['notes-read'] }]);
+  expect(result.machines[0]).toMatchObject({ runtimes: ['codex'], taskKinds: ['research'], environments: ['research-basic'] });
+  writeFileSync(join(config, 'machines', 'example-worker.yaml'),
+    'id: example-worker\nenabled: true\nslots: 1\ncommands: []\nenvironments: [missing]\n');
+  expect(() => readHostRegistry(root)).toThrow();
+});

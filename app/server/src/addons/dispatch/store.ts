@@ -109,6 +109,7 @@ export async function readyCardsOwedAWake(retries: number): Promise<{ card: stri
     `SELECT c.id AS card, c.assignee AS agent FROM cards c JOIN org_agents_effective a ON a.name = c.assignee
       WHERE c.status = 'ready' AND a.retired_at IS NULL AND NOT a.paused AND a.runtime NOT IN ('human', 'session')
         AND board_dispatch_enabled(c.board_slug)
+        AND NOT EXISTS (SELECT 1 FROM hc_task_contracts t WHERE t.card_id = c.id)
         AND NOT EXISTS (SELECT 1 FROM org_wakeups w WHERE w.agent_name = c.assignee AND w.reason = 'task' AND w.ref = c.id AND w.done_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM card_runs r WHERE r.card_id = c.id AND r.finished_at IS NULL)
         AND (SELECT count(*) FROM org_wakeups w WHERE w.agent_name = c.assignee AND w.reason = 'task' AND w.ref = c.id
@@ -130,6 +131,19 @@ export async function closeWakeupsOnClosedCards(): Promise<{ id: number; agent: 
       WHERE c.id = w.ref AND w.reason = 'task' AND w.done_at IS NULL AND w.claimed_at IS NULL
         AND c.status IN ('done', 'archived')
       RETURNING w.id, w.agent_name AS agent, c.id AS card`);
+  return rows;
+}
+
+/**
+ * Open, unclaimed task wakeups on a card a host worker owns (it has a task contract). This dispatcher never runs
+ * those cards, so the wakeup would select its bot every tick for nothing. Closed with result `worker-owned`.
+ */
+export async function closeWakeupsOnWorkerOwnedCards(): Promise<{ id: number; agent: string; card: string }[]> {
+  const { rows } = await query<{ id: number; agent: string; card: string }>(
+    `UPDATE org_wakeups w SET done_at = now(), result = 'worker-owned'
+       FROM hc_task_contracts t
+      WHERE t.card_id = w.ref AND w.reason = 'task' AND w.done_at IS NULL AND w.claimed_at IS NULL
+      RETURNING w.id, w.agent_name AS agent, t.card_id AS card`);
   return rows;
 }
 

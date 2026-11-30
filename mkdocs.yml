@@ -76,6 +76,7 @@ nav:
       - Configuration: configuration.md
       - Vault sync: sync.md
       - Modules: modules.md
+      - Host task contracts: host-task-contracts.md
       - Skills: skills.md
       - Social metrics: social-metrics.md
       - Addons: addons.md

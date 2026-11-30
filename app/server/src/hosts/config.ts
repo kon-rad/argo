@@ -16,8 +16,8 @@ function directory(parent: string, name: string): string {
   return path;
 }
 
-function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos'): unknown[] {
-  if ((kind === 'agents' || kind === 'repos') && !lstatSync(join(config, kind), { throwIfNoEntry: false })) return [];
+function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos' | 'environments'): unknown[] {
+  if ((kind === 'agents' || kind === 'repos' || kind === 'environments') && !lstatSync(join(config, kind), { throwIfNoEntry: false })) return [];
   const path = directory(config, kind);
   return readdirSync(path).filter(name => name.endsWith('.yaml')).sort().map(name => {
     const filename = join(path, name);
@@ -52,8 +52,10 @@ export function readHostRegistry(vaultRoot: string): HostRegistry {
   const config = ['.agents', 'org', 'config'].reduce(directory, resolve(vaultRoot));
   const agents = definitions(config, 'agents').filter(row => row !== null);
   const repositories = definitions(config, 'repos');
+  const environmentProfiles = definitions(config, 'environments');
   const result = hostRegistry.safeParse({
     ...(agents.length ? { agents } : {}),
+    ...(environmentProfiles.length ? { environmentProfiles } : {}),
     ...(repositories.length ? { repositories } : {}),
     commands: definitions(config, 'commands'), machines: definitions(config, 'machines'),
   });

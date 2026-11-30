@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RUNTIMES, TASK_KINDS } from './tasks.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const unique = (values: string[]) => new Set(values).size === values.length;
@@ -20,6 +21,11 @@ const machineRepository = z.strictObject({
   credentialRef: id,
   operations: z.array(z.enum(['read', 'push', 'pull-request'])).nonempty().refine(unique),
 });
+// An environment profile names what a task needs from a host: tools and credential references. Never values.
+const environmentProfile = z.strictObject({
+  id, tools: ids.optional(),
+  credentialRefs: z.array(z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)).refine(unique, 'duplicate credential reference').optional(),
+});
 const agentGrant = z.strictObject({ id, commands: ids, githubIdentity: account.optional() });
 export const machineDefinition = z.strictObject({
   id, enabled: z.boolean(), slots: z.number().int().min(1).max(128),
@@ -31,11 +37,28 @@ export const machineDefinition = z.strictObject({
     .refine(rows => unique(rows.map(row => JSON.stringify([row.repo, row.githubIdentity.toLowerCase()]))),
       'duplicate repository identity mapping').optional(),
   allowAgentSessions: z.boolean().optional(),
+  // Ticket execution. Absent means the machine serves no worker-owned tickets.
+  runtimes: z.array(z.enum(RUNTIMES)).refine(unique, 'duplicate runtime').optional(),
+  taskKinds: z.array(z.enum(Object.keys(TASK_KINDS) as [string, ...string[]])).refine(unique, 'duplicate task kind').optional(),
+  environments: ids.optional(),
 });
 export const hostRegistry = z.strictObject({
   commands: z.array(commandDefinition), machines: z.array(machineDefinition),
   agents: z.array(agentGrant).optional(), repositories: z.array(repositoryDefinition).optional(),
+  environmentProfiles: z.array(environmentProfile).optional(),
 }).superRefine((registry, ctx) => {
+  const profiles = registry.environmentProfiles ?? [];
+  if (!unique(profiles.map(profile => profile.id))) ctx.addIssue({ code: 'custom', message: 'duplicate environment profile' });
+  for (const machine of registry.machines) {
+    for (const profile of machine.environments ?? [])
+      if (!profiles.some(entry => entry.id === profile)) ctx.addIssue({ code: 'custom', message: 'unknown environment profile: ' + profile });
+    // A machine that lists a task kind must run at least one harness that kind supports, or the combination is unsupported.
+    for (const kind of machine.taskKinds ?? []) {
+      const harnesses: readonly string[] = TASK_KINDS[kind as keyof typeof TASK_KINDS].harnesses;
+      if (!(machine.runtimes ?? []).some(runtime => harnesses.includes(runtime)))
+        ctx.addIssue({ code: 'custom', message: 'unsupported runtime for task kind: ' + kind });
+    }
+  }
   const commands = registry.commands.map(record => record.id);
   const repositories = (registry.repositories ?? []).map(record => record.id);
   const agents = registry.agents ?? [];

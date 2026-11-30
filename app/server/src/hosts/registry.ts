@@ -24,7 +24,7 @@ function compile(candidate: unknown): Snapshot {
 
 function diff(before: HostRegistry | undefined, after: HostRegistry): Change[] {
   const changes: Change[] = [];
-  for (const section of ['commands', 'machines', 'agents', 'repositories'] as const) {
+  for (const section of ['commands', 'machines', 'agents', 'repositories', 'environmentProfiles'] as const) {
     const prior = new Map<string, Definition>((before?.[section] ?? []).map(row => [row.id, row]));
     const next = new Map<string, Definition>((after[section] ?? []).map(row => [row.id, row]));
     for (const id of [...new Set([...prior.keys(), ...next.keys()])].sort()) {

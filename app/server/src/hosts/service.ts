@@ -16,7 +16,7 @@ const digest = (secret: string) => createHash('sha256').update(secret).digest('h
 
 const policyDenial = 'Host no longer qualifies for the reserved command';
 
-async function transact<T>(pool: Pool, client: PoolClient | undefined, action: (db: PoolClient) => Promise<T>): Promise<T> {
+export async function transact<T>(pool: Pool, client: PoolClient | undefined, action: (db: PoolClient) => Promise<T>): Promise<T> {
   if (client) return action(client);
   const db = await pool.connect();
   try {

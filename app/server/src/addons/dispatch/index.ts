@@ -294,6 +294,8 @@ export class Dispatcher {
     const closed = await store.closeWakeupsOnClosedCards();
     out.closed = closed.length;
     for (const c of closed) this.log(`${c.agent}: task wakeup ${c.id} on ${c.card} closed: card closed`);
+    // One dispatch owner per card: a card with a host task contract belongs to the host worker, not to this lane.
+    for (const c of await store.closeWakeupsOnWorkerOwnedCards()) this.log(`${c.agent}: task wakeup ${c.id} on ${c.card} closed: worker-owned`);
     for (const card of await store.waitingCardsWithClosedDeps()) {
       try {
         if (await store.promoteCard(card)) out.promoted++;

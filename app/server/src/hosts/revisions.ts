@@ -11,9 +11,14 @@ export function registrySnapshot(input: HostRegistry) {
   registry.machines.sort(compareIds);
   registry.agents?.sort(compareIds);
   registry.repositories?.sort(compareIds);
+  registry.environmentProfiles?.sort(compareIds);
+  for (const profile of registry.environmentProfiles ?? []) { profile.tools?.sort(); profile.credentialRefs?.sort(); }
   for (const agent of registry.agents ?? []) agent.commands.sort();
   for (const machine of registry.machines) {
     machine.commands.sort();
+    machine.runtimes?.sort();
+    machine.taskKinds?.sort();
+    machine.environments?.sort();
     machine.tools?.sort();
     machine.servers?.sort();
     for (const repository of machine.repositories ?? []) repository.operations.sort();
