@@ -1,12 +1,25 @@
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { readHostRegistry } from './hosts/config.js';
 import { ReceiptJournal } from './hosts/receiptJournal.js';
 import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HostCredentialRejected, runHostCommandOnce } from './hosts/worker.js';
 import { runTicketOnce } from './hosts/ticket-worker.js';
 import { codingTicketOptions } from './hosts/ticket-poll.js';
+
+/** The vault is the directory that holds this engine checkout (`<vault>/.secondbrain/...`); no setting needed. */
+function findVault(): string | undefined {
+  if (process.env.SECONDBRAIN_HOST_CODING_VAULT) return process.env.SECONDBRAIN_HOST_CODING_VAULT;
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 12; i++, dir = dirname(dir)) {
+    if (existsSync(join(dir, '.agents', 'org', 'config', 'machines'))) return dir;
+  }
+  return undefined;
+}
 
 async function main() {
   const [server, mode, ...extra] = process.argv.slice(2);
@@ -20,9 +33,18 @@ async function main() {
   const binding = createHash('sha256').update(new URL(origin).origin).update('\0').update(token).digest('hex');
   const root = process.env.SECONDBRAIN_HOST_STATE_DIR ?? join(homedir(), '.secondbrain', 'host-receipts');
   const journal = new ReceiptJournal(join(root, binding));
-  // Coding tickets are opt-in: set the vault that holds this host's registry. Unset, only commands are polled.
-  const codingVault = process.env.SECONDBRAIN_HOST_CODING_VAULT;
-  const tickets = codingVault ? codingTicketOptions(codingVault, homedir(), process.env.SECONDBRAIN_HOST_CODEX ?? 'codex', process.env.SECONDBRAIN_HOST_CLAUDE ?? 'claude') : undefined;
+  // Coding tickets are on when this machine's file in the vault (`.agents/org/config/machines/<id>.yaml`) lists the
+  // `coding` task kind. Its `executables` give the harness paths. No environment variables are needed.
+  let tickets: ReturnType<typeof codingTicketOptions> | undefined;
+  const codingVault = enrollment ? findVault() : process.env.SECONDBRAIN_HOST_CODING_VAULT;
+  if (codingVault) {
+    const machine = enrollment ? readHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
+    if (!enrollment || machine?.taskKinds?.includes('coding')) {
+      tickets = codingTicketOptions(codingVault, homedir(),
+        machine?.executables?.codex ?? process.env.SECONDBRAIN_HOST_CODEX ?? 'codex',
+        machine?.executables?.['claude-code'] ?? process.env.SECONDBRAIN_HOST_CLAUDE ?? 'claude');
+    }
+  }
   const drain = new AbortController();
   const stop = () => drain.abort();
   process.on('SIGINT', stop);
