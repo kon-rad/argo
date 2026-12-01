@@ -56,7 +56,7 @@ async function main() {
   }
   if (!action || origin || !['install', 'start', 'status', 'logs', 'drain', 'stop'].includes(action)) throw new Error(usage);
   const entry = fileURLToPath(new URL('./cli-host-worker.js', import.meta.url));
-  const service = serviceDefinition(process.platform, home, process.execPath, entry);
+  const service = serviceDefinition(process.platform, home, process.execPath, entry, process.env);
   if (action === 'install') {
     readEnrollment(home);
     mkdirSync(dirname(service.file), { recursive: true });

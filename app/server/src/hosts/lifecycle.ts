@@ -122,7 +122,16 @@ function xml(value: string) {
 function systemdArg(value: string) {
   return '"' + value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', '$$') + '"';
 }
-export function serviceDefinition(platform: string, home: string, node: string, entry: string) {
+/** Variables the worker needs under launchd/systemd, which start with a bare environment. Captured when `host install` runs. */
+export const SERVICE_ENV_KEYS = ['PATH', 'SECONDBRAIN_HOST_CODING_VAULT', 'SECONDBRAIN_HOST_CODEX', 'SECONDBRAIN_HOST_CLAUDE'] as const;
+
+export function serviceDefinition(platform: string, home: string, node: string, entry: string, env: Record<string, string | undefined> = {}) {
+  const vars = SERVICE_ENV_KEYS.flatMap(key => {
+    const value = env[key];
+    if (!value) return [];
+    if (/[\x00-\x1f\x7f]/.test(value)) throw new Error('Expected ' + key + ' without control characters');
+    return [[key, value] as const];
+  });
   for (const path of [home, node, entry]) {
     if (!path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path)) throw new Error('Expected an absolute service path without control characters');
   }
@@ -134,6 +143,7 @@ export function serviceDefinition(platform: string, home: string, node: string, 
       contents: '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n' +
         '<key>Label</key><string>' + workerLabel + '</string>\n<key>ProgramArguments</key><array>' +
         args.map(arg => '<string>' + xml(arg) + '</string>').join('') + '</array>\n' +
+        (vars.length ? '<key>EnvironmentVariables</key><dict>' + vars.map(([k, v]) => '<key>' + k + '</key><string>' + xml(v) + '</string>').join('') + '</dict>\n' : '') +
         '<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n' +
         '<key>ThrottleInterval</key><integer>30</integer>\n<key>ExitTimeOut</key><integer>240</integer>\n' +
         '<key>StandardOutPath</key><string>' + log + '</string>\n' +
@@ -144,7 +154,7 @@ export function serviceDefinition(platform: string, home: string, node: string, 
     return {
       file: join(home, '.config', 'systemd', 'user', unit),
       contents: '[Unit]\nDescription=Second Brain host worker\n\n[Service]\nExecStart=' +
-        args.map(systemdArg).join(' ') + '\nRestart=on-failure\nRestartSec=30\nTimeoutStopSec=240\nUMask=0077\n' +
+        args.map(systemdArg).join(' ') + vars.map(([k, v]) => '\nEnvironment=' + systemdArg(k + '=' + v)).join('') + '\nRestart=on-failure\nRestartSec=30\nTimeoutStopSec=240\nUMask=0077\n' +
         '\n[Install]\nWantedBy=default.target\n',
     };
   }
