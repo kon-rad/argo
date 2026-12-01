@@ -41,6 +41,8 @@ export const machineDefinition = z.strictObject({
   runtimes: z.array(z.enum(RUNTIMES)).refine(unique, 'duplicate runtime').optional(),
   taskKinds: z.array(z.enum(Object.keys(TASK_KINDS) as [string, ...string[]])).refine(unique, 'duplicate task kind').optional(),
   environments: ids.optional(),
+  // Absolute paths of the harness binaries on this machine, so the worker needs no environment variables or PATH.
+  executables: z.partialRecord(z.enum(RUNTIMES), z.string().regex(/^\/[^\x00-\x1f\x7f]+$/, 'executable must be an absolute path')).optional(),
 });
 export const hostRegistry = z.strictObject({
   commands: z.array(commandDefinition), machines: z.array(machineDefinition),
