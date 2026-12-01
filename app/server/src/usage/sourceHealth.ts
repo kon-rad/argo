@@ -9,7 +9,7 @@ export function eventTime(record: unknown): string | null {
   if (!record || typeof record !== 'object') return null;
   const r = record as Record<string, unknown>;
   const message = r.type === 'message' && r.message && typeof r.message === 'object' ? r.message as Record<string, unknown> : null;
-  const v = message?.timestamp ?? r.timestamp ?? r.ts ?? r.observedAt ?? r.at;
+  const v = message?.timestamp ?? r.timestamp ?? r.created_at ?? r.ts ?? r.observedAt ?? r.at;
   const d = typeof v === 'string' || typeof v === 'number' ? new Date(v) : null;
   return d && Number.isFinite(d.getTime()) ? d.toISOString() : null;
 }

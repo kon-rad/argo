@@ -6,6 +6,7 @@ export default defineConfig({
   test: {
     include: [
       'server/test/codex-parser.test.ts',
+      'server/test/agy-parser.test.ts',
       'server/test/launch-contract.test.ts',
       'server/test/dispatch-stream.test.ts',
       'server/test/tool-results.test.ts',

@@ -4,6 +4,7 @@ import { producerHealth } from './producerHealth.js';
 import { combineMeasurements, measureJsonl } from './sourceHealth.js';
 import { sha256 } from '../archive/clean.js';
 import { parseCodex } from './codex.js';
+import { isAgyTranscriptPath, parseAgy } from './agy.js';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { query, withTransaction, type TxClient } from '../db.js';
 import { parseClaudeJsonl } from '../archive/claude.js';
@@ -28,7 +29,7 @@ import * as store from './store.js';
  * hermes from secondbrain-usage-sync.timer. Every write is idempotent.
  */
 /** `zenSessionsDir`: zen-agent's traces (zen.json sessionsDir); null or missing: none to read. */
-export interface UsageSyncPaths { claudeProjectsDir: string; runsDir: string | null; statuslineLog: string | null; zenSessionsDir?: string | null; codexSessionsDir?: string | null }
+export interface UsageSyncPaths { claudeProjectsDir: string; runsDir: string | null; statuslineLog: string | null; zenSessionsDir?: string | null; codexSessionsDir?: string | null; agyBrainDir?: string | null }
 export interface UsageSyncCounts {
   files: number; calls: number; sessions: number; messages: number; runs: number; plan: number; attached: number; errors: string[];
 }
@@ -69,6 +70,25 @@ export async function ingestCodex(tx: TxClient, host: Host, buf: Buffer) {
     messages = await archive.upsertMessages(tx, s.id, parsed.messages);
     await attributeBots(tx, [s.id]);
     await tx.query(`DELETE FROM usage_calls WHERE source='codex' AND host=$1 AND session_external_id=$2 AND NOT (call_id=ANY($3::text[]))`,
+      [host, parsed.session.externalId, parsed.calls.map(c => c.callId)]);
+    calls = await store.upsertCalls(tx, parsed.calls, true);
+  }
+  return { calls, sessions, messages, ...split };
+}
+
+/** Reconcile one Antigravity CLI (`agy`) `transcript.jsonl` prefix into archive_sessions, archive_messages and usage_calls. */
+export async function ingestAgy(tx: TxClient, host: Host, path: string, buf: Buffer) {
+  const split = splitJsonLines(buf);
+  const parsed = parseAgy(split.records, host, path);
+  let sessions = 0, messages = 0, calls = 0;
+  if (parsed.session) {
+    const s = await archive.upsertSession(tx, parsed.session);
+    sessions = Number(s.changed);
+    await tx.query(`DELETE FROM archive_messages WHERE session_id=$1 AND NOT (external_id=ANY($2::text[]))`,
+      [s.id, parsed.messages.map(m => m.externalId)]);
+    messages = await archive.upsertMessages(tx, s.id, parsed.messages);
+    await attributeBots(tx, [s.id]);
+    await tx.query(`DELETE FROM usage_calls WHERE source='agy' AND host=$1 AND session_external_id=$2 AND NOT (call_id=ANY($3::text[]))`,
       [host, parsed.session.externalId, parsed.calls.map(c => c.callId)]);
     calls = await store.upsertCalls(tx, parsed.calls, true);
   }
@@ -144,7 +164,7 @@ async function syncAppendOnly(host: Host, path: string,
 export async function syncUsage(paths: UsageSyncPaths, host: Host): Promise<UsageSyncCounts> {
   const startedAt = new Date().toISOString();
   for (const [runtime, root] of [['claude-code', paths.claudeProjectsDir], ['codex', paths.codexSessionsDir],
-    ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog]]) {
+    ['agy', paths.agyBrainDir], ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog]]) {
     if (root) await producerHealth(host, 'usage-sync', runtime!, root, startedAt, null, true);
   }
   const c: UsageSyncCounts = { files: 0, calls: 0, sessions: 0, messages: 0, runs: 0, plan: 0, attached: 0, errors: [] };
@@ -228,6 +248,24 @@ export async function syncUsage(paths: UsageSyncPaths, host: Host): Promise<Usag
     } catch { c.errors.push('Codex session import failed; cursor kept'); }
   }
 
+  for (const path of paths.agyBrainDir ? walk(paths.agyBrainDir).filter(isAgyTranscriptPath).sort() : []) {
+    try {
+      const buf = readFileSync(path);
+      await retainMalformed(host, path, buf);
+      const { consumedBytes } = splitJsonLines(buf);
+      const prefix = buf.subarray(0, consumedBytes);
+      const fingerprint = sha256(prefix);
+      const prev = await store.getCursor(host, path);
+      if (!consumedBytes || prev?.fingerprint === fingerprint) continue;
+      await withTransaction(async tx => {
+        const r = await ingestAgy(tx, host, path, prefix);
+        c.calls += r.calls; c.sessions += r.sessions; c.messages += r.messages;
+        await store.saveCursor(tx, host, path, { fingerprint, offsetBytes: consumedBytes, lines: r.lines, sizeBytes: buf.length });
+      });
+      c.files++;
+    } catch { c.errors.push('Antigravity session import failed; cursor kept'); }
+  }
+
   // Calls join their run once both sides are in (a transcript may land a sync before its run log, or after).
   try {
     c.attached = await withTransaction((tx) => store.attachCallsToRuns(tx, host));
@@ -248,11 +286,14 @@ export async function syncUsage(paths: UsageSyncPaths, host: Host): Promise<Usag
   }
   for (const [runtime, root] of [
     ['claude-code', paths.claudeProjectsDir], ['codex', paths.codexSessionsDir],
-    ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog],
+    ['agy', paths.agyBrainDir], ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog],
   ] as const) {
     if (!root) continue;
     const measurements = [];
-    for (const path of (runtime === 'plan' ? (existsSync(root) ? [root] : []) : walk(root).filter(p => p.endsWith('.jsonl')))) {
+    const matched = runtime === 'plan' ? (existsSync(root) ? [root] : [])
+      : runtime === 'agy' ? walk(root).filter(isAgyTranscriptPath)
+      : walk(root).filter(p => p.endsWith('.jsonl'));
+    for (const path of matched) {
       const prev = await store.getCursor(host, path);
       const size = statSync(path).size;
       const content = runtime === 'claude-code' || runtime === 'plan' ? null : readFileSync(path);

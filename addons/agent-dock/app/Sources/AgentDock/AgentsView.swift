@@ -31,7 +31,7 @@ struct AgentsView: View {
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .kerning(0.8)
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 232, maximum: 280), spacing: 14)],
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 278, maximum: 340), spacing: 14)],
                                       alignment: .leading, spacing: 14) {
                                 ForEach(team.agents) { agent in
                                     AgentCard(agent: agent, runtimes: roster.runtimes)

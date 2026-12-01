@@ -29,11 +29,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROSTER_DEFAULT = ".agents/org/org-agents.json"
-RUNTIMES = ("claude", "codex", "hermes", "zen")
-LABELS = {"claude": "Claude Code", "codex": "Codex", "hermes": "Hermes", "zen": "zen-agent"}
+RUNTIMES = ("claude", "codex", "hermes", "zen", "agy")
+LABELS = {"claude": "Claude Code", "codex": "Codex", "hermes": "Hermes", "zen": "zen-agent", "agy": "Antigravity"}
 # The roster names runtimes its own way; these are the harness each one means here.
-ROSTER_RUNTIME = {"claude-code": "claude", "claude": "claude", "codex": "codex", "hermes": "hermes", "zen-agent": "zen"}
-PROVIDERS = {"claude": "anthropic", "codex": "openai"}
+ROSTER_RUNTIME = {"claude-code": "claude", "claude": "claude", "codex": "codex", "hermes": "hermes", "zen-agent": "zen",
+                  "agy": "agy", "antigravity": "agy"}
+PROVIDERS = {"claude": "anthropic", "codex": "openai", "agy": "google"}
 DEFAULTS = {
     "terminal": "auto",
     "open": "tab",
@@ -43,6 +44,7 @@ DEFAULTS = {
         "codex": {"command": "codex", "model": ""},
         "hermes": {"command": "hermes", "model": "", "provider": "", "baseUrl": ""},
         "zen": {"command": "zen-agent", "model": "", "provider": "", "baseUrl": ""},
+        "agy": {"command": "agy", "model": "gemini-4-hydrogen-low"},
     },
 }
 OLLAMA_DEFAULT = "http://127.0.0.1:11434"
@@ -57,16 +59,19 @@ SESSION_MARKERS = (
     "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED",
     "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "CLAUDE_EFFORT", "AI_AGENT",
     "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED",
+    "ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_PROJECT_ID",
 )
 TICKET = re.compile(r"\bt_[0-9a-f]{8}\b")
 PERSONA_NAME = re.compile(r"You are \*\*([A-Za-z0-9][A-Za-z0-9_-]{0,40})\*\*")
-HARNESS_BINARIES = {"claude": "claude", "codex": "codex", "hermes": "hermes", "zen-agent": "zen-agent"}
+HARNESS_BINARIES = {"claude": "claude", "codex": "codex", "hermes": "hermes", "zen-agent": "zen-agent", "agy": "agy"}
 # Subcommands that are plumbing, not an agent at work.
 NOT_A_RUN = {
     "claude": {"restart", "daemon", "update", "mcp", "doctor", "install"},
     "codex": {"app-server", "exec-server", "mcp", "login", "update", "doctor", "completion"},
     "hermes": {"update", "setup", "status", "model", "auth", "cron", "proxy", "lsp"},
     "zen-agent": set(),
+    "agy": {"acp", "agent", "agents", "changelog", "conversations", "help", "install", "mcp", "mic-serve",
+            "models", "plugin", "plugins", "remote-control", "update"},
 }
 
 
@@ -307,6 +312,12 @@ def build_runtime_command(name: str, info: dict, runtime: str, settings: dict, v
         if chosen:
             argv += ["--model", chosen]
         return argv + [opening], meta
+
+    if runtime == "agy":
+        argv = [exe]
+        if chosen:
+            argv += ["--model", chosen]
+        return argv + ["-i", opening], meta
 
     if runtime == "zen":
         if not model and ROSTER_RUNTIME.get(info.get("runtime") or "") == "zen" and info.get("model"):
@@ -612,6 +623,8 @@ def run_mode(harness: str, args: list[str]) -> str:
         return "headless"
     if harness == "zen-agent" and first in ("run", "wake", "lane"):
         return "headless"
+    if harness == "agy" and ("-p" in args or "--print" in args or "--prompt" in args):
+        return "headless"
     return "interactive"
 
 
@@ -794,7 +807,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         common(p)
         p.add_argument("agent")
-        p.add_argument("--runtime", default="claude", help="claude, codex, hermes or zen (default claude)")
+        p.add_argument("--runtime", default="claude", help="claude, codex, hermes, zen or agy (default claude)")
         p.add_argument("--model", help="override the model for this run")
         p.add_argument("--provider", help="override the provider (Hermes, zen-agent; `ollama` means a local Ollama server)")
         p.add_argument("--base-url", help="override the provider's endpoint (Hermes, zen-agent)")

@@ -29,11 +29,21 @@ const home = homedir();
 const stateDir = env.USAGE_PUSH_STATE ?? join(home, '.local', 'share', 'secondbrain');
 const cursorFile = join(stateDir, 'usage-push-cursor.json');
 const zenSessionsDir = env.ZEN_SESSIONS_DIR ?? (env.VAULT_ROOT ? join(env.VAULT_ROOT, '.zen', 'sessions') : null);
+const agyBrainDir = join(env.AGY_HOME ?? join(home, '.gemini', 'antigravity-cli'), 'brain');
+const isAgyTranscript = (p: string) => p.replaceAll('\\', '/').endsWith('/.system_generated/logs/transcript.jsonl');
 if (process.argv.includes('--doctor')) {
   const dir = join(env.CODEX_HOME ?? join(home, '.codex'), 'sessions');
   try {
     const n = walkFiles(dir).filter(p => p.endsWith('.jsonl')).length;
     console.log(`Codex conversations: ${!existsSync(dir) ? 'sessions directory missing; start a Codex session first' : n ? `${n} JSONL files found` : 'sessions directory empty; start a Codex session first'}`);
+    let agyStatus = 'brain directory missing; start an agy session first';
+    try {
+      if (existsSync(agyBrainDir)) {
+        const agyCount = walkFiles(agyBrainDir).filter(isAgyTranscript).length;
+        agyStatus = agyCount ? `${agyCount} transcript.jsonl files found` : 'brain directory empty; start an agy session first';
+      }
+    } catch { agyStatus = 'cannot scan brain directory; check directory permissions'; }
+    console.log(`Antigravity conversations: ${agyStatus}`);
     console.log(`Upload destination: ${env.USAGE_PUSH_HOST ? 'configured (SSH authentication checked only on push)' : 'missing; set USAGE_PUSH_HOST'}`);
     console.log(`Host identity: ${env.USAGE_HOST ? 'configured' : 'missing; set a unique USAGE_HOST per machine'}`);
     console.log(`Lock: ${existsSync(join(stateDir, 'usage-push.lock', 'pid')) ? readFileSync(join(stateDir, 'usage-push.lock', 'pid'), 'utf8').trim() : 'none'}`);
@@ -84,6 +94,7 @@ try {
   const push = timedOut ? { lines: [] as string[], next: cursor, bytes: 0 } : buildPush({
     claudeProjectsDir: env.CLAUDE_PROJECTS_DIR ?? join(home, '.claude', 'projects'),
     codexSessionsDir: join(env.CODEX_HOME ?? join(home, '.codex'), 'sessions'),
+    agyBrainDir,
     // zen-agent chats on this machine: the vault's .zen/sessions is gitignored, so they reach the server only from here.
     zenSessionsDir,
     planLog: join(stateDir, 'plan-usage.ndjson'),
@@ -96,10 +107,14 @@ try {
   const roots = [
     ['claude-code', env.CLAUDE_PROJECTS_DIR ?? join(home, '.claude', 'projects')],
     ['codex', join(env.CODEX_HOME ?? join(home, '.codex'), 'sessions')],
+    ['agy', agyBrainDir],
     ...(zenSessionsDir ? [['zen', zenSessionsDir]] : []),
   ];
   for (const [runtime, path] of roots) {
-    const measurement = combineMeasurements(walkFiles(path!).filter(p => p.endsWith('.jsonl')).map(p => {
+    const matched = runtime === 'agy'
+      ? walkFiles(path!).filter(isAgyTranscript)
+      : walkFiles(path!).filter(p => p.endsWith('.jsonl'));
+    const measurement = combineMeasurements(matched.map(p => {
       const prev = push.next.files[p];
       const st = statSync(p);
       const same = runtime === 'claude-code' ? prev?.fingerprint === fingerprintOf(p) && st.size >= prev.offset
