@@ -52,7 +52,7 @@ export function groupTurns(steps: AgentStep[]): Turn[] {
   return turns;
 }
 
-const FIELDS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'skill', 'name'];
+const FIELDS = ['command', 'CommandLine', 'cmd', 'file_path', 'path', 'Path', 'pattern', 'query', 'url', 'description', 'prompt', 'skill', 'name'];
 
 /** One line saying what a tool call did (the command, the file, the query). */
 export function toolSummary(input: string): string {

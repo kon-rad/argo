@@ -178,7 +178,7 @@ These are schema-validated too. Most are set by launchers, installers, agent run
 | `ORG_DB_URL`, `SB_ORG_DB_URL` | unset | Bot-role database connections supplied by org launchers |
 | `ORG_ROUTING_JSON`, `ORG_BREAKER`, `ORG_BREAKER_AS` | unset | Routing-pilot config and one-run breaker overrides |
 | `PROJECTS_BY` | OS user and host | Override project report author attribution |
-| `PLAN_USAGE_LOG`, `CLAUDE_PROJECTS_DIR`, `CC_RUNS_DIR`, `CODEX_HOME` | OS data folders | Locations scanned by usage collectors |
+| `PLAN_USAGE_LOG`, `CLAUDE_PROJECTS_DIR`, `CC_RUNS_DIR`, `CODEX_HOME`, `AGY_HOME` | OS data folders | Locations scanned by usage collectors |
 | `USAGE_HOST`, `USAGE_SYNC_HOST`, `USAGE_SYNC_SERVER`, `USAGE_SYNC_TOKEN` | unset | Usage machine label and sync destination credentials |
 | `USAGE_PUSH_HOST`, `USAGE_PUSH_STATE`, `USAGE_PUSH_MAX_BYTES` | unset, OS data folder, `20000000` | Legacy usage push destination, cursor, and batch cap |
 | `SB_LEDGER_DIR`, `SB_LEDGER_TOKEN` | OS data folder, stored token | Standalone ledger location and token override |
@@ -385,7 +385,7 @@ USAGE_HOST=laptop-a USAGE_PUSH_HOST=my-server app/bin/install-usage-push-mac.sh
 app/bin/install-usage-push-mac.sh doctor
 ```
 
-Use another slug, such as `laptop-b`, on the next Mac. The installer accepts `CODEX_HOME` (default `~/.codex`); prefix the install command with `CODEX_HOME=/path/to/codex-home` when needed. It persists that directory, `USAGE_HOST`, `USAGE_PUSH_HOST` and `USAGE_PUSH_STATE` (default `~/.local/share/secondbrain`) in the LaunchAgent. It runs immediately on load and every 60 seconds. The first upload includes locally available history. No client database credentials, API key or manual SQL host registration are required; the existing SSH identity authorizes upload to a server with the usage importer installed and migrations applied.
+Use another slug, such as `laptop-b`, on the next Mac. The installer accepts `CODEX_HOME` (default `~/.codex`) and `AGY_HOME` (default `~/.gemini/antigravity-cli`); prefix the install command with `CODEX_HOME=/path/to/codex-home` or `AGY_HOME=/path/to/antigravity-cli` when needed. It persists those directories, `USAGE_HOST`, `USAGE_PUSH_HOST` and `USAGE_PUSH_STATE` (default `~/.local/share/secondbrain`) in the LaunchAgent. It runs immediately on load and every 60 seconds. The first upload includes locally available history. No client database credentials, API key or manual SQL host registration are required; the existing SSH identity authorizes upload to a server with the usage importer installed and migrations applied.
 
 Doctor checks saved local discovery, not remote connectivity. After upload, open Usage Sessions and filter harness to `codex` and host to your chosen slug, then open a session. Missing local usage remains unknown. `USAGE_PUSH_MAX_BYTES` remains a soft budget for whole Codex session replay. Follow the [native conversation setup](modules.md#native-codex-conversation-usage) for troubleshooting, disable/uninstall and redaction limits.
 

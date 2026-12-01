@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "voice"))
 from cli_voice import CLIHarness
 
 
-@pytest.mark.parametrize("runtime", ["claude", "hermes", "zen"])
+@pytest.mark.parametrize("runtime", ["claude", "hermes", "zen", "agy"])
 def test_two_turns_use_selected_executable_and_thread(tmp_path, runtime):
     tool = tmp_path / runtime
     tool.write_text("""#!/usr/bin/env python3
@@ -20,7 +20,7 @@ with open('calls','a') as f: print(json.dumps([sys.argv[1:],sys.stdin.read()]),f
 print(json.dumps({'type':'result','result':'Good.','text':'Good.','sessionId':'unique','session_id':'unique'}))
 """)
     tool.chmod(0o755)
-    args = [str(tool)] + (["chat", "-q", "persona"] if runtime == "hermes" else ["chat"] if runtime == "zen" else [])
+    args = [str(tool)] + (["chat", "-q", "persona"] if runtime == "hermes" else ["chat"] if runtime == "zen" else ["-i", "persona"] if runtime == "agy" else [])
     events = []
     h = CLIHarness(lambda k,v: events.append((k,v)), runtime, args, os.environ.copy(), tmp_path, runtime)
     async def run():
