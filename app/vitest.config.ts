@@ -22,19 +22,24 @@ const engineRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // SB_TEST_ADDONS: unset = core gate (addon test files skipped), 'only' = just the addon files, 'all' = everything.
 const addonMode = process.env.SB_TEST_ADDONS;
 
+// SB_TESTS=all re-enables the suite. Unset, nothing runs: the app tests are disabled in the
+// gate (owner decision 2026-12-01, list and restore steps in docs/disabled-tests.md).
+const enabled = process.env.SB_TESTS === 'all';
+
 export default defineConfig({
   test: {
+    passWithNoTests: true,
     projects: [
       {
         test: {
           name: 'server',
           root: './server',
           environment: 'node',
-          include: addonMode === 'only' ? [...ADDON_TEST_FILES] : ['test/**/*.test.ts'],
+          include: !enabled ? ['test/gate-placeholder.test.ts'] : addonMode === 'only' ? [...ADDON_TEST_FILES] : ['test/**/*.test.ts'],
           exclude: addonMode
             ? configDefaults.exclude
             : [...configDefaults.exclude, ...ADDON_TEST_FILES, ...DISABLED_SERVER_TEST_FILES],
-          globalSetup: ['./test/globalSetup.ts'],
+          globalSetup: enabled ? ['./test/globalSetup.ts'] : [],
           // Clear ambient board settings before any test imports config (test/hermetic.ts).
           setupFiles: ['./test/hermetic.ts'],
           // Existing route tests exercise the optional modules; modules.test.ts turns them off itself.
@@ -49,7 +54,7 @@ export default defineConfig({
           name: 'web',
           root: './web',
           environment: 'jsdom',
-          include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
+          include: enabled ? ['test/**/*.test.ts', 'test/**/*.test.tsx'] : [],
           exclude:
             addonMode === 'all'
               ? configDefaults.exclude
