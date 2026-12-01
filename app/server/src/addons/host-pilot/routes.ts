@@ -17,6 +17,9 @@ import { HttpError, parseOr400 } from '../../routes/http.js';
 
 const machineInput = z.strictObject({ machine: z.string().min(1).max(128) });
 const enrollment = z.strictObject({ code: z.string().min(1).max(256) });
+const pairStart = z.strictObject({ machine: z.string().min(1).max(128) });
+const pairPoll = z.strictObject({ deviceCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+const pairCode = z.strictObject({ code: z.string().min(4).max(16) });
 const mapError: ErrorRequestHandler = (error, _req, _res, next) => {
   next(error instanceof HostServiceError ? new HttpError(error.status, error.message) : error);
 };
@@ -37,6 +40,14 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   host.post('/enroll', async (req, res) => {
     const { code } = parseOr400(enrollment, req.body);
     res.set('Cache-Control', 'no-store').json(await current(service => service.enroll(code)));
+  });
+  host.post('/pair/start', async (req, res) => {
+    const { machine } = parseOr400(pairStart, req.body);
+    res.set('Cache-Control', 'no-store').json(await current(service => service.pairStart(machine)));
+  });
+  host.post('/pair/poll', async (req, res) => {
+    const { deviceCode } = parseOr400(pairPoll, req.body);
+    res.set('Cache-Control', 'no-store').json(await current(service => service.pairPoll(deviceCode)));
   });
   const binary = raw({ type: 'application/octet-stream', limit: artifactMaxBytes, inflate: false });
   function hostToken(req: Request) {
@@ -160,6 +171,14 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   owner.post('/enrollment-codes', async (req, res) => {
     const { machine } = parseOr400(machineInput, req.body);
     res.set('Cache-Control', 'no-store').json(await current(service => service.issueCode(machine)));
+  });
+  owner.post('/pair/lookup', async (req, res) => {
+    const { code } = parseOr400(pairCode, req.body);
+    res.set('Cache-Control', 'no-store').json(await current(service => service.pairLookup(code)));
+  });
+  owner.post('/pair/approve', async (req, res) => {
+    const { code } = parseOr400(pairCode, req.body);
+    res.set('Cache-Control', 'no-store').json(await current(service => service.pairApprove(code)));
   });
   owner.post('/revoke', async (req, res) => {
     const { machine } = parseOr400(machineInput, req.body);

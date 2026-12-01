@@ -46,6 +46,58 @@ export async function enrollWorker(home: string, origin: string, code: string, s
   } finally { closeSync(fd); }
 }
 
+const pairStartResponse = z.strictObject({
+  deviceCode: z.string().min(1).max(256), userCode: z.string().min(4).max(32),
+  expiresIn: z.number().int().positive().max(3600), interval: z.number().int().min(1).max(60),
+});
+const pairPollResponse = z.union([z.strictObject({ status: z.literal('pending') }), identity.extend({ status: z.literal('approved') })]);
+
+/**
+ * Device-code pairing: show a short code, wait while the signed-in owner approves it in the browser, then keep the
+ * credential the same way enrollWorker does. No cookie or one-use code is ever typed or pasted.
+ */
+export async function pairWorker(
+  home: string, origin: string, machine: string,
+  show: (info: { userCode: string; approveUrl: string; expiresIn: number }) => void,
+  send: typeof fetch = fetch, sleep: (ms: number) => Promise<void> = ms => new Promise(done => setTimeout(done, ms)),
+) {
+  const server = workerOrigin(origin);
+  machineDefinition.shape.id.parse(machine);
+  const file = join(privateDirectory(home, true), 'enrollment.json');
+  const fd = openSync(file, 'wx', 0o600);
+  const post = (path: string, body: unknown) => send(new URL('/api/host-pilot/' + path, server), {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30_000),
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    const started = await post('pair/start', { machine });
+    if (!started.ok) throw new Error('Pairing returned HTTP ' + started.status);
+    const grant = pairStartResponse.safeParse(await started.json().catch(() => null));
+    if (!grant.success) throw new Error('Invalid pairing response');
+    const approveUrl = new URL('/pair', server);
+    approveUrl.searchParams.set('code', grant.data.userCode);
+    show({ userCode: grant.data.userCode, approveUrl: approveUrl.href, expiresIn: grant.data.expiresIn });
+    const deadline = Date.now() + grant.data.expiresIn * 1000;
+    while (Date.now() < deadline) {
+      await sleep(grant.data.interval * 1000);
+      const polled = await post('pair/poll', { deviceCode: grant.data.deviceCode });
+      if (polled.status === 410) throw new Error('Pairing code expired. Run pair again.');
+      if (!polled.ok) throw new Error('Pairing returned HTTP ' + polled.status);
+      const result = pairPollResponse.safeParse(await polled.json().catch(() => null));
+      if (!result.success) throw new Error('Invalid pairing response');
+      if (result.data.status === 'pending') continue;
+      const { status: _status, ...credential } = result.data;
+      writeFileSync(fd, JSON.stringify({ ...credential, origin: server.origin }) + '\n');
+      fsyncSync(fd);
+      return credential.machine;
+    }
+    throw new Error('Pairing code expired. Run pair again.');
+  } catch (error) {
+    unlinkSync(file);
+    throw error;
+  } finally { closeSync(fd); }
+}
+
 export function readEnrollment(home: string) {
   const file = join(privateDirectory(home, false), 'enrollment.json');
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);

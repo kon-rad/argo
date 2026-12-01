@@ -4,10 +4,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { machineDefinition } from '@secondbrain/contracts/hosts';
-import { enrollWorker, readEnrollment, serviceDefinition, workerLabel, unit, stateDirectory } from './hosts/lifecycle.js';
+import { enrollWorker, pairWorker, readEnrollment, serviceDefinition, workerLabel, unit, stateDirectory } from './hosts/lifecycle.js';
 import { workerOrigin } from './hosts/worker.js';
 
-const usage = 'Usage: secondbrain host enroll <origin> | install | start | status | logs | drain | stop | revoke <origin> <machine>';
+const usage = 'Usage: secondbrain host pair <origin> <machine> | enroll <origin> | install | start | status | logs | drain | stop | revoke <origin> <machine>';
 async function secretFromStdin(max: number) {
   if (process.stdin.isTTY) throw new Error('Provide the credential through a private stdin pipe');
   let value = '';
@@ -29,6 +29,15 @@ function run(cmd: string, args: string[]) {
 async function main() {
   const [action, origin, machine, ...extra] = process.argv.slice(2);
   const home = homedir();
+  if (action === 'pair' && origin && machine && !extra.length) {
+    const paired = await pairWorker(home, origin, machine, info => {
+      console.log('Pairing code: ' + info.userCode);
+      console.log('Open ' + info.approveUrl + ' while signed in, check the code matches, and approve.');
+      console.log('Waiting up to ' + Math.round(info.expiresIn / 60) + ' minutes...');
+    });
+    console.log('Paired ' + paired + '. Next: secondbrain host install, then secondbrain host start.');
+    return;
+  }
   if (action === 'enroll' && origin && !machine) {
     console.log('Enrolled ' + await enrollWorker(home, origin, await secretFromStdin(256)));
     return;
