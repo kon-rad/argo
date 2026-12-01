@@ -37,7 +37,7 @@ type KindEntry = {
  */
 export const TASK_KINDS = {
   research: { version: 1, workTypes: ['research'], status: 'executable', harnesses: ['codex'], workspaces: ['temp-readonly'], vault: 'read' },
-  coding: { version: 1, workTypes: ['coding'], status: 'executable', harnesses: ['codex'], workspaces: ['git-worktree'], vault: 'none' },
+  coding: { version: 1, workTypes: ['coding'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['git-worktree'], vault: 'none' },
   'vault-write': { version: 1, workTypes: ['writing', 'ops'], status: 'defined', harnesses: ['codex'], workspaces: ['scoped-vault'], vault: 'read-write' },
 } as const satisfies Record<string, KindEntry>;
 export type TaskKind = keyof typeof TASK_KINDS;
@@ -137,7 +137,7 @@ export function resolveCodingPolicy(registry: RegistryShape, input: CodingBindin
 
 /** The pull request a finished coding attempt reports. The server checks it against the frozen policy. */
 export const codingEvidence = codingBinding.extend({
-  branch: z.string(), runtime: z.literal('codex'), session: z.string().min(1).max(256), summary: z.string().trim().min(1).max(2000),
+  branch: z.string(), runtime: z.enum(['codex', 'claude-code']), session: z.string().min(1).max(256), summary: z.string().trim().min(1).max(2000),
   tests: z.string().trim().min(1).max(4000), number: z.number().int().positive(), url: z.url(), author: z.string().min(1), head: hex40,
 });
 export type CodingEvidence = z.infer<typeof codingEvidence>;

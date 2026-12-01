@@ -22,7 +22,7 @@ async function main() {
   const journal = new ReceiptJournal(join(root, binding));
   // Coding tickets are opt-in: set the vault that holds this host's registry. Unset, only commands are polled.
   const codingVault = process.env.SECONDBRAIN_HOST_CODING_VAULT;
-  const tickets = codingVault ? codingTicketOptions(codingVault, homedir(), process.env.SECONDBRAIN_HOST_CODEX ?? 'codex') : undefined;
+  const tickets = codingVault ? codingTicketOptions(codingVault, homedir(), process.env.SECONDBRAIN_HOST_CODEX ?? 'codex', process.env.SECONDBRAIN_HOST_CLAUDE ?? 'claude') : undefined;
   const drain = new AbortController();
   const stop = () => drain.abort();
   process.on('SIGINT', stop);

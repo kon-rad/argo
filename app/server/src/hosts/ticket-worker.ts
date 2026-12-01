@@ -145,7 +145,7 @@ export async function runTicketOnce(origin: string, token: string, options: {
         return { session: launched.nativeSession, ...written };
       };
       const attempt = {
-        stateRoot: coding.stateRoot, title: lease.title, policy, publisher, priorHead: lease.priorHead, build, checkPublication: coding.checkPublication,
+        runtime: lease.contract.harness.runtime as 'codex' | 'claude-code', stateRoot: coding.stateRoot, title: lease.title, policy, publisher, priorHead: lease.priorHead, build, checkPublication: coding.checkPublication,
         authorize: async () => { await authorize('publish'); published = true; },
       };
       let evidence;
