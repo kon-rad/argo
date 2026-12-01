@@ -35,7 +35,7 @@ Never add: real names, hostnames, IP addresses (other than `127.0.0.1` and the R
 
 | What | Command |
 |---|---|
-| App tests (needs a local Postgres) | `cd app && npm ci && npm test` |
+| App tests (needs a local Postgres). The default `npm test` runs one placeholder while the suite is disabled ([docs/disabled-tests.md](docs/disabled-tests.md)); use `npm run test:all` for the real suite | `cd app && npm ci && npm run test:all` |
 | App typecheck and build | `cd app && npm run build` |
 | Python tests (harness, CLI, add-ons) | `python3 -m pytest harness tools addons` |
 | zen-agent build and tests (no network, no keys) | `cd zen-agent && npm ci && npm test` |
