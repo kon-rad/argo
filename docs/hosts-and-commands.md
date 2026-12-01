@@ -26,7 +26,7 @@ You need a built engine, a vault, and a running board server with `host-pilot` i
 
 3. Preview and apply the registry. As the signed-in owner, `POST /api/host-pilot/registry/preview`, check the change, then `POST /api/host-pilot/registry/apply` with the revisions it returned (details in the [pilot reference](host-command-pilot.md#enroll-and-run-the-example)). Edits in YAML take effect only after you apply them.
 
-4. Enroll the machine. Issue a one-use code (`POST /enrollment-codes {"machine":"sample-host"}`), then on the host: `secondbrain host enroll <origin>` with the code on stdin, `secondbrain host install`, `secondbrain host start`.
+4. Pair the machine. On the host run `secondbrain host pair <origin> sample-host`; it prints a code like `ABCD-EFGH` and a link. Open the link in your signed-in browser (`/pair`), check the code matches the terminal, and approve. The host collects its credential itself, so no cookie or code is copied. Then `secondbrain host install` and `secondbrain host start`. The older route still works: issue a one-use code (`POST /enrollment-codes {"machine":"sample-host"}`) and `secondbrain host enroll <origin>` with the code on stdin.
 
 5. Open **Commands** in the Work menu (or `/commands`). Once the worker has polled, `count-words` shows **Available** and `sample-host` shows online with its last-seen time. That is your proof the first poll worked.
 

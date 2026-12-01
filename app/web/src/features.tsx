@@ -12,6 +12,7 @@ import LiveAgents from './routes/usage/LiveAgents.js';
 import Usage from './routes/usage/Usage.js';
 import UsageSession from './routes/usage/UsageSession.js';
 import HostCommands from './routes/HostCommands.js';
+import HostPair from './routes/HostPair.js';
 import { Loading as SkillsLoading } from './routes/skills/ui.js';
 
 const Observatory = lazy(() => import('./routes/observatory/Observatory.js'));
@@ -35,7 +36,10 @@ export const FEATURE_ROUTES: Record<string, ReactElement[]> = {
     // The address an area had before it got its own page.
     <Route key="projects-old-area" path="/projects/:area" element={<OldAreaLink />} />,
   ],
-  'host-pilot': [<Route key="host-commands" path="/commands" element={<HostCommands />} />],
+  'host-pilot': [
+    <Route key="host-commands" path="/commands" element={<HostCommands />} />,
+    <Route key="host-pair" path="/pair" element={<HostPair />} />,
+  ],
   memory: [<Route key="memory" path="/memory" element={<Memory />} />],
   org: [<Route key="org" path="/org/*" element={<Org />} />],
   board: [
