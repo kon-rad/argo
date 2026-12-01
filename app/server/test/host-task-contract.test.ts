@@ -60,7 +60,7 @@ describe('supported combinations', () => {
     expect(contractProblems(coding).join()).toMatch(/names a registry repository/);
     expect(contractProblems({ ...coding, repository: 'engine' })).toEqual([]);
     expect(contractProblems(parsed({ repository: 'engine' })).join()).toMatch(/takes no repository/);
-    expect(contractProblems({ ...coding, repository: 'engine', harness: { runtime: 'claude-code' } }).join()).toMatch(/does not run on claude-code/);
+    expect(contractProblems({ ...coding, repository: 'engine', harness: { runtime: 'hermes' } }).join()).toMatch(/does not run on hermes/);
   });
 
   it('refuses kinds that are defined but not executable', () => {

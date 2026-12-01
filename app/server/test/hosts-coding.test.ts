@@ -131,7 +131,7 @@ function scratch() {
   git('-C', local, 'remote', 'add', 'origin', 'https://github.com/example/project.git');
   const policy = { ...codingPolicy(registry, binding), checkout: local };
   const branchHead = async () => { const rows = git('ls-remote', '--heads', remote, policy.branch); return rows ? rows.split('\t')[0]! : null; };
-  const base = { policy, stateRoot: join(temp, 'private'), title: 'Update sample', authorize: async () => undefined, checkPublication: async () => undefined };
+  const base = { policy, stateRoot: join(temp, 'private'), title: 'Update sample', runtime: 'codex' as const, authorize: async () => undefined, checkPublication: async () => undefined };
   return { temp, git, local, remote, policy, branchHead, base, done: () => rmSync(temp, { recursive: true, force: true }) };
 }
 const edit = (text: string) => vi.fn(async (workspace: string) => {
