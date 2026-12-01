@@ -137,8 +137,6 @@ with stable host/session/counter IDs. The forward migration includes Codex in
 `usage_facts`; archives remain the transcript store. No provider pricing is
 inferred. Recent Codex sessions are observations with a 20-minute stale window.
 
-Verification supplies commit-bound evidence to the owner ([verification](verification.md)). The repository declares capabilities and checks in `verification/contract.json`; `scripts/verify.mjs` is the one entry point, and it executes only on a disposable GitHub-hosted VM (the CI `app` job), never on a workstation or self-hosted runner. There it is a supervisor: every repository check runs as a separate unprivileged user with loopback-only egress, dependencies arrive through a registry-only proxy with lifecycle scripts disabled, and an adversarial probe proves that boundary before any check starts. The trusted side, `app/server/src/verification/`, judges exact-commit evidence and types each failure. Verification grants no merge or deployment authority. The owner reads the evidence and decides what to do.
-
 Laptop zen-agent traces travel the same wire as `zen` whole-file envelopes. Every
 ingest path (usage-sync, usage-import, the ledger's batches, agents-sync, the
 archive) ends by calling `archive/bot.ts`, which sets `archive_sessions.bot` (a
