@@ -157,7 +157,9 @@ export class TicketService {
   /** Reserve one ready, worker-owned card for this machine, or null. The lease carries the immutable attempt contract. */
   async claim(machine: string): Promise<TicketLease | null> {
     const host = this.host(machine);
-    await this.pool.query('UPDATE hc_tokens SET last_seen_at=now() WHERE machine=$1', [machine]);
+    // The route authenticated this machine inside a transaction (SELECT ... FOR SHARE on its hc_tokens row). A write through the
+    // pool would wait for that lock on another connection while this one waits for the write: a deadlock Postgres cannot see.
+    await (this.client ?? this.pool).query('UPDATE hc_tokens SET last_seen_at=now() WHERE machine=$1', [machine]);
     if (!host.taskKinds?.length || !host.runtimes?.length || !host.environments?.length) return null;
     await this.sweep();
     const { revision } = registrySnapshot(this.registry);

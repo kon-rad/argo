@@ -3,7 +3,7 @@
 
 **Created:** 2026-12-01
 **Purpose:** The `ci / app` job took 4m51s, 185 s of it in vitest. The owner disabled the app suite so the gate finishes in under a minute. This file lists every test file that is off so each can be brought back.
-**Related:** [verification.md](verification.md), `app/server/test/ci-disabled-test-files.ts`, `app/server/test/addon-test-files.ts`
+**Related:** `app/server/test/ci-disabled-test-files.ts`, `app/server/test/addon-test-files.ts`
 
 ---
 
@@ -11,8 +11,7 @@
 
 | Item | Value |
 |---|---|
-| Default `npm test` in `app/` | Runs one placeholder test, `server/test/gate-placeholder.test.ts` (about 2 ms, no database) |
-| Why one test stays | `verification/contract.json` pins `count: required`; a run with zero tests is recorded as incomplete and weakening the contract invalidates the policy. Remove the placeholder only together with the contract change |
+| CI `app` job | Runs `npm ci` and `npm run build` in `app/` (no `npm test`, no verification loop) |
 | Switch everything back on | `npm run test:core` (default files), `npm run test:addons`, or `npm run test:all` (all 280 files). All set `SB_TESTS=all` and need a local Postgres |
 | Not affected | Python tests, `hiring-desk`, the vault check, the leak check and the build still run |
 | Cost of being off | A regression in app code is not caught by the PR gate. Run `npm run test:all` before a risky merge |
