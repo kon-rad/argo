@@ -483,7 +483,22 @@ export interface UsagePlan {
 }
 export type CreditProvider = 'openrouter' | 'fal' | 'gemini';
 export type SubscriptionProvider = 'codex' | 'claude-code';
-export type UsageSection = 'running' | 'ledger' | 'sessions' | 'summaries';
+export type UsageSection = 'running' | 'ledger' | 'sessions' | 'summaries' | 'agy-limits';
+export interface AgyWindowSummary {
+  calls: number; sessions: number; input: number; cache_read: number; output: number; thinking: number; total: number;
+}
+export interface AgySeriesRow extends AgyWindowSummary {
+  bucket: string; rolling_5h_tokens: number | null; rolling_5h_calls: number | null;
+}
+export interface AgyModelRow extends AgyWindowSummary {
+  model: string; last_at: string | null;
+}
+export interface AgyLimitsResponse {
+  bucket: 'hour' | 'day'; tz: string; note: string;
+  windows: { five_hour: AgyWindowSummary; twenty_four_hour: AgyWindowSummary; seven_day: AgyWindowSummary };
+  series: AgySeriesRow[];
+  models: AgyModelRow[];
+}
 export interface UsageConfig {
   subscriptions: SubscriptionProvider[];
   credits: CreditProvider[];
@@ -1162,6 +1177,8 @@ export const api = {
   usageConfig: () => request<UsageConfig>('/usage/config'),
   usageSubscriptions: () => request<UsageSubscriptions>('/usage/subscriptions'),
   usagePlan: (from?: string, to?: string) => request<UsagePlan>('/usage/plan', { from, to }),
+  usageAgyLimits: (p: { from: string; to: string; bucket: 'hour' | 'day'; tz: string }) =>
+    request<AgyLimitsResponse>('/usage/agy-limits', p),
   usageCredits: (from?: string, to?: string) => request<UsageCredits>('/usage/credits', { from, to }),
   usageSeries: (p: { from: string; to: string; bucket: 'hour' | 'day'; tz: string; group: 'type' | UsageDimension }, f: UsageFilters = {}) =>
     request<{ bucket: string; tz: string; rows: UsageSeriesRow[] }>('/usage/series', { ...p, ...usageFilterParams(f) }),

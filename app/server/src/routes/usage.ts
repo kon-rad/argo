@@ -76,6 +76,9 @@ const seriesQuery = z.object({
 }).merge(filterSchema)
   .refine((q) => Date.parse(q.to) > Date.parse(q.from), 'to must be after from')
   .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= (q.bucket === 'hour' ? 31 : 400) * 86400_000, 'range too long for this bucket');
+const agyLimitsQuery = z.object({
+  from: iso.optional(), to: iso.optional(), bucket: z.enum(['hour', 'day']).default('hour'), tz: z.string().min(1).default('UTC'),
+});
 
 function span(q: { from?: string; to?: string }, days: number): [Date, Date] {
   const to = q.to ? new Date(q.to) : new Date();
@@ -272,6 +275,83 @@ export function usageRouter(): Router {
       `SELECT observed_at, "window", used_pct FROM plan_usage_snapshots
        WHERE observed_at >= $1 AND observed_at < $2 ORDER BY observed_at`, [from, to]);
     res.json({ current, history: history.rows });
+  }));
+
+  router.get('/agy-limits', wrap(async (req, res) => {
+    const q = parseOr400(agyLimitsQuery, req.query);
+    await assertTz(q.tz);
+    const [from, to] = span(q, 7);
+    if (to.getTime() <= from.getTime()) throw new HttpError(400, 'invalid request', { issues: [{ path: 'to', message: 'to must be after from' }] });
+    if (to.getTime() - from.getTime() > (q.bucket === 'hour' ? 31 : 400) * 86400_000) {
+      throw new HttpError(400, 'invalid request', { issues: [{ path: 'from', message: 'range too long for this bucket' }] });
+    }
+    const lookback = q.bucket === 'hour' ? new Date(from.getTime() - 4 * 3600_000) : from;
+    const winSql = (cond: string) => `
+      count(*) FILTER (${cond})::bigint AS calls,
+      count(DISTINCT session_external_id) FILTER (${cond})::bigint AS sessions,
+      coalesce(sum(input_tokens) FILTER (${cond}), 0)::bigint AS input,
+      coalesce(sum(cache_read_tokens) FILTER (${cond}), 0)::bigint AS cache_read,
+      coalesce(sum(output_tokens) FILTER (${cond}), 0)::bigint AS output,
+      coalesce(sum(thinking_tokens) FILTER (${cond}), 0)::bigint AS thinking,
+      coalesce(sum(input_tokens + cache_read_tokens + output_tokens) FILTER (${cond}), 0)::bigint AS total`;
+    const [win5, win24, win7d, series, models] = await Promise.all([
+      query(`SELECT ${winSql("WHERE ts >= now() - interval '5 hours'")} FROM usage_calls WHERE source = 'agy' AND ts >= now() - interval '5 hours'`),
+      query(`SELECT ${winSql("WHERE ts >= now() - interval '24 hours'")} FROM usage_calls WHERE source = 'agy' AND ts >= now() - interval '24 hours'`),
+      query(`SELECT ${winSql("WHERE ts >= now() - interval '7 days'")} FROM usage_calls WHERE source = 'agy' AND ts >= now() - interval '7 days'`),
+      query(
+        `WITH buckets AS (
+           SELECT (date_trunc($3, ts AT TIME ZONE $4) AT TIME ZONE $4) AS bucket,
+                  count(*)::bigint AS calls,
+                  count(DISTINCT session_external_id)::bigint AS sessions,
+                  coalesce(sum(input_tokens), 0)::bigint AS input,
+                  coalesce(sum(cache_read_tokens), 0)::bigint AS cache_read,
+                  coalesce(sum(output_tokens), 0)::bigint AS output,
+                  coalesce(sum(thinking_tokens), 0)::bigint AS thinking,
+                  coalesce(sum(input_tokens + cache_read_tokens + output_tokens), 0)::bigint AS total
+           FROM usage_calls
+           WHERE source = 'agy' AND ts >= $5 AND ts < $2
+           GROUP BY 1
+         ),
+         rolled AS (
+           SELECT bucket, calls, sessions, input, cache_read, output, thinking, total,
+                  ${q.bucket === 'hour'
+                    ? `sum(total) OVER (ORDER BY bucket RANGE BETWEEN INTERVAL '4 hours' PRECEDING AND CURRENT ROW)::bigint AS rolling_5h_tokens,
+                       sum(calls) OVER (ORDER BY bucket RANGE BETWEEN INTERVAL '4 hours' PRECEDING AND CURRENT ROW)::bigint AS rolling_5h_calls`
+                    : `NULL::bigint AS rolling_5h_tokens, NULL::bigint AS rolling_5h_calls`}
+           FROM buckets
+         )
+         SELECT * FROM rolled WHERE bucket >= $1 ORDER BY bucket`,
+        [from, to, q.bucket, q.tz, lookback],
+      ),
+      query(
+        `SELECT coalesce(nullif(model, ''), 'unknown') AS model,
+                count(*)::bigint AS calls,
+                count(DISTINCT session_external_id)::bigint AS sessions,
+                coalesce(sum(input_tokens), 0)::bigint AS input,
+                coalesce(sum(cache_read_tokens), 0)::bigint AS cache_read,
+                coalesce(sum(output_tokens), 0)::bigint AS output,
+                coalesce(sum(thinking_tokens), 0)::bigint AS thinking,
+                coalesce(sum(input_tokens + cache_read_tokens + output_tokens), 0)::bigint AS total,
+                max(ts) AS last_at
+         FROM usage_calls
+         WHERE source = 'agy' AND ts >= $1 AND ts < $2
+         GROUP BY 1
+         ORDER BY total DESC, calls DESC`,
+        [from, to],
+      ),
+    ]);
+    res.json({
+      bucket: q.bucket,
+      tz: q.tz,
+      note: 'Antigravity CLI (agy) does not publish quota percentages or reset times to disk or API. This view tracks rolling token and request burn from uploaded agy transcripts.',
+      windows: {
+        five_hour: win5.rows[0],
+        twenty_four_hour: win24.rows[0],
+        seven_day: win7d.rows[0],
+      },
+      series: series.rows,
+      models: models.rows,
+    });
   }));
 
   router.get('/hosts', wrap(async (_req, res) => {
