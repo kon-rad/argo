@@ -30,6 +30,7 @@ const Schema = z.object({
   // Opt in to polling coding tickets: the vault holding this host's registry, and the Codex executable (default `codex`).
   SECONDBRAIN_HOST_CODING_VAULT: z.string().optional(),
   SECONDBRAIN_HOST_CODEX: z.string().optional(),
+  SECONDBRAIN_HOST_CLAUDE: z.string().optional(),
   SECONDBRAIN_OWNER_SESSION_FILE: z.string().optional(),
   GH_TOKEN: z.string().optional(),
   // Structured settings path, absolute or relative to VAULT_ROOT.

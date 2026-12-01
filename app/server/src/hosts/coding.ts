@@ -116,6 +116,8 @@ const buildResult = z.strictObject({
 });
 export type BuildResult = z.infer<typeof buildResult>;
 type Options = {
+  /** The harness that built the change; recorded in the evidence the owner sees. */
+  runtime: CodingEvidence['runtime'];
   stateRoot: string; title: string; policy: Policy; publisher: Publisher; priorHead?: string;
   // All arguments crossing the coordinator boundary are explicit. Never give the runtime the publisher or secret map.
   build: (workspace: string) => Promise<BuildResult>;
@@ -196,6 +198,6 @@ export async function runCodingAttempt(options: Options): Promise<CodingEvidence
     await options.authorize();
     const pr = await publisher.request(head, options.title.slice(0, 180), body);
     return codingEvidence.parse({ card: policy.card, attempt: policy.attempt, machine: policy.machine, persona: policy.persona, repo: policy.repo,
-      branch: policy.branch, runtime: 'codex', ...result, ...pr });
+      branch: policy.branch, runtime: options.runtime, ...result, ...pr });
   } finally { db?.close(); lock.close(); }
 }
