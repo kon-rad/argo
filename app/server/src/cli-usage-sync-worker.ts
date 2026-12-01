@@ -18,13 +18,14 @@ const paths = {
   runsDir: config.env.CC_RUNS_DIR ?? join(home, 'cc-runs'),
   statuslineLog: config.env.PLAN_USAGE_LOG ?? join(home, '.local', 'share', 'secondbrain', 'plan-usage.ndjson'),
   codexSessionsDir: join(config.env.CODEX_HOME ?? join(home, '.codex'), 'sessions'),
+  agyBrainDir: join(config.env.AGY_HOME ?? join(home, '.gemini', 'antigravity-cli'), 'brain'),
   zenSessionsDir: config.zenSessionsDir,
 };
 
 let code = 1;
 try {
   if (process.argv.includes('--health-timeout')) {
-    for (const [runtime, path] of [['claude-code', paths.claudeProjectsDir], ['codex', paths.codexSessionsDir], ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog]]) {
+    for (const [runtime, path] of [['claude-code', paths.claudeProjectsDir], ['codex', paths.codexSessionsDir], ['agy', paths.agyBrainDir], ['zen', paths.zenSessionsDir], ['runs', paths.runsDir], ['plan', paths.statuslineLog]]) {
       if (path) await producerHealth(host, 'usage-sync', runtime!, path, new Date().toISOString(), null, true, 'deadline');
     }
     code = 1;

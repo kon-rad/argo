@@ -230,7 +230,7 @@ async def main():
     for name in ("models", "doctor", "session"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--folder")
-        cmd.add_argument("--runtime", choices=("codex","claude","hermes","zen"), default="codex")
+        cmd.add_argument("--runtime", choices=("codex","claude","hermes","zen","agy"), default="codex")
         for flag in ("--agent-model", "--provider", "--base-url"):
             cmd.add_argument(flag, default="")
         if name != "models":

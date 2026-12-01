@@ -109,7 +109,7 @@ def fake_bin(tmp_path, monkeypatch):
     """A folder on PATH holding fake `claude`, `codex` and `hermes` that write their argv and exit 3."""
     b = tmp_path / "bin"
     b.mkdir()
-    for name in ("claude", "codex", "hermes", "zen-agent"):
+    for name in ("claude", "codex", "hermes", "zen-agent", "agy"):
         f = b / name
         f.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKE_OUT"\necho "child=${CLAUDE_CODE_CHILD_SESSION:-none}" >> "$FAKE_OUT"\n'
                      'echo "$AGENT_DOCK_AGENT" >> "$FAKE_OUT"\nexit 3\n')
@@ -434,3 +434,37 @@ def test_a_zen_agent_bot_keeps_its_roster_model(vault, fake_bin):
     info = dict(dock.agent_info(vault, s, "ada"), runtime="zen-agent", model="ollama-box/big:27b")
     argv, meta = dock.build_runtime_command("ada", info, "zen", s, vault)
     assert argv[1:] == ["chat", "--persona", "ada"] and meta == {"model": "ollama-box/big:27b", "provider": "ollama"}
+
+
+def test_agy_uses_lowest_tier_default_model_and_strips_markers(vault, fake_bin):
+    s = dock.load_settings(vault)
+    info = dock.agent_info(vault, s, "ada")
+    argv, meta = dock.build_runtime_command("ada", info, "agy", s, vault, host="box")
+    assert argv[1:4] == ["--model", "gemini-4-hydrogen-low", "-i"]
+    assert argv[4].startswith("# ada, Head of Research") and "live terminal chat" in argv[4]
+    assert meta == {"model": "gemini-4-hydrogen-low", "provider": "google"}
+
+    argv2, meta2 = dock.build_runtime_command("ada", info, "agy", s, vault, model="gemini-4-neon-high")
+    assert argv2[1:4] == ["--model", "gemini-4-neon-high", "-i"]
+    assert meta2 == {"model": "gemini-4-neon-high", "provider": "google"}
+
+    env = dock.child_env({"ANTIGRAVITY_CONVERSATION_ID": "abc", "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9",
+                          "ANTIGRAVITY_CSRF_TOKEN": "tok", "ANTIGRAVITY_PROJECT_ID": "p1", "PATH": "/bin"}, "ada", "agy")
+    assert env == {"PATH": "/bin", "AGENT_DOCK_AGENT": "ada", "AGENT_DOCK_RUNTIME": "agy"}
+
+
+def test_agy_processes_are_classified_and_plumbing_ignored():
+    rows = dock.parse_ps(
+        " 11     1 Tue Jan  1 10:00:00 2030     agy --model gemini-4-hydrogen-low -i You are **ada**, Head of Research.\n"
+        " 12     1 Tue Jan  1 10:01:00 2030     agy -p --model gemini-4-neon-high summarize t_0a1b2c3d\n"
+        " 13     1 Tue Jan  1 10:02:00 2030     agy models\n"
+        " 14     1 Tue Jan  1 10:02:01 2030     agy conversations list\n"
+    )
+    runs = {r["pid"]: r for r in dock.classify_processes(rows)}
+    assert sorted(runs) == [11, 12]
+    assert (runs[11]["harness"], runs[11]["agent"], runs[11]["model"], runs[11]["provider"], runs[11]["mode"]) == (
+        "agy", "ada", "gemini-4-hydrogen-low", "google", "interactive"
+    )
+    assert (runs[12]["harness"], runs[12]["model"], runs[12]["mode"], runs[12]["ticket"]) == (
+        "agy", "gemini-4-neon-high", "headless", "t_0a1b2c3d"
+    )

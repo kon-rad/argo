@@ -324,7 +324,7 @@ export function usageRouter(): Router {
 
   router.get('/sessions/:host/:externalId', wrap(async (req, res) => {
     const host = parseOr400(z.string().regex(HOST_RE), req.params.host);
-    const source = parseOr400(z.enum(['claude-code', 'hermes', 'zen-agent', 'codex']).default('claude-code'), req.query.source);
+    const source = parseOr400(z.enum(['claude-code', 'hermes', 'zen-agent', 'codex', 'agy']).default('claude-code'), req.query.source);
     const sid = String(req.params.externalId);
     const a = await query<{ archive_id: number }>(
       `SELECT a.id AS archive_id FROM archive_sessions a WHERE a.host=$1 AND a.external_id=$2

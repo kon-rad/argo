@@ -229,6 +229,8 @@ const Schema = z.object({
   ORG_CODEX_HOST: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/).optional(),
   // Native Codex conversation directory; authentication remains owned by the CLI.
   CODEX_HOME: z.string().min(1).optional(),
+  // Native Antigravity CLI (`agy`) data directory; transcripts live under <AGY_HOME>/brain.
+  AGY_HOME: z.string().min(1).optional(),
   // Where zen-agent writes its traces (zen.json sessionsDir); usage-sync reads them. Default: <vault>/.zen/sessions.
   ZEN_SESSIONS_DIR: z.string().optional(),
   // The classify step (secondbrain classify): `none` falls every decision through to the old path.
