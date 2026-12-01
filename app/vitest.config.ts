@@ -2,6 +2,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, defineConfig } from 'vitest/config';
 import { ADDON_TEST_FILES } from './server/test/addon-test-files.js';
+import {
+  DISABLED_SERVER_TEST_FILES,
+  DISABLED_WEB_TEST_FILES,
+} from './server/test/ci-disabled-test-files.js';
 
 // The suite must be hermetic. It runs from inside someone's vault as often as
 // from a standalone engine checkout, and config.ts reads VAULT_ROOT/.env and
@@ -27,7 +31,9 @@ export default defineConfig({
           root: './server',
           environment: 'node',
           include: addonMode === 'only' ? [...ADDON_TEST_FILES] : ['test/**/*.test.ts'],
-          exclude: addonMode ? configDefaults.exclude : [...configDefaults.exclude, ...ADDON_TEST_FILES],
+          exclude: addonMode
+            ? configDefaults.exclude
+            : [...configDefaults.exclude, ...ADDON_TEST_FILES, ...DISABLED_SERVER_TEST_FILES],
           globalSetup: ['./test/globalSetup.ts'],
           // Clear ambient board settings before any test imports config (test/hermetic.ts).
           setupFiles: ['./test/hermetic.ts'],
@@ -44,6 +50,10 @@ export default defineConfig({
           root: './web',
           environment: 'jsdom',
           include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
+          exclude:
+            addonMode === 'all'
+              ? configDefaults.exclude
+              : [...configDefaults.exclude, ...DISABLED_WEB_TEST_FILES],
         },
       },
     ],
