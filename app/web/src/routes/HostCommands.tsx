@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { DiscoveredCommand, HostAvailability, HostCommandDelivery, HostCommandHistoryEntry } from '@secondbrain/contracts/hosts';
 import { request } from '../lib/http.js';
 import { ago } from '../lib/time.js';
+import RegistryApply from './RegistryApply.js';
 import DataTable from '../components/DataTable.js';
 
 /**
@@ -129,6 +130,8 @@ export default function HostCommands() {
           and delivered once its output is stored and verified. Ticket outcomes stay on the <Link className="underline" to="/board">board</Link>.
         </p>
       </header>
+
+      <RegistryApply />
 
       <section aria-labelledby="commands-h">
         <h2 id="commands-h" className="mb-2 text-sm font-semibold">Commands and availability</h2>
