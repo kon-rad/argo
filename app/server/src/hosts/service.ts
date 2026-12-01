@@ -14,6 +14,17 @@ export class HostServiceError extends Error {
 
 const digest = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
+// Unambiguous alphabet (no 0/O, 1/I/L); 8 symbols is 40 bits, and a code lives 10 minutes and is approved only by a signed-in owner.
+const codeAlphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const pairTtlSeconds = 600;
+export const pairIntervalSeconds = 3;
+export function normalizeUserCode(code: string) { return code.toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+function newUserCode() {
+  let raw = '';
+  while (raw.length < 8) for (const byte of randomBytes(16)) if (byte < 248 && raw.length < 8) raw += codeAlphabet[byte % 31];
+  return raw.slice(0, 4) + '-' + raw.slice(4);
+}
+
 const policyDenial = 'Host no longer qualifies for the reserved command';
 
 export async function transact<T>(pool: Pool, client: PoolClient | undefined, action: (db: PoolClient) => Promise<T>): Promise<T> {
@@ -34,6 +45,7 @@ export async function revokeHost(pool: Pool, machine: string, client?: PoolClien
   await transact(pool, client, async db => {
     await db.query('LOCK TABLE hc_enroll IN SHARE ROW EXCLUSIVE MODE');
     await db.query('DELETE FROM hc_enroll WHERE machine=$1', [machine]);
+    await db.query('DELETE FROM hc_pair WHERE machine=$1', [machine]);
     await db.query('DELETE FROM hc_tokens WHERE machine=$1', [machine]);
   });
 }
@@ -121,6 +133,65 @@ export class HostService {
       const token = randomBytes(32).toString('base64url');
       await db.query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)', [digest(token), machine]);
       return { machine, token };
+    });
+  }
+
+  /** Host side, unauthenticated. Replaces any earlier pending pairing for the machine; the owner compares the code on both screens. */
+  async pairStart(machine: string) {
+    this.enabled(machine);
+    return transact(this.pool, this.client, async db => {
+      await db.query('LOCK TABLE hc_enroll IN SHARE ROW EXCLUSIVE MODE');
+      if ((await db.query('SELECT 1 FROM hc_tokens WHERE machine=$1', [machine])).rowCount) {
+        throw new HostServiceError(409, 'Revoke the existing host token before pairing again');
+      }
+      const deviceCode = randomBytes(32).toString('base64url');
+      const userCode = newUserCode();
+      await db.query(`INSERT INTO hc_pair(device_hash,user_hash,machine,expires_at) VALUES ($1,$2,$3,now()+make_interval(secs => $4))
+        ON CONFLICT(machine) DO UPDATE SET device_hash=EXCLUDED.device_hash,user_hash=EXCLUDED.user_hash,
+          expires_at=EXCLUDED.expires_at,approved_at=NULL`,
+        [digest(deviceCode), digest(normalizeUserCode(userCode)), machine, pairTtlSeconds]);
+      return { deviceCode, userCode, expiresIn: pairTtlSeconds, interval: pairIntervalSeconds };
+    });
+  }
+
+  /** Owner side: what the code is asking for, so the owner sees the machine before approving. */
+  async pairLookup(userCode: string): Promise<{machine: string; approved: boolean}> {
+    const { rows } = await this.db.query<{machine: string; approved: boolean}>(
+      'SELECT machine,approved_at IS NOT NULL AS approved FROM hc_pair WHERE user_hash=$1 AND expires_at>now()', [digest(normalizeUserCode(userCode))]);
+    if (!rows[0]) throw new HostServiceError(404, 'Unknown or expired pairing code');
+    this.enabled(rows[0].machine);
+    return rows[0];
+  }
+
+  async pairApprove(userCode: string): Promise<{machine: string}> {
+    const { rows } = await this.db.query<{machine: string}>(
+      'UPDATE hc_pair SET approved_at=coalesce(approved_at,now()) WHERE user_hash=$1 AND expires_at>now() RETURNING machine', [digest(normalizeUserCode(userCode))]);
+    if (!rows[0]) throw new HostServiceError(404, 'Unknown or expired pairing code');
+    this.enabled(rows[0].machine);
+    return { machine: rows[0].machine };
+  }
+
+  /** Host side. The credential is minted and handed over once, on the first poll after approval. */
+  async pairPoll(deviceCode: string): Promise<{status: 'pending'} | {status: 'approved'; machine: string; token: string}> {
+    return transact(this.pool, this.client, async db => {
+      await db.query('LOCK TABLE hc_enroll IN SHARE ROW EXCLUSIVE MODE');
+      const { rows } = await db.query<{machine: string; expired: boolean; approved: boolean}>(
+        `SELECT machine,expires_at<=now() AS expired,approved_at IS NOT NULL AS approved FROM hc_pair WHERE device_hash=$1 FOR UPDATE`, [digest(deviceCode)]);
+      const row = rows[0];
+      if (!row) throw new HostServiceError(410, 'Pairing code expired or already used');
+      if (row.expired) {
+        await db.query('DELETE FROM hc_pair WHERE device_hash=$1', [digest(deviceCode)]);
+        throw new HostServiceError(410, 'Pairing code expired or already used');
+      }
+      if (!row.approved) return { status: 'pending' as const };
+      const machine = this.enabled(row.machine).id;
+      await db.query('DELETE FROM hc_pair WHERE device_hash=$1', [digest(deviceCode)]);
+      if ((await db.query('SELECT 1 FROM hc_tokens WHERE machine=$1', [machine])).rowCount) {
+        throw new HostServiceError(409, 'Revoke the existing host token before pairing again');
+      }
+      const token = randomBytes(32).toString('base64url');
+      await db.query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)', [digest(token), machine]);
+      return { status: 'approved' as const, machine, token };
     });
   }
 
