@@ -90,6 +90,5 @@ nav:
       - org.yaml and wake rules: org-yaml.md
       - Model floors (optional): model-floors.md
       - Deployment: deployment.md
-      - Capability-aware verification: verification.md
       - Privacy (engine): privacy.md
       - zen-agent, the minimal agent harness: zen-agent.md

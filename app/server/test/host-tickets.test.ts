@@ -170,6 +170,27 @@ describe('claiming a ready research ticket', () => {
     await expect(f.service().claim(f.machine)).resolves.toMatchObject({ card: id });
   });
 
+  it('claims inside the authenticating transaction without waiting on its own token lock', async () => {
+    // The poll route authenticates (SELECT ... FOR SHARE on the token row) and claims in one transaction. A last-seen write
+    // through the pool used to wait for that lock on another connection: both waits were inside the app, so Postgres never broke
+    // them, and each poll leaked two pool connections until the board stopped answering.
+    const f = await fixture();
+    await pool.query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)', [sha(f.uid), f.machine]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT machine FROM hc_tokens WHERE token_hash=$1 FOR SHARE', [sha(f.uid)]);
+      const timeout = new Promise<'stuck'>(resolve => setTimeout(() => resolve('stuck'), 3000));
+      const claimed = new TicketService(pool, f.registry(), client).claim(f.machine).then(() => 'done' as const);
+      expect(await Promise.race([claimed, timeout])).toBe('done');
+      await client.query('COMMIT');
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
+    }
+    expect((await pool.query('SELECT last_seen_at FROM hc_tokens WHERE machine=$1', [f.machine])).rows[0].last_seen_at).not.toBeNull();
+  });
+
   it('respects host capacity', async () => {
     const f = await fixture({ machine: { slots: 1 } });
     const ids = [await f.card(), await f.card()];
