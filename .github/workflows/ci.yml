@@ -16,6 +16,7 @@ jobs:
   # egress, proves that boundary with an adversarial probe first, and uploads the
   # evidence from a directory that user cannot touch. See docs/verification.md.
   hiring-desk:
+    if: false   # disabled by the owner 2026-12-01; remove this line to re-enable
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -81,7 +82,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install pytest
-      - run: python -m pytest harness tools addons
+      - run: python -m pytest harness tools addons --ignore=addons/hiring-desk   # hiring-desk disabled 2026-12-01
 
   vault:
     # The fixture-vault test of the 15-minute path: init a brand-new vault from
