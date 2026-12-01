@@ -126,6 +126,10 @@ Keep the human the only author of `wake_rules`. A bot proposing a change should 
 | Stop a bot waking on its team's tags during an outage | `cli-org pause <bot> --reason "..."` (no file edit) |
 | More or fewer wakes for one bot | `wakes_per_day` and `cooldown_minutes` on that agent |
 
+## Model floors
+
+An optional check that flags an agent pinned to a model too weak for its capabilities. It is off unless `routing.yaml` sets `enforce_model_floors`. See [model-floors.md](model-floors.md).
+
 ## Not in this block yet
 
 Quiet hours, the daily token cap and dispatcher parallelism for `zen-agent` bots are environment settings (`ORG_DISPATCH_QUIET`, `ORG_DISPATCH_DAILY_TOKENS`, `ORG_DISPATCH_PARALLEL`), and scheduled `routines` are a key on a lead. Moving the settings into `wake_rules` is an open follow-up.
