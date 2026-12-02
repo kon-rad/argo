@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { commandDefinition, commandRequest } from '@secondbrain/contracts/hosts';
 
-export const usage = 'exoc node list | describe <command> | submit <command> <request-key> | status <run-id> | result <run-id> | history | authorize <ticket-id> <board-run-id> <new-session-file>';
+export const usage = 'exoc node list | catalog [--persona <id>] | preflight [<card-id>] [--persona <id>] [--type <type>] [--subtype <subtype>] [--repo <id>] [--environment <id>] | describe <command> | submit <command> <request-key> | status <run-id> | result <run-id> | history | authorize <ticket-id> <board-run-id> <new-session-file>';
 export const ownerSession = z.strictObject({
   origin: z.string().url(),
   cookie: z.string().regex(/^(?:__Host-)?sb_session=[A-Za-z0-9_-]{43}$/),
@@ -89,6 +89,72 @@ export function resolveCliCredentials(opts: { env?: NodeJS.ProcessEnv; homeDir?:
   return { kind: 'host', origin, token: file.token, source: file.path };
 }
 
+export function parsePreflightArgs(args: readonly string[]): {
+  params: URLSearchParams;
+  cardId?: string;
+  json: boolean;
+} {
+  const params = new URLSearchParams();
+  let cardId: string | undefined;
+  let type: string | undefined;
+  let subtype: string | undefined;
+  let json = false;
+
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--json') {
+      json = true;
+    } else if (arg === '--persona' && args[i + 1]) {
+      params.set('persona', args[++i]!);
+    } else if (arg === '--type' && args[i + 1]) {
+      type = args[++i]!;
+    } else if (arg === '--subtype' && args[i + 1]) {
+      subtype = args[++i]!;
+    } else if (arg === '--repo' && args[i + 1]) {
+      params.set('repo', args[++i]!);
+    } else if (arg === '--environment' && args[i + 1]) {
+      params.set('environment', args[++i]!);
+    } else if ((arg === '--machine' || arg === '--target-machine') && args[i + 1]) {
+      params.set('targetMachine', args[++i]!);
+    } else if (arg === '--capabilities' && args[i + 1]) {
+      params.set('capabilities', args[++i]!);
+    } else if ((arg === '--credentials' || arg === '--credential-refs') && args[i + 1]) {
+      params.set('credentialRefs', args[++i]!);
+    } else if (!arg.startsWith('-') && !cardId) {
+      cardId = arg;
+    } else {
+      throw new Error(usage);
+    }
+  }
+
+  if (cardId) {
+    type ??= 'ticket';
+    subtype ??= 'coding';
+  }
+  if (!subtype) {
+    throw new Error('preflight requires either <card-id> or --subtype <subtype>');
+  }
+  params.set('type', type ?? 'command');
+  params.set('subtype', subtype);
+  return { params, cardId, json };
+}
+
+export function parseCatalogArgs(args: readonly string[]): { persona?: string; json: boolean } {
+  let persona: string | undefined;
+  let json = false;
+  for (let i = 1; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === '--json') {
+      json = true;
+    } else if (arg === '--persona' && args[i + 1]) {
+      persona = args[++i]!;
+    } else {
+      throw new Error(usage);
+    }
+  }
+  return { persona, json };
+}
+
 export async function runOwnerCommand(args: string[], session: z.infer<typeof commandSession>,
   readInput: () => Promise<string>, send: typeof fetch = fetch) {
   const credentials = commandSession.parse(session);
@@ -96,7 +162,16 @@ export async function runOwnerCommand(args: string[], session: z.infer<typeof co
   const [action, id, key] = args;
   let path: string;
   let body: string | undefined;
+  let catalogPersona: string | undefined;
   if (action === 'list' && args.length === 1) path = 'commands';
+  else if (action === 'catalog') {
+    const parsed = parseCatalogArgs(args);
+    catalogPersona = parsed.persona;
+    path = 'commands';
+  } else if (action === 'preflight') {
+    const parsed = parsePreflightArgs(args);
+    path = 'preflight?' + parsed.params.toString();
+  }
   else if (action === 'history' && args.length === 1) path = 'history';
   else if (action === 'describe' && args.length === 2 && commandDefinition.shape.id.safeParse(id).success) path = 'commands/' + id;
   else if (action === 'submit' && args.length === 3 && commandDefinition.shape.id.safeParse(id).success &&
@@ -113,6 +188,11 @@ export async function runOwnerCommand(args: string[], session: z.infer<typeof co
   });
   if (!response.ok) throw new Error('Host command ' + action + ' returned HTTP ' + response.status);
   const data = await response.json();
+  if (action === 'catalog' && catalogPersona && data && typeof data === 'object' && Array.isArray((data as { commands?: unknown }).commands)) {
+    const payload = data as { revision?: string | null; commands: Array<{ grantedTo?: string[] }> };
+    const filtered = payload.commands.filter(cmd => !Array.isArray(cmd.grantedTo) || cmd.grantedTo.includes(catalogPersona!));
+    return { ...payload, persona: catalogPersona, commands: filtered };
+  }
   if (action !== 'result') return data;
   const run = z.object({state: z.string(), result: z.unknown()}).parse(data);
   if (run.state !== 'succeeded') throw new Error('Run is ' + run.state + '. Use status for details.');

@@ -22,6 +22,7 @@ exoc - Exocortex unified CLI
 Usage:
   exoc node <verb> [args...]     Manage paired node, worker, and host commands
                                  (pair | enroll | install | start | status | logs | drain | stop | revoke |
+                                  workspaces | gc | preflight | catalog |
                                   list | describe | submit | history | result | authorize | worker | config)
   exoc board <verb> [args...]    Kanban board commands over Lane-1 HTTPS or local DB
   exoc org <verb> [args...]      Org channels, DMs, and agent roster commands
@@ -39,10 +40,10 @@ case "$cmd" in
   node)
     sub="${2:-help}"
     case "$sub" in
-      pair|enroll|install|start|status|logs|drain|stop|revoke)
+      pair|enroll|install|start|status|logs|drain|stop|revoke|workspaces|gc)
         exec "$SECONDBRAIN_BIN" host "${@:2}"
         ;;
-      list|describe|submit|history|result|authorize)
+      list|describe|submit|history|result|authorize|preflight|catalog)
         exec "$SECONDBRAIN_BIN" host-command "${@:2}"
         ;;
       worker)

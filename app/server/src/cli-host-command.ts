@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { open, writeFile } from 'node:fs/promises';
-import { agentSession, commandSession, resolveCliCredentials, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
+import { agentSession, commandSession, parseCatalogArgs, parsePreflightArgs, resolveCliCredentials, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -54,6 +54,55 @@ async function main() {
     }
     return Buffer.concat(chunks).toString('utf8');
   });
+
+  if (args[0] === 'preflight' && !parsePreflightArgs(args).json) {
+    const preflight = result as {
+      ok: boolean;
+      eligibleHosts?: string[];
+      blockers?: Array<{ machine?: string; reason?: string } | string>;
+    };
+    if (preflight.ok) {
+      const hosts = preflight.eligibleHosts?.length ? preflight.eligibleHosts.join(', ') : 'none';
+      console.log(`OK — eligible hosts: ${hosts}`);
+    } else {
+      console.log('BLOCKED');
+      for (const b of preflight.blockers ?? []) {
+        if (typeof b === 'string') {
+          console.log(`  - ${b}`);
+        } else {
+          const prefix = b.machine ? `[${b.machine}] ` : '';
+          console.log(`  - ${prefix}${b.reason ?? JSON.stringify(b)}`);
+        }
+      }
+      process.exitCode = 1;
+    }
+    return;
+  }
+
+  if (args[0] === 'catalog' && !parseCatalogArgs(args).json) {
+    const catalog = result as {
+      persona?: string;
+      commands?: Array<{
+        id: string;
+        availability?: string;
+        description?: string;
+        hosts?: Array<{ id: string; online: boolean; freeSlots: number; slots: number }>;
+      }>;
+    };
+    const cmds = catalog.commands ?? [];
+    if (cmds.length === 0) {
+      console.log(catalog.persona ? `No permitted commands for persona '${catalog.persona}'.` : 'No commands in catalog.');
+      return;
+    }
+    for (const cmd of cmds) {
+      const hostSummary = (cmd.hosts ?? [])
+        .map(h => `${h.id}(${h.online ? `${h.freeSlots}/${h.slots} free` : 'offline'})`)
+        .join(', ');
+      console.log(`${cmd.id}\t${cmd.availability ?? 'unknown'}\t${hostSummary || 'no hosts'}${cmd.description ? `\t${cmd.description}` : ''}`);
+    }
+    return;
+  }
+
   console.log(JSON.stringify(result, null, 2));
 }
 

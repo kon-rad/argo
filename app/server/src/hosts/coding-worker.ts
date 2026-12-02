@@ -1,22 +1,49 @@
-import { execFile, spawn } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { TicketLease } from '@secondbrain/contracts/tasks';
 import { z } from 'zod';
-import { parseCodexResult, subscriptionEnv } from '../addons/dispatch/codex.js';
-import { childEnv, commandBytes } from '../subprocess.js';
+import { codexPersona } from '../addons/dispatch/codex.js';
+import { commandBytes } from '../subprocess.js';
 import { codingPolicy, githubPublisher, selectedCredential } from './coding.js';
 import { readHostRegistry } from './config.js';
+import {
+  ClaudeCodeAdapter,
+  CodexAdapter,
+  claudeCodingSettings,
+  codingSandbox,
+  getHarnessAdapter,
+  parseClaudeResult,
+  resolveExecutable,
+  trustedToolEnv,
+  type ClaudeResult,
+  type HarnessAdapter,
+  type HarnessLaunchContext,
+  type LaunchedHarness,
+} from './harness-adapter.js';
 import { stateDirectory } from './lifecycle.js';
-import { codexPersona } from '../addons/dispatch/codex.js';
+import type { SandboxIsolation } from './os-sandbox.js';
 import type { CodingRuntime, LaunchedTicket, TicketLauncher } from './ticket-worker.js';
 
+export {
+  ClaudeCodeAdapter,
+  CodexAdapter,
+  claudeCodingSettings,
+  codingSandbox,
+  getHarnessAdapter,
+  parseClaudeResult,
+  resolveExecutable,
+  type ClaudeResult,
+  type HarnessAdapter,
+  type HarnessLaunchContext,
+  type LaunchedHarness,
+};
+
 const exec = promisify(execFile);
-const trustedTools = () => ({ ...childEnv(homedir()), PATH: '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin' });
+const trustedTools = () => trustedToolEnv(homedir());
 
 /**
  * The GitHub token for a credential reference, resolved inside the coordinator and used only to build the publisher.
@@ -37,23 +64,6 @@ export async function profileCredential(ref: string, login: string): Promise<str
   } catch { throw new Error('Selected GitHub credential is unavailable'); }
 }
 
-/**
- * Codex configuration for the builder: it may write its worktree and nothing else. Network, web search and
- * sub-agents are off, the repository's own `.git` is denied so the runtime cannot rewrite history or add a remote, and
- * every path in `protectedPaths` (home, vault, the approved checkout, worker state) is denied outright.
- */
-export function codingSandbox(workspace: string, protectedPaths: string[]) {
-  const profile = 'host_coding';
-  const permissions: Record<string, string> = {};
-  for (const path of protectedPaths) permissions[resolve(path)] = 'deny';
-  permissions[resolve(workspace)] = 'write';
-  permissions[join(resolve(workspace), '.git')] = 'deny';
-  const table = '{' + Object.entries(permissions).map(([key, value]) => JSON.stringify(key) + '=' + JSON.stringify(value)).join(',') + '}';
-  return ['-c', 'default_permissions=' + JSON.stringify(profile), '-c', 'permissions.' + profile + '.extends=":workspace"',
-    '-c', 'permissions.' + profile + '.network.enabled=false', '-c', 'permissions.' + profile + '.filesystem=' + table,
-    '-c', 'features.multi_agent=false', '-c', 'web_search="disabled"'];
-}
-
 export const builderReport = z.strictObject({ summary: z.string().trim().min(1).max(2000), tests: z.string().trim().min(1).max(4000) });
 
 export function codingPrompt(lease: TicketLease, persona: string | null): string {
@@ -68,101 +78,45 @@ export function codingPrompt(lease: TicketLease, persona: string | null): string
 }
 
 export interface CodexLaunchOptions {
-  executable: string; persona: string | null;
+  executable: string;
+  persona: string | null;
   /** Paths the runtime must not read or write, besides its own worktree. */
   protectedPaths: string[];
   env?: NodeJS.ProcessEnv;
+  isolation?: SandboxIsolation;
+  agentToken?: string;
+  origin?: string;
+  allowedEnv?: readonly string[];
+  onLog?: (redactedLine: string) => void;
+  useOsSandbox?: boolean;
 }
 
-/** Start Codex in the sandboxed worktree. The session id comes from Codex's own `thread.started` event or the launch fails. */
+function leaseBudgetMs(lease: TicketLease): number {
+  return Math.max(1000, Math.min(lease.contract.limits.minutes * 60_000, Date.parse(lease.deadline) - Date.now() - 60_000));
+}
+
+/** Start Codex in the sandboxed worktree via the unified `CodexAdapter`. */
 export function codexCodingLauncher(options: CodexLaunchOptions) {
+  const adapter = new CodexAdapter({ executable: options.executable });
   return async (lease: TicketLease, workspace: string, signal: AbortSignal): Promise<LaunchedTicket> => {
     const model = lease.contract.harness.model;
     if (!model) throw new Error('The contract names no model; there is no default');
-    const home = homedir();
-    const env = subscriptionEnv({ ...(options.env ?? {}), PATH: trustedTools().PATH, HOME: home, LANG: 'C.UTF-8',
-      ...(process.env.CODEX_HOME ? { CODEX_HOME: process.env.CODEX_HOME } : {}) });
-    const denied = [home, ...options.protectedPaths, ...(process.env.CODEX_HOME ? [process.env.CODEX_HOME] : [])];
-    const args = ['exec', '--ignore-user-config', '--json', '--model', model, '--cd', workspace, ...codingSandbox(workspace, denied), codingPrompt(lease, options.persona)];
-    const child = spawn(options.executable, args, { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    const kill = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } };
-    signal.addEventListener('abort', kill, { once: true });
-    const budget = Math.max(1000, Math.min(lease.contract.limits.minutes * 60_000, Date.parse(lease.deadline) - Date.now() - 60_000));
-    const timer = setTimeout(kill, budget);
-    let stdout = '', bytes = 0, tail = '';
-    let session: string | null = null;
-    let announce: (id: string) => void = () => undefined;
-    const announced = new Promise<string>(resolveSession => { announce = resolveSession; });
-    child.stdout!.on('data', (part: Buffer) => {
-      bytes += part.length;
-      if (bytes > 16_000_000) return kill();
-      const text = part.toString('utf8');
-      stdout += text;
-      tail += text;
-      const lines = tail.split('\n');
-      tail = lines.pop() ?? '';
-      for (const line of lines) {
-        try {
-          const event = JSON.parse(line);
-          if (!session && event.type === 'thread.started' && typeof event.thread_id === 'string') { session = event.thread_id; announce(event.thread_id); }
-        } catch { /* not an event line */ }
-      }
+    return adapter.launch({
+      workspace,
+      prompt: codingPrompt(lease, options.persona),
+      model,
+      isolation: options.isolation ?? 'sandboxed-offline',
+      protectedPaths: options.protectedPaths,
+      env: options.env ?? {},
+      signal,
+      onLog: options.onLog ?? (() => undefined),
+      executable: options.executable,
+      timeoutMs: leaseBudgetMs(lease),
+      agentToken: options.agentToken,
+      origin: options.origin,
+      allowedEnv: options.allowedEnv,
+      useOsSandbox: options.useOsSandbox,
     });
-    child.stderr!.on('data', () => undefined);
-    const closed = new Promise<number>(resolveCode => {
-      child.on('close', code => { clearTimeout(timer); signal.removeEventListener('abort', kill); resolveCode(code ?? 1); });
-      child.on('error', () => { clearTimeout(timer); resolveCode(1); });
-    });
-    const first = await Promise.race([announced, closed.then(() => null), new Promise<null>(r => setTimeout(() => r(null), 60_000).unref())]);
-    if (!first || !child.pid) { kill(); throw new Error('Codex did not report a native session'); }
-    const done = closed.then(code => {
-      const parsed = parseCodexResult({ code, stdout, stderr: '', timedOut: false, cancelled: signal.aborted });
-      // The run must finish normally, in the session it announced, with one bounded text answer.
-      if (parsed.state !== 'done' || parsed.sessionId !== first || !parsed.fullText.trim() || Buffer.byteLength(parsed.fullText) > 131072)
-        throw new Error('Runtime failed or produced no verifiable native session and output');
-      return { report: parsed.fullText.trim(), summary: 'Coding session finished' };
-    });
-    return { pid: child.pid, nativeSession: first, done };
-  };
-}
-
-/**
- * The absolute path of a runtime binary. The child gets a fixed PATH, so a bare name must be resolved here, from the
- * worker's own PATH plus the usual per-user install directory; a name that cannot be found fails the launch early.
- */
-export function resolveExecutable(name: string, home = homedir(), searchPath = process.env.PATH ?? ''): string {
-  if (name.includes('/')) return name;
-  for (const dir of [...searchPath.split(':'), join(home, '.local', 'bin')]) {
-    if (!dir) continue;
-    const candidate = join(dir, name);
-    try { accessSync(candidate, constants.X_OK); return candidate; } catch { /* keep looking */ }
-  }
-  throw new Error(`Cannot find ${name} on this host`);
-}
-
-/** Anthropic credentials that would override the host's own Claude Code subscription login. */
-const CLAUDE_CREDENTIALS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_OAUTH_TOKEN'];
-
-/**
- * Claude Code settings for the builder, the counterpart of `codingSandbox`. The OS sandbox confines every shell
- * command: it may write its worktree and nothing else, never the repository's `.git`, and has no network. The
- * permission rules cover the file tools the sandbox does not: protected paths cannot be read or written, and the
- * web, sub-agent and scheduling tools are denied outright. With `dontAsk` anything not allowed is denied, never asked.
- */
-export function claudeCodingSettings(workspace: string, protectedPaths: string[]) {
-  const root = resolve(workspace);
-  const denied = protectedPaths.map(path => resolve(path));
-  const tools = ['Read', 'Edit', 'Write'];
-  return {
-    sandbox: {
-      enabled: true, allowUnsandboxedCommands: false,
-      filesystem: { allowWrite: [root], denyWrite: [join(root, '.git'), ...denied], denyRead: denied },
-      network: { allowedDomains: [] as string[] },
-    },
-    permissions: {
-      deny: ['WebFetch', 'WebSearch', 'Task', 'Skill', 'Workflow', 'Monitor', 'SendMessage', 'CronCreate', 'ScheduleWakeup', 'PushNotification',
-        ...denied.flatMap(path => tools.map(tool => `${tool}(${path}/**)`)), ...tools.map(tool => `${tool}(${join(root, '.git')}/**)`)],
-    },
   };
 }
 
@@ -175,70 +129,28 @@ export function claudeCodingArgs(lease: TicketLease, workspace: string, protecte
     '--permission-mode', 'dontAsk', '--strict-mcp-config', '--allowedTools', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash'];
 }
 
-export interface ClaudeResult { state: 'done' | 'error'; sessionId: string | null; text: string }
-
-/** Claude Code's stream-json is the only source of session identity and completion. */
-export function parseClaudeResult(stdout: string): ClaudeResult {
-  let sessionId: string | null = null, text = '', ok = false;
-  for (const line of stdout.split('\n')) {
-    let event: Record<string, unknown>;
-    try { event = JSON.parse(line); } catch { continue; }
-    if (event.type === 'system' && event.subtype === 'init' && typeof event.session_id === 'string') sessionId ??= event.session_id;
-    if (event.type === 'result') {
-      ok = event.subtype === 'success' && event.is_error === false && event.session_id === sessionId;
-      text = typeof event.result === 'string' ? event.result : '';
-    }
-  }
-  return { state: ok ? 'done' : 'error', sessionId, text };
-}
-
-/** Start Claude Code (`claude -p`) in the sandboxed worktree. The session id comes from its own init event or the launch fails. */
+/** Start Claude Code (`claude -p`) in the sandboxed worktree via the unified `ClaudeCodeAdapter`. */
 export function claudeCodingLauncher(options: CodexLaunchOptions) {
+  const adapter = new ClaudeCodeAdapter({ executable: options.executable });
   return async (lease: TicketLease, workspace: string, signal: AbortSignal): Promise<LaunchedTicket> => {
-    const home = homedir();
-    const executable = resolveExecutable(options.executable, home);
-    const env: NodeJS.ProcessEnv = { ...(options.env ?? {}), PATH: dirname(executable) + ':' + trustedTools().PATH, HOME: home, LANG: 'C.UTF-8' };
-    for (const key of CLAUDE_CREDENTIALS) delete env[key];
-    const denied = [home, ...options.protectedPaths];
-    const args = claudeCodingArgs(lease, workspace, denied, options.persona);
-    const child = spawn(executable, args, { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
-    const kill = () => { try { if (child.pid) process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } };
-    signal.addEventListener('abort', kill, { once: true });
-    const budget = Math.max(1000, Math.min(lease.contract.limits.minutes * 60_000, Date.parse(lease.deadline) - Date.now() - 60_000));
-    const timer = setTimeout(kill, budget);
-    let stdout = '', bytes = 0, tail = '';
-    let announce: (id: string) => void = () => undefined;
-    const announced = new Promise<string>(resolveSession => { announce = resolveSession; });
-    let session: string | null = null;
-    child.stdout!.on('data', (part: Buffer) => {
-      bytes += part.length;
-      if (bytes > 16_000_000) return kill();
-      const text = part.toString('utf8');
-      stdout += text;
-      tail += text;
-      const lines = tail.split('\n');
-      tail = lines.pop() ?? '';
-      for (const line of lines) {
-        try {
-          const event = JSON.parse(line);
-          if (!session && event.type === 'system' && event.subtype === 'init' && typeof event.session_id === 'string') { session = event.session_id; announce(event.session_id); }
-        } catch { /* not an event line */ }
-      }
+    const model = lease.contract.harness.model;
+    if (!model) throw new Error('The contract names no model; there is no default');
+    return adapter.launch({
+      workspace,
+      prompt: codingPrompt(lease, options.persona),
+      model,
+      isolation: options.isolation ?? 'sandboxed-offline',
+      protectedPaths: options.protectedPaths,
+      env: options.env ?? {},
+      signal,
+      onLog: options.onLog ?? (() => undefined),
+      executable: options.executable,
+      timeoutMs: leaseBudgetMs(lease),
+      agentToken: options.agentToken,
+      origin: options.origin,
+      allowedEnv: options.allowedEnv,
+      useOsSandbox: options.useOsSandbox,
     });
-    child.stderr!.on('data', () => undefined);
-    const closed = new Promise<number>(resolveCode => {
-      child.on('close', code => { clearTimeout(timer); signal.removeEventListener('abort', kill); resolveCode(code ?? 1); });
-      child.on('error', () => { clearTimeout(timer); resolveCode(1); });
-    });
-    const first = await Promise.race([announced, closed.then(() => null), new Promise<null>(r => setTimeout(() => r(null), 60_000).unref())]);
-    if (!first || !child.pid) { kill(); throw new Error('Claude Code did not report a native session'); }
-    const done = closed.then(code => {
-      const parsed = parseClaudeResult(stdout);
-      if (code !== 0 || signal.aborted || parsed.state !== 'done' || parsed.sessionId !== first || !parsed.text.trim() || Buffer.byteLength(parsed.text) > 131072)
-        throw new Error('Runtime failed or produced no verifiable native session and output');
-      return { report: parsed.text.trim(), summary: 'Coding session finished' };
-    });
-    return { pid: child.pid, nativeSession: first, done };
   };
 }
 
@@ -272,7 +184,7 @@ export async function checkCodingPublication(bare: string, head: string, body: s
 
 /**
  * The real coding runtime of an enrolled host: its own registry decides the grant, the GitHub token is read here, and
- * the launcher starts Codex or Claude Code, as the contract names, in the sandbox. `home` is the worker user's home; `vaultRoot` holds the registry and personas.
+ * the launcher starts Codex or Claude Code, as the contract names, through the unified `HarnessAdapter` + OS sandbox.
  */
 export function hostCodingRuntime(vaultRoot: string, home: string, executable = 'codex', claudeExecutable = 'claude'): { coding: CodingRuntime; launcher: TicketLauncher } {
   const state = stateDirectory(home);
@@ -286,10 +198,26 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
     },
     launcher: (lease, workspace, signal) => {
       const runtime = lease.contract.harness.runtime;
-      const options = { persona: codexPersona(vaultRoot, lease.contract.persona), protectedPaths: [vaultRoot, lease.coding?.checkout ?? '/', state] };
-      if (runtime === 'claude-code') return claudeCodingLauncher({ ...options, executable: claudeExecutable })(lease, workspace, signal);
-      if (runtime === 'codex') return codexCodingLauncher({ ...options, executable })(lease, workspace, signal);
-      return Promise.reject(new Error('This host has no coding launcher for ' + runtime));
+      const model = lease.contract.harness.model;
+      if (!model) return Promise.reject(new Error('The contract names no model; there is no default'));
+      let adapter: HarnessAdapter;
+      try {
+        adapter = getHarnessAdapter(runtime, { executable: runtime === 'claude-code' ? claudeExecutable : executable });
+      } catch {
+        return Promise.reject(new Error('This host has no coding launcher for ' + runtime));
+      }
+      const personaText = codexPersona(vaultRoot, lease.contract.persona);
+      return adapter.launch({
+        workspace,
+        prompt: codingPrompt(lease, personaText),
+        model,
+        isolation: 'sandboxed-offline',
+        protectedPaths: [vaultRoot, lease.coding?.checkout ?? '/', state],
+        env: {},
+        signal,
+        onLog: () => undefined,
+        timeoutMs: leaseBudgetMs(lease),
+      });
     },
   };
 }

@@ -6,8 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { machineDefinition } from '@secondbrain/contracts/hosts';
 import { enrollWorker, pairWorker, readEnrollment, serviceDefinition, workerLabel, unit, stateDirectory } from './hosts/lifecycle.js';
 import { workerOrigin } from './hosts/worker.js';
+import { WorkspaceManager } from './hosts/workspace-manager.js';
 
-const usage = 'Usage: secondbrain host pair <origin> <machine> | enroll <origin> | install | start | status | logs | drain | stop | revoke <origin> <machine>';
+const usage = 'Usage: secondbrain host pair <origin> <machine> | enroll <origin> | install | start | status | logs | drain | stop | revoke <origin> <machine> | workspaces [--state-root <dir>] [--json] | gc [--state-root <dir>] [--failed-hours <n>] [--log-days <n>] [--json]';
 async function secretFromStdin(max: number) {
   if (process.stdin.isTTY) throw new Error('Provide the credential through a private stdin pipe');
   let value = '';
@@ -27,8 +28,58 @@ function run(cmd: string, args: string[]) {
 }
 
 async function main() {
-  const [action, origin, machine, ...extra] = process.argv.slice(2);
+  const rawArgs = process.argv.slice(2);
+  const [action, origin, machine, ...extra] = rawArgs;
   const home = homedir();
+  if (action === 'workspaces' || action === 'gc') {
+    let stateRoot: string | undefined;
+    let json = false;
+    let failedHours: number | undefined;
+    let logDays: number | undefined;
+    for (let i = 1; i < rawArgs.length; i++) {
+      const arg = rawArgs[i];
+      if (arg === '--json') {
+        json = true;
+      } else if (arg === '--state-root' && rawArgs[i + 1]) {
+        stateRoot = rawArgs[++i];
+      } else if (arg === '--failed-hours' && rawArgs[i + 1]) {
+        failedHours = Number(rawArgs[++i]);
+        if (!Number.isFinite(failedHours) || failedHours < 0) throw new Error('Expected non-negative number for --failed-hours');
+      } else if (arg === '--log-days' && rawArgs[i + 1]) {
+        logDays = Number(rawArgs[++i]);
+        if (!Number.isFinite(logDays) || logDays < 0) throw new Error('Expected non-negative number for --log-days');
+      } else {
+        throw new Error(usage);
+      }
+    }
+    const manager = new WorkspaceManager({ stateRoot });
+    if (action === 'workspaces') {
+      const runs = await manager.listWorkspaces();
+      if (json) {
+        console.log(JSON.stringify({ stateRoot: manager.stateRoot, runs }, null, 2));
+        return;
+      }
+      if (runs.length === 0) {
+        console.log(`No workspaces under ${manager.runsDir}`);
+        return;
+      }
+      for (const r of runs) {
+        const ws = r.hasWorkspace ? 'workspace:present' : 'workspace:cleaned';
+        console.log(`${r.runId}\t${r.state}\t${r.persona}\t${r.type}/${r.subtype}\t${ws}\tstarted=${r.startedAt}${r.finishedAt ? `\tfinished=${r.finishedAt}` : ''}`);
+      }
+      return;
+    }
+    const res = await manager.gcWorkspaces({
+      ...(failedHours !== undefined ? { failedRetentionMs: failedHours * 60 * 60 * 1000 } : {}),
+      ...(logDays !== undefined ? { logRetentionMs: logDays * 24 * 60 * 60 * 1000 } : {}),
+    });
+    if (json) {
+      console.log(JSON.stringify({ stateRoot: manager.stateRoot, ...res }, null, 2));
+      return;
+    }
+    console.log(`Pruned ${res.prunedWorkspaces.length} workspace(s) and ${res.prunedRuns.length} run directory(ies) under ${manager.runsDir}`);
+    return;
+  }
   if (action === 'pair' && origin && machine && !extra.length) {
     const paired = await pairWorker(home, origin, machine, info => {
       console.log('Pairing code: ' + info.userCode);
