@@ -55,7 +55,14 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
           ...('host_scopes' in data ? { scopes: data.host_scopes } : {}),
         };
       }
-      if (kind === 'repos') return { id, url: data.url, base: data.base ?? 'main' };
+      if (kind === 'repos') {
+        return {
+          id,
+          url: data.url,
+          base: data.base ?? 'main',
+          ...('enabled' in data ? { enabled: data.enabled } : {}),
+        };
+      }
       if (!('id' in data) || data.id !== id)
         throw new Error('ID must match filename');
       if (kind === 'machines' && 'routing' in data) {
@@ -71,6 +78,26 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
   });
 }
 
+function readCredentialsFile(config: string): unknown[] | undefined {
+  const filename = join(config, 'credentials.yaml');
+  const stat = lstatSync(filename, { throwIfNoEntry: false });
+  if (!stat) return undefined;
+  const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const fstat = fstatSync(fd);
+    if (!fstat.isFile() || fstat.size > 65536) throw new Error('Invalid source');
+    const parsed = yaml.safeLoad(readFileSync(fd, 'utf8'));
+    if (Array.isArray(parsed)) return parsed;
+    const record = z.record(z.string(), z.unknown()).parse(parsed);
+    if (!Array.isArray(record.credentials)) throw new Error('Invalid credentials list');
+    return record.credentials;
+  } catch {
+    throw new Error('Invalid host registry definition in credentials.yaml');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function readHostRegistry(vaultRoot: string): HostRegistry {
   let config: string | null = resolve(vaultRoot);
   for (const part of ['.agents', 'org', 'config']) {
@@ -80,10 +107,12 @@ export function readHostRegistry(vaultRoot: string): HostRegistry {
   const agents = definitions(config, 'agents').filter(row => row !== null);
   const repositories = definitions(config, 'repos');
   const environmentProfiles = definitions(config, 'environments');
+  const credentials = readCredentialsFile(config);
   const result = hostRegistry.safeParse({
     ...(agents.length ? { agents } : {}),
     ...(environmentProfiles.length ? { environmentProfiles } : {}),
     ...(repositories.length ? { repositories } : {}),
+    ...(credentials !== undefined ? { credentials } : {}),
     commands: definitions(config, 'commands'), machines: definitions(config, 'machines'),
   });
   if (!result.success) throw new Error('Invalid host registry fields or command reference');

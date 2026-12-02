@@ -96,6 +96,7 @@ export function contractProblems(contract: TaskContract): string[] {
 
 type RegistryShape = {
   environmentProfiles?: { id: string; tools?: string[]; credentialRefs?: string[] }[];
+  credentials?: { id: string; enabled?: boolean }[];
   agents?: {
     id: string;
     githubIdentity?: string;
@@ -105,12 +106,16 @@ type RegistryShape = {
     vaultReadRoots?: string[];
     vaultWriteRoots?: string[];
   }[];
-  repositories?: { id: string; url: string; base: string }[];
+  repositories?: { id: string; url: string; base: string; enabled?: boolean }[];
   machines: {
     id?: string; enabled: boolean; runtimes?: string[]; taskKinds?: string[]; environments?: string[]; tools?: string[];
     repositories?: { repo: string; checkout: string; githubIdentity: string; credentialRef: string; operations: string[] }[];
   }[];
 };
+
+function isCredentialDisabled(registry: RegistryShape, ref: string): boolean {
+  return registry.credentials?.some(cred => cred.id === ref && cred.enabled === false) ?? false;
+}
 
 export const codingBinding = z.strictObject({ machine: id, persona: id, repo: id, card: id, attempt: id });
 export type CodingBinding = z.infer<typeof codingBinding>;
@@ -139,7 +144,16 @@ export function resolveCodingPolicy(registry: RegistryShape, input: CodingBindin
   const personaRepoOk = !agent?.repos
     ? true
     : agent.repos.some(grant => grant.repo === b.repo && CODING_OPERATIONS.every(op => grant.operations.includes(op)));
-  if (!host?.enabled || !login || !repo || !access || !CODING_OPERATIONS.every(op => access.operations.includes(op)) || !personaRepoOk)
+  if (
+    !host?.enabled
+    || !login
+    || !repo
+    || repo.enabled === false
+    || !access
+    || isCredentialDisabled(registry, access.credentialRef)
+    || !CODING_OPERATIONS.every(op => access.operations.includes(op))
+    || !personaRepoOk
+  )
     throw new Error('Coding requires machine, repository and builder identity grants');
   const branch = 'bot/' + b.persona + '/' + b.card;
   if (repo.base === branch) throw new Error('Coding branch cannot be the base branch');
@@ -164,6 +178,8 @@ export function registryProblems(contract: TaskContract, registry: RegistryShape
   if (!profile) return [`environment profile ${contract.environment.profile} is not in the registry`];
   const missing = contract.capabilities.filter(tool => !(profile.tools ?? []).includes(tool));
   if (missing.length) return [`environment profile ${profile.id} does not declare ${missing.join(', ')}`];
+  const disabledCreds = contract.credentialRefs.filter(ref => isCredentialDisabled(registry, ref));
+  if (disabledCreds.length) return [`credential ${disabledCreds.join(', ')} is disabled in registry`];
   const agent = registry.agents?.find(entry => entry.id === contract.persona);
   if (agent) {
     if (agent.environments && !agent.environments.includes(profile.id))

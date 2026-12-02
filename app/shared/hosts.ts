@@ -30,6 +30,7 @@ const outputArtifact = z.union([
 // Commands are either built-in handlers (backwards compatible) or pinned exec binaries/scripts verified by SHA-256.
 export const commandDefinition = z.strictObject({
   id,
+  enabled: z.boolean().optional(),
   handler: z.literal('word-count').optional(),
   executor: commandExecutor.optional(),
   version: z.number().int().positive().optional(),
@@ -59,7 +60,17 @@ const account = z.string().regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?
 const repositoryDefinition = z.strictObject({
   id, url: z.string().regex(/^github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/),
   base: z.string().min(1).max(255),
+  enabled: z.boolean().optional(),
 });
+export const credentialDefinition = z.strictObject({
+  id: credentialRef,
+  enabled: z.boolean().default(true),
+  kind: z.enum(['github', 'ssh', 'social', 'media', 'api', 'database', 'other']).default('other'),
+  account: z.string().min(1).max(128).optional(),
+  channels: z.array(id).refine(unique, 'duplicate channel').optional(),
+  description: z.string().min(1).max(512).optional(),
+});
+export type CredentialDefinition = z.infer<typeof credentialDefinition>;
 const machineRepository = z.strictObject({
   repo: id,
   checkout: z.string().regex(/^\/[^\r\n\0]+$/).refine(path => !path.split('/').includes('..')),
@@ -151,7 +162,10 @@ export const hostRegistry = z.strictObject({
   commands: z.array(commandDefinition), machines: z.array(machineDefinition),
   agents: z.array(agentGrant).optional(), repositories: z.array(repositoryDefinition).optional(),
   environmentProfiles: z.array(environmentProfile).optional(),
+  credentials: z.array(credentialDefinition).optional(),
 }).superRefine((registry, ctx) => {
+  const credentials = registry.credentials ?? [];
+  if (!unique(credentials.map(cred => cred.id))) ctx.addIssue({ code: 'custom', message: 'duplicate credential' });
   const profiles = registry.environmentProfiles ?? [];
   if (!unique(profiles.map(profile => profile.id))) ctx.addIssue({ code: 'custom', message: 'duplicate environment profile' });
   for (const machine of registry.machines) {
@@ -248,7 +262,7 @@ export const nodeFailurePhase = z.enum([
 ]);
 export type NodeFailurePhase = z.infer<typeof nodeFailurePhase>;
 
-export type MatrixProbeStatus = 'ready' | 'missing_credentials' | 'missing_tools' | 'offline' | 'unprobed';
+export type MatrixProbeStatus = 'ready' | 'missing_credentials' | 'missing_tools' | 'offline' | 'unprobed' | 'disabled';
 
 export interface MatrixHostReadiness {
   machineId: string;
@@ -306,10 +320,21 @@ export interface MatrixMachineRow {
   } | null;
 }
 
+export interface CredentialCatalogEntry {
+  id: string;
+  enabled: boolean;
+  kind: CredentialDefinition['kind'];
+  account?: string;
+  channels?: string[];
+  description?: string;
+  hosts: { id: string; status: CredentialProbeStatus | 'unprobed' }[];
+}
+
 export interface CapabilityMatrixResponse {
   revision: string | null;
   personas: MatrixPersonaRow[];
   machines: MatrixMachineRow[];
+  credentials?: CredentialCatalogEntry[];
 }
 
 export type HostAvailability = 'unconfigured' | 'offline' | 'busy' | 'available';
