@@ -142,6 +142,8 @@ export const machineDefinition = z.strictObject({
   credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
   // Optional override for ~/.secondbrain/node state root.
   stateRoot: z.string().regex(/^\/[^\r\n\0]+$/).refine(path => !path.split('/').includes('..')).optional(),
+  // Optional maximum serialized payload byte budget for constrained edge nodes (e.g. ESP32).
+  maxPayloadBytes: z.number().int().positive().optional(),
   // Absolute paths of the harness binaries on this machine, so the worker needs no environment variables or PATH.
   executables: z.partialRecord(z.enum(RUNTIMES), z.string().regex(/^\/[^\x00-\x1f\x7f]+$/, 'executable must be an absolute path')).optional(),
 });

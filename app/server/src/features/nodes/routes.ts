@@ -39,7 +39,10 @@ const itemIdParam = z.string().min(1).max(128);
 const unifiedPollBody = z.strictObject({
   protocol: z.literal('v1').optional(),
   probes: hostProbePayload.optional(),
+  maxPayloadBytes: z.number().int().positive().optional(),
+  waitMs: z.number().int().min(0).transform(v => Math.min(v, 25_000)).optional(),
 });
+const pollWaitQuery = z.coerce.number().int().min(0).transform(v => Math.min(v, 25_000));
 const preflightQuerySchema = z.strictObject({
   persona: z.string().min(1).max(128).optional(),
   type: z.string().min(1).max(64).default('command'),
@@ -125,18 +128,60 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     const output = await current(async (service, db) => storeOutput(db, await service.authenticate(token), attempt, generation, data, digest));
     res.set('Cache-Control', 'no-store').json(output);
   });
+  async function pollUnified(
+    req: Request,
+    res: import('express').Response,
+    token: string,
+    body: unknown,
+  ) {
+    const input = parseOr400(unifiedPollBody, body);
+    const queryWaitMs = req.query.waitMs !== undefined ? parseOr400(pollWaitQuery, req.query.waitMs) : undefined;
+    const waitMs = input.waitMs ?? queryWaitMs;
+    const { machine, policy } = await current(async (service) => ({
+      machine: await service.authenticate(token),
+      policy: service.policy,
+    }));
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    const onClose = () => {
+      if (!res.writableEnded) ac.abort();
+    };
+    req.on('aborted', onAbort);
+    res.on('close', onClose);
+    try {
+      const item = await new NodeQueueService(pool).pollWithWait(machine, policy, {
+        probes: input.probes,
+        maxPayloadBytes: input.maxPayloadBytes,
+        waitMs,
+        signal: ac.signal,
+      });
+      return { item };
+    } finally {
+      req.off('aborted', onAbort);
+      res.off('close', onClose);
+    }
+  }
   for (const action of ['poll', 'start', 'finish'] as const) {
     host.post('/' + action, async (req, res) => {
       const token = hostToken(req);
-      const response = await current(async (service, db) => {
+      if (action === 'poll') {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (
+          body.protocol === 'v1' ||
+          'probes' in body ||
+          'maxPayloadBytes' in body ||
+          'waitMs' in body ||
+          req.query.waitMs !== undefined
+        ) {
+          const response = await pollUnified(req, res, token, body);
+          if (!res.writableEnded) res.set('Cache-Control', 'no-store').json(response);
+          return;
+        }
+      }
+      const response = await current(async (service) => {
         const machine = await service.authenticate(token);
         if (action === 'poll') {
           const body = (req.body ?? {}) as Record<string, unknown>;
-          if (body.protocol === 'v1' || 'probes' in body) {
-            const input = parseOr400(unifiedPollBody, body);
-            const queue = new NodeQueueService(db);
-            return { item: await queue.pollNext(machine, service.policy, input.probes) };
-          }
           const input = parseOr400(z.strictObject({ protocol: z.literal(2).optional() }), body);
           return { lease: await service.poll(machine, input.protocol) };
         }
@@ -151,12 +196,8 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   }
   host.post('/queue/poll', async (req, res) => {
     const token = hostToken(req);
-    const input = parseOr400(unifiedPollBody, req.body ?? {});
-    const item = await current(async (service, db) => {
-      const machine = await service.authenticate(token);
-      return new NodeQueueService(db).pollNext(machine, service.policy, input.probes);
-    });
-    res.set('Cache-Control', 'no-store').json({ item });
+    const response = await pollUnified(req, res, token, req.body ?? {});
+    if (!res.writableEnded) res.set('Cache-Control', 'no-store').json(response);
   });
   host.post('/attempts/:id/heartbeat', async (req, res) => {
     const token = hostToken(req);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import {
@@ -32,6 +33,33 @@ const DEFAULT_WORKSPACE_ID = 'default';
 const DEFAULT_LEASE_SECONDS = 300;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
 const MACHINE_FRESHNESS_SECONDS = 45;
+export const MAX_POLL_WAIT_MS = 25_000;
+
+export interface PollNextOptions {
+  probes?: HostProbePayload;
+  maxPayloadBytes?: number;
+}
+
+export interface PollWithWaitOptions extends PollNextOptions {
+  waitMs?: number;
+  signal?: AbortSignal;
+}
+
+const queueWakeupEmitter = new EventEmitter();
+queueWakeupEmitter.setMaxListeners(0);
+
+function normalizePollOptions(
+  input?: HostProbePayload | PollNextOptions,
+): PollNextOptions {
+  if (!input) return {};
+  if ('probes' in input || 'maxPayloadBytes' in input) {
+    return input as PollNextOptions;
+  }
+  if ('tools' in input || 'credentials' in input) {
+    return { probes: input as HostProbePayload };
+  }
+  return {};
+}
 
 /**
  * Returns true when two normalized relative vault paths overlap as equal or ancestor/descendant.
@@ -762,6 +790,14 @@ export class NodeQueueService {
     return this.db as QueryableDb;
   }
 
+  private wakeupEventName(): string {
+    return `wakeup:${this.workspaceId}`;
+  }
+
+  private emitWakeup(): void {
+    queueWakeupEmitter.emit(this.wakeupEventName());
+  }
+
   preflight(
     registry: HostRegistry,
     probesByMachine: ReadonlyMap<string, HostProbeRecord> | Record<string, HostProbeRecord>,
@@ -965,7 +1001,8 @@ export class NodeQueueService {
     const reqJson = JSON.stringify(derived.requirements);
     const sourceActor = actor.id;
 
-    return withTx(this.db, async (tx) => {
+    let createdQueued = false;
+    const created = await withTx(this.db, async (tx) => {
       const existing = await tx.query<NodeJobRow>(
         `SELECT * FROM node_jobs
          WHERE workspace_id = $1 AND source_actor = $2 AND idempotency_key = $3`,
@@ -1022,6 +1059,7 @@ export class NodeQueueService {
         ],
       );
 
+      createdQueued = initialState === 'queued';
       return {
         id,
         state: initialState,
@@ -1031,6 +1069,10 @@ export class NodeQueueService {
         idempotencyKey: input.idempotencyKey,
       };
     });
+    if (createdQueued) {
+      this.emitWakeup();
+    }
+    return created;
   }
 
   async listItems(filters: {
@@ -1135,7 +1177,8 @@ export class NodeQueueService {
     note?: string,
     attemptId?: string,
   ): Promise<{ itemId: string; state: string; decision: 'approved' | 'rejected'; actor: string }> {
-    return withTx(this.db, async (tx) => {
+    let becameQueued = false;
+    const recorded = await withTx(this.db, async (tx) => {
       const { rows } = await tx.query<NodeJobRow>(
         `SELECT * FROM node_jobs WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
         [this.workspaceId, itemId],
@@ -1146,6 +1189,7 @@ export class NodeQueueService {
       let nextState = job.state;
       if (job.state === 'awaiting_approval') {
         nextState = decision === 'approved' ? 'queued' : 'cancelled';
+        becameQueued = nextState === 'queued';
         await tx.query(
           `UPDATE node_jobs
            SET state = $2, approved_by = $3, approved_at = now()
@@ -1164,6 +1208,10 @@ export class NodeQueueService {
 
       return { itemId, state: nextState, decision, actor };
     });
+    if (becameQueued) {
+      this.emitWakeup();
+    }
+    return recorded;
   }
 
   async cancelItem(itemId: string, _actor: string): Promise<{ itemId: string; state: string }> {
@@ -1198,11 +1246,16 @@ export class NodeQueueService {
   async pollNext(
     machineId: string,
     registry: HostRegistry,
-    probes?: HostProbePayload,
+    opts?: HostProbePayload | PollNextOptions,
   ): Promise<UnifiedWorkEnvelope | null> {
+    const { probes, maxPayloadBytes: reqMaxPayloadBytes } = normalizePollOptions(opts);
     const machine = registry.machines.find(m => m.id === machineId && m.enabled);
     if (!machine) throw new HostServiceError(403, 'Machine is disabled or unknown');
     const registryRevision = registrySnapshot(registry).revision;
+    const effectiveMaxPayloadBytes =
+      machine.maxPayloadBytes !== undefined && reqMaxPayloadBytes !== undefined
+        ? Math.min(machine.maxPayloadBytes, reqMaxPayloadBytes)
+        : (machine.maxPayloadBytes ?? reqMaxPayloadBytes);
 
     return withTx(this.db, async (tx) => {
       let currentProbe: HostProbeRecord | undefined;
@@ -1252,6 +1305,10 @@ export class NodeQueueService {
 
       const chosen = candidatesRes.rows.find(job => {
         if (!machineSatisfiesJob(machine, currentProbe, job)) return false;
+        if (effectiveMaxPayloadBytes !== undefined) {
+          const payloadBytes = Buffer.byteLength(JSON.stringify(job.payload ?? {}), 'utf8');
+          if (payloadBytes > effectiveMaxPayloadBytes) return false;
+        }
         const writeRoots = extractVaultWriteRoots(job);
         if (writeRoots.length > 0) {
           const overlaps = writeRoots.some(root => heldLockPaths.some(held => pathsOverlap(root, held)));
@@ -1335,6 +1392,65 @@ export class NodeQueueService {
         },
       };
     });
+  }
+
+  async pollWithWait(
+    machineId: string,
+    registry: HostRegistry,
+    opts?: PollWithWaitOptions,
+  ): Promise<UnifiedWorkEnvelope | null> {
+    const rawWait = opts?.waitMs ?? 0;
+    const waitMs = Number.isFinite(rawWait)
+      ? Math.min(Math.max(Math.trunc(rawWait), 0), MAX_POLL_WAIT_MS)
+      : 0;
+    const signal = opts?.signal;
+
+    const first = await this.pollNext(machineId, registry, {
+      probes: opts?.probes,
+      maxPayloadBytes: opts?.maxPayloadBytes,
+    });
+    if (first || waitMs <= 0 || signal?.aborted) {
+      return first;
+    }
+
+    const deadline = Date.now() + waitMs;
+    const eventName = this.wakeupEventName();
+
+    while (true) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0 || signal?.aborted) return null;
+
+      const woke = await new Promise<boolean>((resolve) => {
+        let settled = false;
+        const finish = (value: boolean) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          queueWakeupEmitter.off(eventName, onWake);
+          signal?.removeEventListener('abort', onAbort);
+          resolve(value);
+        };
+        const onWake = () => finish(true);
+        const onAbort = () => finish(false);
+        const timer = setTimeout(() => finish(false), remaining);
+
+        queueWakeupEmitter.once(eventName, onWake);
+        if (signal) {
+          if (signal.aborted) {
+            finish(false);
+            return;
+          }
+          signal.addEventListener('abort', onAbort, { once: true });
+        }
+      });
+
+      if (!woke || signal?.aborted) return null;
+
+      const claimed = await this.pollNext(machineId, registry, {
+        maxPayloadBytes: opts?.maxPayloadBytes,
+      });
+      if (claimed) return claimed;
+    }
   }
 
   async heartbeat(
