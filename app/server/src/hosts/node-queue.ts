@@ -7,9 +7,15 @@ import {
   nodeFailurePhase,
   normalizeAgentCommand,
   redactLog,
+  type CapabilityMatrixResponse,
   type CredentialProbeStatus,
   type HostProbePayload,
   type HostRegistry,
+  type MatrixHostReadiness,
+  type MatrixMachineRow,
+  type MatrixPersonaRow,
+  type MatrixProbeStatus,
+  type MatrixWorkEntry,
   type NodeAttemptOutcome,
   type NodeFailurePhase,
   type ToolProbeStatus,
@@ -25,6 +31,39 @@ import { HostServiceError } from './service.js';
 const DEFAULT_WORKSPACE_ID = 'default';
 const DEFAULT_LEASE_SECONDS = 300;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+const MACHINE_FRESHNESS_SECONDS = 45;
+
+/**
+ * Returns true when two normalized relative vault paths overlap as equal or ancestor/descendant.
+ * Prevents sibling prefix false-positives (e.g. `Areas/docs` vs `Areas/docs-extra`).
+ */
+export function pathsOverlap(a: string, b: string): boolean {
+  const normA = a.replace(/\/+$/, '');
+  const normB = b.replace(/\/+$/, '');
+  if (!normA || !normB) return false;
+  return normA === normB || normA.startsWith(normB + '/') || normB.startsWith(normA + '/');
+}
+
+function extractVaultWriteRoots(job: Pick<NodeJobRow, 'type' | 'subtype' | 'payload'>): string[] {
+  if (job.subtype !== 'vault-write') return [];
+  const payload = job.payload ?? {};
+  const direct = (payload.vault as { write?: unknown } | undefined)?.write;
+  const nested = ((payload.contract as { vault?: { write?: unknown } } | undefined)?.vault)?.write;
+  const raw = Array.isArray(direct) ? direct : Array.isArray(nested) ? nested : [];
+  const unique = new Set<string>();
+  for (const entry of raw) {
+    if (typeof entry === 'string' && entry.trim()) {
+      unique.add(entry.trim().replace(/\/+$/, ''));
+    }
+  }
+  return [...unique];
+}
+
+export interface MachineLiveHealth {
+  online: boolean;
+  lastSeen: string | null;
+  occupiedSlots: number;
+}
 
 export const nodeItemRequirementsSchema = z.strictObject({
   runtime: z.string().min(1).max(64).optional(),
@@ -456,6 +495,243 @@ export function evaluatePreflight(
   };
 }
 
+function evaluateHostReadiness(
+  machine: HostRegistry['machines'][number],
+  probe: HostProbeRecord | undefined,
+  health: MachineLiveHealth | undefined,
+  requiredTools: readonly string[],
+  requiredCredentialRefs: readonly string[],
+): MatrixHostReadiness {
+  const online = health ? health.online : Boolean(probe);
+  const freeSlots = Math.max(0, machine.slots - (health?.occupiedSlots ?? 0));
+  const missingCredentials = requiredCredentialRefs.filter(
+    ref => !machineDeclaresCredential(machine, ref) || probe?.credentials?.[ref] !== 'ready',
+  );
+  const missingTools = requiredTools.filter(
+    tool => !(machine.tools ?? []).includes(tool) || probe?.tools?.[tool] !== 'ok',
+  );
+
+  let probeStatus: MatrixProbeStatus;
+  if (!online) {
+    probeStatus = 'offline';
+  } else if (!probe) {
+    probeStatus = 'unprobed';
+  } else if (missingCredentials.length > 0) {
+    probeStatus = 'missing_credentials';
+  } else if (missingTools.length > 0) {
+    probeStatus = 'missing_tools';
+  } else {
+    probeStatus = 'ready';
+  }
+
+  return {
+    machineId: machine.id,
+    online,
+    slots: machine.slots,
+    freeSlots,
+    probeStatus,
+    missingCredentials,
+    missingTools,
+  };
+}
+
+/**
+ * Pure computation of the Persona x Capability Matrix and Machines Readiness table.
+ */
+export function buildCapabilityMatrix(
+  registry: HostRegistry,
+  probesByMachine: ReadonlyMap<string, HostProbeRecord> | Record<string, HostProbeRecord>,
+  machineHealthById?: ReadonlyMap<string, MachineLiveHealth> | Record<string, MachineLiveHealth>,
+): CapabilityMatrixResponse {
+  const probeLookup = (machineId: string): HostProbeRecord | undefined =>
+    probesByMachine instanceof Map
+      ? probesByMachine.get(machineId)
+      : (probesByMachine as Record<string, HostProbeRecord>)[machineId];
+
+  const healthLookup = (machineId: string): MachineLiveHealth | undefined => {
+    if (!machineHealthById) return undefined;
+    return machineHealthById instanceof Map
+      ? machineHealthById.get(machineId)
+      : (machineHealthById as Record<string, MachineLiveHealth>)[machineId];
+  };
+
+  const revision = registrySnapshot(registry).revision;
+  const enabledMachines = registry.machines.filter(m => m.enabled);
+
+  const machines: MatrixMachineRow[] = registry.machines.map(machine => {
+    const probe = probeLookup(machine.id);
+    const health = healthLookup(machine.id);
+    const online = health ? health.online : Boolean(probe);
+    const freeSlots = Math.max(0, machine.slots - (health?.occupiedSlots ?? 0));
+    return {
+      id: machine.id,
+      enabled: machine.enabled,
+      online,
+      slots: machine.slots,
+      freeSlots,
+      lastSeen: health?.lastSeen ?? probe?.probedAt ?? null,
+      ramGiB: machine.ramGiB ?? null,
+      runtimes: [...(machine.runtimes ?? [])],
+      taskKinds: [...(machine.taskKinds ?? [])],
+      environments: [...(machine.environments ?? [])],
+      commands: [...machine.commands],
+      tools: [...(machine.tools ?? [])],
+      credentialRefs: mergeUnique(
+        machine.credentialRefs,
+        machine.repositories?.map(r => r.credentialRef),
+      ),
+      probe: probe
+        ? {
+            registryRevision: probe.registryRevision,
+            probedAt: probe.probedAt,
+            tools: { ...probe.tools },
+            credentials: { ...probe.credentials },
+          }
+        : null,
+    };
+  });
+
+  const personas: MatrixPersonaRow[] = (registry.agents ?? []).map(agent => {
+    const commands = agent.commands.map(entry => normalizeAgentCommand(entry));
+    const repos = (agent.repos ?? []).map(r => ({ repo: r.repo, operations: [...r.operations] }));
+    const environments = [...(agent.environments ?? [])];
+    const credentialRefs = [...(agent.credentialRefs ?? [])];
+    const vaultReadRoots = [...(agent.vaultReadRoots ?? [])];
+    const vaultWriteRoots = [...(agent.vaultWriteRoots ?? [])];
+    const entries: MatrixWorkEntry[] = [];
+
+    // 1. Granted commands
+    for (const cmdGrant of commands) {
+      const cmdDef = registry.commands.find(c => c.id === cmdGrant.id);
+      const envId = cmdDef?.environment ?? null;
+      const envProfile = envId ? registry.environmentProfiles?.find(p => p.id === envId) : undefined;
+      const requiredTools = [...(envProfile?.tools ?? [])];
+      const requiredCredentialRefs = mergeUnique(cmdDef?.requiredCredentialRefs, envProfile?.credentialRefs);
+
+      const candidates = enabledMachines.filter(m => {
+        if (!m.commands.includes(cmdGrant.id)) return false;
+        if (cmdDef?.minRamGiB !== undefined && (m.ramGiB ?? 0) < cmdDef.minRamGiB) return false;
+        if (envId && !(m.environments ?? []).includes(envId)) return false;
+        return true;
+      });
+
+      entries.push({
+        kind: 'command',
+        id: cmdGrant.id,
+        label: cmdGrant.id,
+        scope: cmdDef?.description ?? null,
+        environment: envId,
+        requiredTools,
+        requiredCredentialRefs,
+        approval: cmdGrant.approval,
+        eligibleHosts: candidates.map(m =>
+          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs),
+        ),
+      });
+    }
+
+    // 2. Granted repositories (coding)
+    for (const repoGrant of repos) {
+      const matchingEnvs = environments
+        .map(id => registry.environmentProfiles?.find(p => p.id === id))
+        .filter((p): p is NonNullable<typeof p> => Boolean(p));
+      const candidates = enabledMachines.filter(m => {
+        if (!m.taskKinds?.includes('coding')) return false;
+        return Boolean(
+          m.repositories?.some(
+            r =>
+              r.repo === repoGrant.repo &&
+              (!agent.githubIdentity || r.githubIdentity.toLowerCase() === agent.githubIdentity.toLowerCase()),
+          ),
+        );
+      });
+
+      const repoCredRefs = mergeUnique(
+        ...candidates.map(m =>
+          (m.repositories ?? [])
+            .filter(
+              r =>
+                r.repo === repoGrant.repo &&
+                (!agent.githubIdentity || r.githubIdentity.toLowerCase() === agent.githubIdentity.toLowerCase()),
+            )
+            .map(r => r.credentialRef),
+        ),
+      );
+      const envId = matchingEnvs[0]?.id ?? null;
+      const requiredTools = [...(matchingEnvs[0]?.tools ?? [])];
+      const requiredCredentialRefs = mergeUnique(repoCredRefs, matchingEnvs[0]?.credentialRefs);
+
+      entries.push({
+        kind: 'repo',
+        id: repoGrant.repo,
+        label: `coding:${repoGrant.repo}`,
+        scope: `${repoGrant.repo} (${repoGrant.operations.join(', ')})`,
+        environment: envId,
+        requiredTools,
+        requiredCredentialRefs,
+        approval: 'auto',
+        eligibleHosts: candidates.map(m => {
+          const machineRepoCreds = (m.repositories ?? [])
+            .filter(
+              r =>
+                r.repo === repoGrant.repo &&
+                (!agent.githubIdentity || r.githubIdentity.toLowerCase() === agent.githubIdentity.toLowerCase()),
+            )
+            .map(r => r.credentialRef);
+          const machineCreds = mergeUnique(machineRepoCreds, matchingEnvs[0]?.credentialRefs);
+          return evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, machineCreds);
+        }),
+      });
+    }
+
+    // 3. Vault task kinds (research / vault-write)
+    const vaultTasks: { taskKind: 'research' | 'vault-write'; roots: string[] }[] = [];
+    if (vaultReadRoots.length > 0) vaultTasks.push({ taskKind: 'research', roots: vaultReadRoots });
+    if (vaultWriteRoots.length > 0) vaultTasks.push({ taskKind: 'vault-write', roots: vaultWriteRoots });
+
+    for (const vt of vaultTasks) {
+      const envId = environments[0] ?? null;
+      const envProfile = envId ? registry.environmentProfiles?.find(p => p.id === envId) : undefined;
+      const requiredTools = [...(envProfile?.tools ?? [])];
+      const requiredCredentialRefs = [...(envProfile?.credentialRefs ?? [])];
+
+      const candidates = enabledMachines.filter(m => {
+        if (!m.taskKinds?.includes(vt.taskKind)) return false;
+        if (environments.length > 0 && !environments.some(e => (m.environments ?? []).includes(e))) return false;
+        return true;
+      });
+
+      entries.push({
+        kind: 'task',
+        id: vt.taskKind,
+        label: vt.taskKind,
+        scope: vt.roots.join(', '),
+        environment: envId,
+        requiredTools,
+        requiredCredentialRefs,
+        approval: 'auto',
+        eligibleHosts: candidates.map(m =>
+          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs),
+        ),
+      });
+    }
+
+    return {
+      id: agent.id,
+      githubIdentity: agent.githubIdentity ?? null,
+      repos,
+      environments,
+      credentialRefs,
+      vaultReadRoots,
+      vaultWriteRoots,
+      commands,
+      entries,
+    };
+  });
+
+  return { revision, personas, machines };
+}
+
 function machineSatisfiesJob(
   machine: HostRegistry['machines'][number],
   probe: HostProbeRecord | undefined,
@@ -523,6 +799,62 @@ export class NodeQueueService {
   async preflightWithDb(registry: HostRegistry, query: PreflightQuery): Promise<PreflightResult> {
     const probes = await this.getProbesByMachine();
     return evaluatePreflight(registry, probes, query);
+  }
+
+  async getMachineHealth(tx: QueryableDb = this.queryDb): Promise<Map<string, MachineLiveHealth>> {
+    const health = new Map<string, MachineLiveHealth>();
+    const cutoffMs = Date.now() - MACHINE_FRESHNESS_SECONDS * 1000;
+
+    const seenRes = await tx.query<{ machine_id: string; last_seen_at: Date | string | null }>(
+      `SELECT machine_id, MAX(last_seen_at) AS last_seen_at
+       FROM (
+         SELECT machine_id, last_seen_at FROM node_credentials WHERE workspace_id = $1 AND revoked_at IS NULL
+         UNION ALL
+         SELECT machine AS machine_id, last_seen_at FROM hc_tokens
+         UNION ALL
+         SELECT machine_id, probed_at AS last_seen_at FROM node_host_probes WHERE workspace_id = $1
+       ) s
+       GROUP BY machine_id`,
+      [this.workspaceId],
+    );
+
+    const occupiedRes = await tx.query<{ machine_id: string; occupied: number }>(
+      `SELECT machine_id, count(*)::int AS occupied
+       FROM node_attempts
+       WHERE workspace_id = $1
+         AND state IN ('reserved', 'preparing', 'starting', 'running', 'unknown')
+       GROUP BY machine_id`,
+      [this.workspaceId],
+    );
+    const occupiedMap = new Map(occupiedRes.rows.map(r => [r.machine_id, Number(r.occupied ?? 0)]));
+
+    for (const row of seenRes.rows) {
+      const iso = row.last_seen_at
+        ? (row.last_seen_at instanceof Date ? row.last_seen_at.toISOString() : String(row.last_seen_at))
+        : null;
+      const online = iso !== null && Date.parse(iso) >= cutoffMs;
+      health.set(row.machine_id, {
+        online,
+        lastSeen: iso,
+        occupiedSlots: occupiedMap.get(row.machine_id) ?? 0,
+      });
+    }
+
+    for (const [machineId, occupiedSlots] of occupiedMap) {
+      if (!health.has(machineId)) {
+        health.set(machineId, { online: false, lastSeen: null, occupiedSlots });
+      }
+    }
+
+    return health;
+  }
+
+  async getCapabilityMatrix(registry: HostRegistry): Promise<CapabilityMatrixResponse> {
+    const [probes, health] = await Promise.all([
+      this.getProbesByMachine(),
+      this.getMachineHealth(),
+    ]);
+    return buildCapabilityMatrix(registry, probes, health);
   }
 
   async upsertProbes(
@@ -707,16 +1039,44 @@ export class NodeQueueService {
     subtype?: string;
     cardId?: string;
     limit?: number;
-  } = {}): Promise<NodeJobRow[]> {
+  } = {}): Promise<(NodeJobRow & {
+    latest_attempt_id?: string | null;
+    latest_machine_id?: string | null;
+    latest_failure_phase?: string | null;
+    latest_started_at?: Date | string | null;
+    latest_finished_at?: Date | string | null;
+    latest_result?: Record<string, unknown> | null;
+  })[]> {
     const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
-    const { rows } = await this.queryDb.query<NodeJobRow>(
-      `SELECT * FROM node_jobs
-       WHERE workspace_id = $1
-         AND ($2::text IS NULL OR state = $2)
-         AND ($3::text IS NULL OR type = $3)
-         AND ($4::text IS NULL OR subtype = $4)
-         AND ($5::text IS NULL OR card_id = $5)
-       ORDER BY created_at DESC, id DESC
+    const { rows } = await this.queryDb.query<NodeJobRow & {
+      latest_attempt_id?: string | null;
+      latest_machine_id?: string | null;
+      latest_failure_phase?: string | null;
+      latest_started_at?: Date | string | null;
+      latest_finished_at?: Date | string | null;
+      latest_result?: Record<string, unknown> | null;
+    }>(
+      `SELECT j.*,
+              la.id AS latest_attempt_id,
+              la.machine_id AS latest_machine_id,
+              la.failure_phase AS latest_failure_phase,
+              la.started_at AS latest_started_at,
+              la.finished_at AS latest_finished_at,
+              la.result AS latest_result
+       FROM node_jobs j
+       LEFT JOIN LATERAL (
+         SELECT id, machine_id, failure_phase, started_at, finished_at, result
+         FROM node_attempts a
+         WHERE a.item_id = j.id
+         ORDER BY a.generation DESC
+         LIMIT 1
+       ) la ON true
+       WHERE j.workspace_id = $1
+         AND ($2::text IS NULL OR j.state = $2)
+         AND ($3::text IS NULL OR j.type = $3)
+         AND ($4::text IS NULL OR j.subtype = $4)
+         AND ($5::text IS NULL OR j.card_id = $5)
+       ORDER BY j.created_at DESC, j.id DESC
        LIMIT $6`,
       [
         this.workspaceId,
@@ -734,6 +1094,7 @@ export class NodeQueueService {
     item: NodeJobRow;
     attempts: Record<string, unknown>[];
     decisions: Record<string, unknown>[];
+    events: Record<string, unknown>[];
   }> {
     const { rows } = await this.queryDb.query<NodeJobRow>(
       `SELECT * FROM node_jobs WHERE workspace_id = $1 AND id = $2`,
@@ -748,10 +1109,22 @@ export class NodeQueueService {
       `SELECT * FROM node_decisions WHERE item_id = $1 ORDER BY decided_at ASC`,
       [itemId],
     );
+    const attemptIds = attemptsRes.rows.map(a => String(a.id)).filter(Boolean);
+    const eventsRes = attemptIds.length > 0
+      ? await this.queryDb.query<Record<string, unknown>>(
+          `SELECT id, attempt_id, at, kind, detail
+           FROM node_attempt_events
+           WHERE attempt_id = ANY($1::text[])
+           ORDER BY at ASC, id ASC
+           LIMIT 200`,
+          [attemptIds],
+        )
+      : { rows: [] };
     return {
       item: rows[0],
       attempts: attemptsRes.rows,
       decisions: decisionsRes.rows,
+      events: eventsRes.rows,
     };
   }
 
@@ -813,6 +1186,10 @@ export class NodeQueueService {
       );
       for (const att of activeAttempts.rows) {
         await revokeAttemptTokens(tx, att.id);
+        await tx.query(
+          `DELETE FROM node_write_locks WHERE workspace_id = $1 AND attempt_id = $2`,
+          [this.workspaceId, att.id],
+        );
       }
       return { itemId, state: 'cancelled' };
     });
@@ -863,8 +1240,27 @@ export class NodeQueueService {
         [this.workspaceId, machineId],
       );
 
-      const chosen = candidatesRes.rows.find(job => machineSatisfiesJob(machine, currentProbe, job));
+      const hasVaultWriteCandidates = candidatesRes.rows.some(job => extractVaultWriteRoots(job).length > 0);
+      let heldLockPaths: string[] = [];
+      if (hasVaultWriteCandidates) {
+        const locksRes = await tx.query<{ root_path: string }>(
+          `SELECT root_path FROM node_write_locks WHERE workspace_id = $1`,
+          [this.workspaceId],
+        );
+        heldLockPaths = locksRes.rows.map(r => r.root_path);
+      }
+
+      const chosen = candidatesRes.rows.find(job => {
+        if (!machineSatisfiesJob(machine, currentProbe, job)) return false;
+        const writeRoots = extractVaultWriteRoots(job);
+        if (writeRoots.length > 0) {
+          const overlaps = writeRoots.some(root => heldLockPaths.some(held => pathsOverlap(root, held)));
+          if (overlaps) return false;
+        }
+        return true;
+      });
       if (!chosen) return null;
+      const chosenWriteRoots = extractVaultWriteRoots(chosen);
 
       const genRes = await tx.query<{ next_gen: number }>(
         `SELECT COALESCE(MAX(generation), 0)::int + 1 AS next_gen
@@ -900,6 +1296,14 @@ export class NodeQueueService {
       );
 
       await tx.query(`UPDATE node_jobs SET state = 'running' WHERE id = $1`, [chosen.id]);
+
+      for (const rootPath of chosenWriteRoots) {
+        await tx.query(
+          `INSERT INTO node_write_locks (workspace_id, root_path, attempt_id)
+           VALUES ($1, $2, $3)`,
+          [this.workspaceId, rootPath, attemptId],
+        );
+      }
 
       return {
         protocolVersion: 1,
@@ -1035,6 +1439,14 @@ export class NodeQueueService {
       );
 
       await revokeAttemptTokens(tx, attemptId);
+
+      // Release exclusive vault-write locks ONLY on terminal non-unknown outcomes; keep held on 'unknown'.
+      if (outcome !== 'unknown') {
+        await tx.query(
+          `DELETE FROM node_write_locks WHERE workspace_id = $1 AND attempt_id = $2`,
+          [this.workspaceId, attemptId],
+        );
+      }
 
       return { attemptId, state: outcome, jobState };
     });
