@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { open, writeFile } from 'node:fs/promises';
-import { agentSession, commandSession, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
+import { agentSession, commandSession, resolveCliCredentials, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -29,15 +29,20 @@ async function main() {
     return;
   }
   const path = process.env.SECONDBRAIN_HOST_SESSION_FILE ?? process.env.SECONDBRAIN_OWNER_SESSION_FILE;
-  if (!path) throw new Error('Set SECONDBRAIN_HOST_SESSION_FILE to a private session file');
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   let session;
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) || stat.size > 4096)
-      throw new Error('Expected a private session file owned by the current user');
-    session = commandSession.parse(JSON.parse(await file.readFile('utf8')));
-  } finally { await file.close(); }
+  if (path) {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) || stat.size > 4096)
+        throw new Error('Expected a private session file owned by the current user');
+      session = commandSession.parse(JSON.parse(await file.readFile('utf8')));
+    } finally { await file.close(); }
+  } else {
+    const resolved = resolveCliCredentials();
+    if (!resolved) throw new Error('Set SECONDBRAIN_AGENT_TOKEN, pair this node (~/.secondbrain/node/node.json), or set SECONDBRAIN_HOST_SESSION_FILE');
+    session = commandSession.parse({ origin: resolved.origin, token: resolved.token });
+  }
 
   const result = await runOwnerCommand(args, session, async () => {
     const chunks: Buffer[] = [];

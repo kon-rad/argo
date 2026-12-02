@@ -13,6 +13,13 @@ import { TicketService } from '../../hosts/tickets.js';
 import { taskContractRequest } from '@secondbrain/contracts/tasks';
 import { readHostRegistry } from '../../hosts/config.js';
 import { hostCommandStatus, HostService, HostServiceError, revokeHost } from '../../hosts/service.js';
+import {
+  authenticateAgentToken,
+  hasAgentScope,
+  intersectAgentScopes,
+  mintAgentToken,
+  TERMINAL_ATTEMPT_STATES,
+} from '../../auth/principal.js';
 import { HttpError, parseOr400 } from '../../routes/http.js';
 
 const machineInput = z.strictObject({ machine: z.string().min(1).max(128) });
@@ -20,6 +27,17 @@ const enrollment = z.strictObject({ code: z.string().min(1).max(256) });
 const pairStart = z.strictObject({ machine: z.string().min(1).max(128) });
 const pairPoll = z.strictObject({ deviceCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const pairCode = z.strictObject({ code: z.string().min(4).max(16) });
+const attemptIdParam = z.string().min(1).max(128);
+const mintAgentTokenBody = z.strictObject({
+  persona: z.string().min(1).max(128).optional(),
+  scopes: z.strictObject({
+    board: z.array(z.string()).optional(),
+    org: z.array(z.string()).optional(),
+    memory: z.array(z.string()).optional(),
+    commands: z.array(z.string()).optional(),
+  }).optional(),
+  ttlSeconds: z.number().int().positive().max(86_400).optional(),
+});
 const mapError: ErrorRequestHandler = (error, _req, _res, next) => {
   next(error instanceof HostServiceError ? new HttpError(error.status, error.message) : error);
 };
@@ -37,6 +55,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     }
   }
   const host = Router();
+  host.use((req, _res, next) => /^Bearer hca_/.test(req.get('authorization') ?? '') ? next('router') : next());
   host.post('/enroll', async (req, res) => {
     const { code } = parseOr400(enrollment, req.body);
     res.set('Cache-Control', 'no-store').json(await current(service => service.enroll(code)));
@@ -51,7 +70,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   });
   const binary = raw({ type: 'application/octet-stream', limit: artifactMaxBytes, inflate: false });
   function hostToken(req: Request) {
-    const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '')?.[1];
+    const token = /^Bearer ((?:sbn_)?[A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '')?.[1];
     if (!token) throw new HttpError(401, 'Host token required');
     return token;
   }
@@ -120,6 +139,65 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       else res.sendStatus(204);
     });
   }
+  host.post('/attempts/:id/agent-token', async (req, res) => {
+    const token = hostToken(req);
+    const attemptId = parseOr400(attemptIdParam, req.params.id);
+    const input = parseOr400(mintAgentTokenBody, req.body ?? {});
+    const minted = await current(async (service, db) => {
+      const machine = await service.authenticate(token);
+      const machineDef = service.policy.machines.find(entry => entry.id === machine && entry.enabled);
+      if (!machineDef) throw new HttpError(403, 'Machine is disabled or unknown');
+
+      const { rows } = await db.query<{
+        id: string;
+        machine_id: string;
+        state: string;
+        deadline_at: Date | string;
+        policy_snapshot: Record<string, unknown> | null;
+        payload: Record<string, unknown> | null;
+        source_actor: string | null;
+      }>(
+        `SELECT a.id, a.machine_id, a.state, a.deadline_at, a.policy_snapshot, j.payload, j.source_actor
+         FROM node_attempts a
+         LEFT JOIN node_jobs j ON j.id = a.item_id
+         WHERE a.id = $1`,
+        [attemptId],
+      );
+      const attempt = rows[0];
+      if (!attempt) throw new HttpError(404, 'Attempt not found');
+      if (attempt.machine_id !== machine) throw new HttpError(403, 'Attempt belongs to a different host');
+      if ((TERMINAL_ATTEMPT_STATES as readonly string[]).includes(attempt.state)) {
+        throw new HttpError(409, 'Attempt is already terminal');
+      }
+
+      const personaCandidate =
+        input.persona ??
+        (typeof attempt.policy_snapshot?.persona === 'string' ? attempt.policy_snapshot.persona : undefined) ??
+        (typeof attempt.payload?.persona === 'string' ? attempt.payload.persona : undefined) ??
+        (typeof attempt.source_actor === 'string' ? attempt.source_actor : undefined);
+      if (!personaCandidate) throw new HttpError(400, 'Persona is required to mint an agent token');
+
+      const personaGrant = service.policy.agents?.find(entry => entry.id === personaCandidate);
+      if (!personaGrant) throw new HttpError(403, `Unknown persona in registry: ${personaCandidate}`);
+
+      const scopes = intersectAgentScopes(personaGrant, machineDef, input.scopes);
+      const result = await mintAgentToken(db, {
+        attemptId: attempt.id,
+        persona: personaGrant.id,
+        hostId: machine,
+        scopes,
+        deadlineAt: attempt.deadline_at,
+        ttlSeconds: input.ttlSeconds,
+      });
+      return {
+        token: result.token,
+        expiresAt: result.expiresAt,
+        persona: result.persona,
+        scopes: result.scopes,
+      };
+    });
+    res.set('Cache-Control', 'no-store').status(201).json(minted);
+  });
   host.post('/agent-grants', async (req, res) => {
     const token = /^Bearer (sbb_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '')?.[1];
     if (!token) throw new HttpError(401, 'Board credential required');
@@ -131,6 +209,18 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   });
   const agent = Router();
   agent.use((req, _res, next) => /^Bearer hca_/.test(req.get('authorization') ?? '') ? next() : next('router'));
+  // Agents (hca_) are strictly forbidden from pairing, registry, revocation, and owner ticket admin endpoints.
+  const denyAgentAdmin = (_req: Request, _res: import('express').Response, next: import('express').NextFunction) => {
+    next(new HttpError(403, 'Agent credentials cannot perform owner host administration'));
+  };
+  agent.all('/pair/*rest', denyAgentAdmin);
+  agent.all('/registry/*rest', denyAgentAdmin);
+  agent.all('/revoke', denyAgentAdmin);
+  agent.all('/enrollment-codes', denyAgentAdmin);
+  agent.all('/artifacts/import', denyAgentAdmin);
+  agent.all('/tickets/contracts', denyAgentAdmin);
+  agent.all('/tickets/:card/decision', denyAgentAdmin);
+  agent.all('/tickets/:card/cancel', denyAgentAdmin);
   host.use(mapError);
 
   const owner = Router();
@@ -188,10 +278,23 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     res.sendStatus(204);
   });
   function commandRoutes(router: Router, isAgent: boolean) {
-    function scoped<T>(req: Request, run: (service: HostService, db: PoolClient, who?: AgentCaller) => Promise<T>) {
+    function scoped<T>(req: Request, run: (service: HostService, db: PoolClient, who?: AgentCaller, principal?: import('../../auth/principal.js').AgentPrincipal) => Promise<T>) {
       return current(async (service, db) => {
-        const who = isAgent ? await readGrant(db, (req.get('authorization') ?? '').slice(7)) : undefined;
-        return run(service, db, who);
+        if (!isAgent) return run(service, db, undefined, undefined);
+        const rawToken = (req.get('authorization') ?? '').slice(7);
+        const principal = await authenticateAgentToken(db, rawToken);
+        if (principal) {
+          const who: AgentCaller = {
+            grantId: principal.attemptId,
+            caller: `agent:${principal.persona}:${principal.attemptId}`,
+            ticket: principal.cardId ?? '',
+            runId: principal.attemptId,
+            agent: principal.persona,
+          };
+          return run(service, db, who, principal);
+        }
+        const who = await readGrant(db, rawToken);
+        return run(service, db, who, undefined);
       });
     }
     async function access(db: PoolClient, service: HostService, id: string, who?: AgentCaller) {
@@ -242,7 +345,16 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       res.set('Cache-Control', 'no-store').json(output);
     });
     router.post('/requests', async (req, res) => {
-      res.json(await scoped(req, (service, _db, who) => service.submit(req.body, who?.caller, who)));
+      res.json(await scoped(req, (service, _db, who, principal) => {
+        if (principal) {
+          const cmd = typeof req.body?.command === 'string' ? req.body.command : undefined;
+          if (!cmd || !hasAgentScope(principal, 'commands', cmd, cmd)) {
+            throw new HttpError(403, 'Command not granted to this agent token');
+          }
+          return service.submit(req.body, who?.caller);
+        }
+        return service.submit(req.body, who?.caller, who);
+      }));
     });
     router.get('/requests/by-key/:key', async (req, res) => {
       const result = await scoped(req, async (service, db, who) => {

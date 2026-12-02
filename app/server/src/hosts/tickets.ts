@@ -7,6 +7,7 @@ import {
   ticketResult, ticketStart, TASK_KINDS, type CodingPolicy, type TaskContract, type TicketLease,
 } from '@secondbrain/contracts/tasks';
 import { samePolicy } from './coding.js';
+import { revokeAttemptTokens } from '../auth/principal.js';
 import { HostServiceError, transact } from './service.js';
 import { registrySnapshot } from './revisions.js';
 
@@ -144,6 +145,7 @@ export class TicketService {
   private async end(db: PoolClient, row: Row, state: string, result: unknown, artifact: { text: string; sha256: string } | null, phase: string | null) {
     await db.query(`UPDATE hc_ticket_attempts SET state=$2,result=$3::jsonb,finished_at=now(),failure_phase=$4,
       artifact_text=$5,artifact_sha256=$6 WHERE id=$1`, [row.id, state, JSON.stringify(result), phase, artifact?.text ?? null, artifact?.sha256 ?? null]);
+    await revokeAttemptTokens(db, row.id);
   }
 
   /** End the board run behind an attempt, only if the card still holds it. */

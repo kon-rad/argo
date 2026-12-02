@@ -1,8 +1,15 @@
 import { runtimeRouter } from '../org-runtime/routes.js';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Router } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { z } from 'zod';
+import {
+  authenticatePrincipal,
+  hasAgentScope,
+  type QueryableDb,
+} from '../auth/principal.js';
+import type { HostRegistry } from '@secondbrain/contracts/hosts';
+import { HostRegistryStore } from '../hosts/registry.js';
 import {
   agentActivity,
   agentRuns,
@@ -27,7 +34,7 @@ import {
 import { listApprovals, listFacts, shipDecide } from '../org-powers.js';
 import { listEpisodes } from '../org-memory.js';
 import { config } from '../config.js';
-import { query } from '../db.js';
+import { pool, query } from '../db.js';
 import { log } from '../logger.js';
 import { mimeOf, resolveVaultFile } from '../org-avatars.js';
 import { HttpError, intParam, parseOr400, wrap } from './http.js';
@@ -82,21 +89,72 @@ async function readText(path: string): Promise<string | null> {
   return readFile(path, 'utf8').catch(() => null);
 }
 
-export function orgRouter(vaultRoot: string): Router {
-  const router = Router();
-  router.use('/runtime', runtimeRouter());
+export interface OrgRouterOptions {
+  sessionGate?: RequestHandler;
+  db?: QueryableDb;
+  owner?: string;
+  getRegistry?: () => Promise<HostRegistry | null> | HostRegistry | null;
+}
 
-  // Every handler reads and writes as the owner; resolve them once per request.
-  router.use((_req, res, next) => {
-    getAgent(config.orgOwner).then(
+export function orgRouter(vaultRoot: string, opts: OrgRouterOptions = {}): Router {
+  const router = Router();
+  const ownerName = opts.owner ?? config.orgOwner;
+  const db = opts.db ?? pool;
+  const registryStore = opts.getRegistry ? null : new HostRegistryStore(pool);
+  const getRegistry = opts.getRegistry ?? (async () => {
+    try {
+      return await registryStore!.withActive(async (reg) => reg);
+    } catch {
+      return null;
+    }
+  });
+
+  // Lane-1 auth: accepts browser owner session, ownerWorkstation sbn_ host token, or scoped hca_ agent token.
+  router.use(authenticatePrincipal(db, { sessionGate: opts.sessionGate, ownerActor: ownerName, getRegistry }));
+  router.use((req, res, next) => {
+    const principal = req.principal;
+    if (!principal) return next(new HttpError(401, 'Authentication required'));
+    if (principal.kind === 'host' && !principal.ownerWorkstation) {
+      return next(new HttpError(403, 'Host credential does not have ownerWorkstation privileges for org access'));
+    }
+    const actorName = principal.kind === 'agent' ? principal.persona : ownerName;
+    res.locals['via'] =
+      principal.kind === 'agent'
+        ? `${principal.persona}@${principal.hostId}`
+        : principal.kind === 'host'
+          ? `host:${principal.machineId}`
+          : 'app';
+    getAgent(actorName).then(
       (a) => {
         res.locals['owner'] = a;
         next();
       },
-      () => next(new HttpError(503, `no org agent named ${config.orgOwner} in this database: run cli-org import on the server`)),
+      () =>
+        next(
+          principal.kind === 'agent'
+            ? new HttpError(403, `unknown org agent persona: ${actorName}`)
+            : new HttpError(503, `no org agent named ${actorName} in this database: run cli-org import on the server`),
+        ),
     );
   });
+
+  const requireOwnerSessionOnly = (req: Request): void => {
+    if (req.principal?.kind !== 'owner') {
+      throw new HttpError(403, 'Owner browser session required for this action');
+    }
+  };
+  const checkAgentOrgScope = (req: Request, action: string, target?: string): void => {
+    if (req.principal?.kind === 'agent' && !hasAgentScope(req.principal, 'org', action, target)) {
+      throw new HttpError(403, `Agent token lacks org scope: ${action}${target ? `:${target}` : ''}`);
+    }
+  };
+
+  router.use('/runtime', (req, _res, next) => {
+    if (req.principal?.kind !== 'owner') return next(new HttpError(403, 'Owner browser session required for runtime management'));
+    next();
+  }, runtimeRouter());
   const owner = (res: { locals: Record<string, unknown> }): Agent => res.locals['owner'] as Agent;
+  const viaOf = (res: { locals: Record<string, unknown> }): string => String(res.locals['via'] ?? 'app');
 
   /** Caps and routines per agent from the compiled org file in the vault; empty when it is missing. */
   const caps = async (): Promise<Record<string, AgentCaps>> => {
@@ -161,6 +219,7 @@ export function orgRouter(vaultRoot: string): Router {
     '/channels/:slug/members',
     wrap(async (req, res) => {
       const slug = parseOr400(Channel, req.params['slug']);
+      checkAgentOrgScope(req, 'read', slug);
       res.json({ members: await orgErrors(() => channelMembers(owner(res), slug)) });
     }),
   );
@@ -169,6 +228,7 @@ export function orgRouter(vaultRoot: string): Router {
     '/channels/:slug/read',
     wrap(async (req, res) => {
       const slug = parseOr400(Channel, req.params['slug']);
+      checkAgentOrgScope(req, 'read', slug);
       await orgErrors(() => markChannelRead(owner(res), slug));
       res.json({ ok: true });
     }),
@@ -178,6 +238,7 @@ export function orgRouter(vaultRoot: string): Router {
     '/messages',
     wrap(async (req, res) => {
       const q = parseOr400(Page, req.query);
+      checkAgentOrgScope(req, 'read', q.channel);
       const messages = await orgErrors(() => pageMessages(owner(res), q.channel, q));
       res.setHeader('Cache-Control', 'no-store');
       res.json({ messages, cursor: messages.length ? messages[messages.length - 1]!.id : (q.after ?? 0) });
@@ -251,7 +312,8 @@ export function orgRouter(vaultRoot: string): Router {
     '/post',
     wrap(async (req, res) => {
       const b = parseOr400(PostBody, req.body);
-      const m = await orgErrors(() => post(owner(res), b.channel, b.body, { kind: b.kind as Kind | undefined, thread: b.thread, run: 'app' }));
+      checkAgentOrgScope(req, 'post', b.channel);
+      const m = await orgErrors(() => post(owner(res), b.channel, b.body, { kind: b.kind as Kind | undefined, thread: b.thread, run: viaOf(res) }));
       res.status(201).json(m);
     }),
   );
@@ -267,6 +329,7 @@ export function orgRouter(vaultRoot: string): Router {
   router.post(
     '/approvals/:id/:decision',
     wrap(async (req, res) => {
+      requireOwnerSessionOnly(req);
       const id = parseOr400(z.coerce.number().int().positive(), req.params['id']);
       const decision = parseOr400(z.enum(['approve', 'deny']), req.params['decision']);
       const b = parseOr400(DecideBody, req.body ?? {});
@@ -286,7 +349,8 @@ export function orgRouter(vaultRoot: string): Router {
     '/dm',
     wrap(async (req, res) => {
       const b = parseOr400(DmBody, req.body);
-      const m = await orgErrors(() => dm(owner(res), b.to, b.body, { run: 'app' }));
+      checkAgentOrgScope(req, 'dm', b.to);
+      const m = await orgErrors(() => dm(owner(res), b.to, b.body, { run: viaOf(res) }));
       res.status(201).json(m);
     }),
   );

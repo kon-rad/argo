@@ -3,6 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "bin": {
+    "exoc": "./bin/exoc",
+    "secondbrain": "./bin/secondbrain"
+  },
   "workspaces": ["shared", "server", "web"],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",

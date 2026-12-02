@@ -4,7 +4,16 @@ import {
   assignCard, BLOCK_KINDS, blockCard, BoardBus, BoardError, CARD_KINDS, claimCard, commentCard, finishCard, flagCard, getCard, heartbeat, linkCards, listBoards,
   listCards, listTokens, moveCard, OUTCOMES, reclaim, recordRunOutput, revokeToken, STATUSES, findToken, tagCard, type BoardNotice,
 } from './service/index.js';
+import {
+  authenticatePrincipal,
+  hasAgentScope,
+  type Principal,
+  type QueryableDb,
+} from '../../auth/principal.js';
 import { config } from '../../config.js';
+import { pool } from '../../db.js';
+import { HostRegistryStore } from '../../hosts/registry.js';
+import type { HostRegistry } from '@secondbrain/contracts/hosts';
 import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef, type Agent } from '../../org.js';
 import { log } from '../../logger.js';
 import { HttpError, intParam, parseOr400, wrap } from '../../routes/http.js';
@@ -31,6 +40,10 @@ export interface BoardRouterOptions {
   bus?: BoardBus;
   /** agent-hub, while the Claude lanes' worker logs still live there: GET /cards/:id/log forwards to it. */
   hub?: HubOptions;
+  /** Optional DB override for principal token lookups in tests. */
+  db?: QueryableDb;
+  /** Optional registry loader to resolve machine.ownerWorkstation. */
+  getRegistry?: () => Promise<HostRegistry | null> | HostRegistry | null;
 }
 
 const Name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
@@ -97,18 +110,55 @@ interface Caller {
   /** Null for the owner's session: sees every board. A token's agent sees the company boards and its team's. */
   viewer: string | null;
   viaToken: boolean;
+  principal?: Principal;
 }
 
 export function boardRouter(opts: BoardRouterOptions = {}): Router {
   const router = Router();
   const owner = opts.owner ?? config.orgOwner;
   const bus = opts.bus ?? new BoardBus();
+  const db = opts.db ?? pool;
+  const registryStore = opts.getRegistry ? null : new HostRegistryStore(pool);
+  const getRegistry = opts.getRegistry ?? (async () => {
+    try {
+      return await registryStore!.withActive(async (reg) => reg);
+    } catch {
+      return null;
+    }
+  });
+  const lane1Auth = authenticatePrincipal(db, {
+    ownerActor: owner,
+    getRegistry,
+    required: true,
+  });
 
-  // Identity first. A bearer token names the caller; otherwise the session (when there is a gate) means the owner.
+  // Identity first. Supports Lane-1 bearer tokens (hca_ / sbn_), legacy board tokens (sbb_), and owner sessions.
   router.use((req, res, next) => {
     const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
     if (m) {
-      findToken(m[1]!).then(
+      const token = m[1]!;
+      if (token.startsWith('hca_') || token.startsWith('sbn_')) {
+        lane1Auth(req, res, (err?: unknown) => {
+          if (err) return next(err);
+          const principal = req.principal;
+          if (!principal) return next(new HttpError(401, 'Authentication required'));
+          if (principal.kind === 'agent') {
+            res.locals['caller'] = { name: principal.persona, viewer: principal.persona, viaToken: true, principal } satisfies Caller;
+            return next();
+          }
+          if (principal.kind === 'host') {
+            if (!principal.ownerWorkstation) {
+              return next(new HttpError(403, 'Host credential does not have ownerWorkstation privileges for board access'));
+            }
+            res.locals['caller'] = { name: owner, viewer: null, viaToken: true, principal } satisfies Caller;
+            return next();
+          }
+          res.locals['caller'] = { name: owner, viewer: null, viaToken: false, principal } satisfies Caller;
+          next();
+        });
+        return;
+      }
+      findToken(token).then(
         (t) => {
           if (!t) return next(new HttpError(401, 'bad, revoked or missing board token'));
           res.locals['caller'] = { name: t.agent, viewer: t.agent, viaToken: true } satisfies Caller;
@@ -119,13 +169,20 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
       return;
     }
     const asOwner = (): void => {
-      res.locals['caller'] = { name: owner, viewer: null, viaToken: false } satisfies Caller;
+      const principal: Principal = { kind: 'owner', actor: owner };
+      req.principal = principal;
+      res.locals['caller'] = { name: owner, viewer: null, viaToken: false, principal } satisfies Caller;
       next();
     };
     if (opts.sessionGate) opts.sessionGate(req, res, (err?: unknown) => (err ? next(err) : asOwner()));
     else asOwner();
   });
   const caller = (res: Response): Caller => res.locals['caller'] as Caller;
+  const checkAgentBoardScope = (req: Request, action: string, cardId?: string): void => {
+    if (req.principal?.kind === 'agent' && !hasAgentScope(req.principal, 'board', action, cardId)) {
+      throw new HttpError(403, `Agent token lacks board scope: ${action}${cardId ? ` on ${cardId}` : ''}`);
+    }
+  };
   const agentOf = async (c: Caller): Promise<Agent> =>
     boardErrors(() => getAgent(c.name)).catch((err: unknown) => {
       if (err instanceof HttpError && err.status === 404 && !c.viaToken) throw new HttpError(503, `no org agent named ${c.name} in this database: run cli-org import on the server`);
@@ -133,7 +190,8 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
     });
   const noStore = (res: Response): void => void res.setHeader('Cache-Control', 'no-store');
 
-  router.get('/boards', wrap(async (_req, res) => {
+  router.get('/boards', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'read');
     noStore(res);
     const response = { boards: await boardErrors(() => listBoards(caller(res).viewer)) } as unknown as BoardBoardsResponse;
     res.json(response);
@@ -141,6 +199,12 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.get('/cards', wrap(async (req, res) => {
     const q = parseOr400(ListQuery, req.query);
+    if (req.principal?.kind === 'agent') {
+      const ids = q.id?.split(',');
+      const ownOnly = ids && ids.length === 1 && ids[0] === req.principal.cardId;
+      if (ownOnly) checkAgentBoardScope(req, 'read', ids[0]);
+      else checkAgentBoardScope(req, 'read');
+    }
     noStore(res);
     const { id, done_days, area: _a, project: _p, feature: _f, ...rest } = q;
     const ref = await boardErrors(() => trackerRef(q, oldSpelling));
@@ -150,6 +214,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.get('/cards/:id', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'read', id);
     noStore(res);
     const response = await boardErrors(() => getCard(id, caller(res).viewer)) as unknown as BoardCardDetail;
     res.json(response);
@@ -157,6 +222,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   // Create and assign go through the org's verbs: the repo rule and the team mention live there.
   router.post('/cards', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'create');
     const b = parseOr400(NewCardBody, req.body);
     const me = await agentOf(caller(res));
     const ref = await boardErrors(() => trackerRef(b, oldSpelling));
@@ -169,6 +235,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/assign', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'assign', id);
     const b = parseOr400(AssignBody, req.body);
     const me = await agentOf(caller(res));
     if (b.assignee === null) {
@@ -185,6 +252,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // The path keeps its name: the tag is what a card's project chip shows.
   router.post('/cards/:id/project', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'tag', id);
     const b = parseOr400(TagBody, req.body);
     const ref = await boardErrors(() => trackerRef(b, oldSpelling));
     // `area: null` clears both. A project sent without an area is passed on, so the board function refuses it
@@ -197,6 +265,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // Changes requested on a review card: a new round for the builder, the review card parked until it is done.
   router.post('/cards/:id/redo', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'redo', id);
     const b = parseOr400(RedoBody, req.body);
     const me = await agentOf(caller(res));
     const r = await boardErrors(() => redoTask(me, id, b.changes, b.run_id));
@@ -205,12 +274,14 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/comment', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'comment', id);
     const b = parseOr400(CommentBody, req.body);
     res.status(201).json({ comment: await boardErrors(() => commentCard(caller(res).name, id, b.body)) });
   }));
 
   router.post('/cards/:id/move', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'move', id);
     const b = parseOr400(MoveBody, req.body);
     const response = { card: await boardErrors(() => moveCard(caller(res).name, id, b.status, b.note)) } as unknown as BoardCardResponse;
     res.json(response);
@@ -219,6 +290,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // Blocked with its cause as data: `after` (dependency links) or `host` (host-down). Clears itself; see board_reclaim.
   router.post('/cards/:id/block', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'block', id);
     const b = parseOr400(BlockBody, req.body);
     const response = { card: await boardErrors(() => blockCard(caller(res).name, id, { kind: b.kind, reason: b.note, host: b.host, after: b.after })) } as unknown as BoardCardResponse;
     res.json(response);
@@ -226,6 +298,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/link', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'link', id);
     const b = parseOr400(LinkBody, req.body);
     await boardErrors(() => linkCards(caller(res).name, id, b.depends_on));
     res.json({ ok: true });
@@ -233,12 +306,14 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/flags', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'flags', id);
     const b = parseOr400(FlagsBody, req.body);
     const response = { card: await boardErrors(() => flagCard(caller(res).name, id, { shipNow: b.ship_now, needs: b.needs })) } as unknown as BoardCardResponse;
     res.json(response);
   }));
 
   router.post('/claim', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'claim');
     const b = parseOr400(ClaimBody, req.body ?? {});
     const c = caller(res);
     // The owner's session claims as the owner's process (any lane); a token claims as its agent (its own cards, or any with dispatch).
@@ -252,6 +327,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/heartbeat', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'heartbeat', id);
     const b = parseOr400(HeartbeatBody, req.body ?? {});
     const who = caller(res).name;
     let run = await boardErrors(() => heartbeat(who, id, { tokens: b.tokens, turns: b.turns, leaseMinutes: b.lease_minutes }));
@@ -261,6 +337,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/finish', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'finish', id);
     const b = parseOr400(FinishBody, req.body);
     const response = { card: await boardErrors(() => finishCard(caller(res).name, id, { outcome: b.outcome, result: b.result, blockKind: b.block_kind, verification: b.verification, tokens: b.tokens, turns: b.turns, runId: b.run_id })) } as unknown as BoardCardResponse;
     res.json(response);
