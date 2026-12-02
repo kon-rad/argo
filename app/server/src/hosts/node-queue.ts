@@ -9,6 +9,7 @@ import {
   normalizeAgentCommand,
   redactLog,
   type CapabilityMatrixResponse,
+  type CredentialCatalogEntry,
   type CredentialProbeStatus,
   type HostProbePayload,
   type HostRegistry,
@@ -331,6 +332,20 @@ function machineDeclaresCredential(
   return true;
 }
 
+function disabledCredentialRefs(registry: HostRegistry, refs: readonly string[] | undefined): string[] {
+  if (!refs?.length || !registry.credentials?.length) return [];
+  const disabled = new Set(registry.credentials.filter(c => c.enabled === false).map(c => c.id));
+  return refs.filter(ref => disabled.has(ref));
+}
+
+function isCommandDisabled(registry: HostRegistry, commandId: string): boolean {
+  return registry.commands.some(c => c.id === commandId && c.enabled === false);
+}
+
+function isRepoDisabled(registry: HostRegistry, repoId: string): boolean {
+  return registry.repositories?.some(r => r.id === repoId && r.enabled === false) ?? false;
+}
+
 /**
  * Pure preflight evaluation: (persona grants) ∧ (machine declarations) ∧ (node_host_probes).
  */
@@ -358,6 +373,32 @@ export function evaluatePreflight(
       code: 'unknown_command',
       detail: `Command '${query.subtype}' is not registered`,
     });
+    return { ok: false, eligibleHosts: [], blockers };
+  }
+
+  if (query.type === 'command' && isCommandDisabled(registry, query.subtype)) {
+    blockers.push({
+      scope: 'registry',
+      code: 'command_disabled',
+      detail: `command ${query.subtype} is disabled in registry`,
+    });
+  }
+  if (derived.requirements.repo && isRepoDisabled(registry, derived.requirements.repo)) {
+    blockers.push({
+      scope: 'registry',
+      code: 'repository_disabled',
+      detail: `repository ${derived.requirements.repo} is disabled in registry`,
+    });
+  }
+  for (const ref of disabledCredentialRefs(registry, derived.requirements.credentialRefs)) {
+    blockers.push({
+      scope: 'registry',
+      code: 'credential_disabled',
+      detail: `credential ${ref} is disabled in registry`,
+      credentialRef: ref,
+    });
+  }
+  if (blockers.length > 0) {
     return { ok: false, eligibleHosts: [], blockers };
   }
 
@@ -529,6 +570,7 @@ function evaluateHostReadiness(
   health: MachineLiveHealth | undefined,
   requiredTools: readonly string[],
   requiredCredentialRefs: readonly string[],
+  disabled = false,
 ): MatrixHostReadiness {
   const online = health ? health.online : Boolean(probe);
   const freeSlots = Math.max(0, machine.slots - (health?.occupiedSlots ?? 0));
@@ -540,7 +582,9 @@ function evaluateHostReadiness(
   );
 
   let probeStatus: MatrixProbeStatus;
-  if (!online) {
+  if (disabled) {
+    probeStatus = 'disabled';
+  } else if (!online) {
     probeStatus = 'offline';
   } else if (!probe) {
     probeStatus = 'unprobed';
@@ -643,6 +687,9 @@ export function buildCapabilityMatrix(
         return true;
       });
 
+      const entryDisabled = cmdDef?.enabled === false
+        || disabledCredentialRefs(registry, requiredCredentialRefs).length > 0;
+
       entries.push({
         kind: 'command',
         id: cmdGrant.id,
@@ -653,7 +700,7 @@ export function buildCapabilityMatrix(
         requiredCredentialRefs,
         approval: cmdGrant.approval,
         eligibleHosts: candidates.map(m =>
-          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs),
+          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs, entryDisabled),
         ),
       });
     }
@@ -689,6 +736,8 @@ export function buildCapabilityMatrix(
       const requiredTools = [...(matchingEnvs[0]?.tools ?? [])];
       const requiredCredentialRefs = mergeUnique(repoCredRefs, matchingEnvs[0]?.credentialRefs);
 
+      const repoDisabled = isRepoDisabled(registry, repoGrant.repo);
+
       entries.push({
         kind: 'repo',
         id: repoGrant.repo,
@@ -707,7 +756,8 @@ export function buildCapabilityMatrix(
             )
             .map(r => r.credentialRef);
           const machineCreds = mergeUnique(machineRepoCreds, matchingEnvs[0]?.credentialRefs);
-          return evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, machineCreds);
+          const entryDisabled = repoDisabled || disabledCredentialRefs(registry, machineCreds).length > 0;
+          return evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, machineCreds, entryDisabled);
         }),
       });
     }
@@ -729,6 +779,8 @@ export function buildCapabilityMatrix(
         return true;
       });
 
+      const entryDisabled = disabledCredentialRefs(registry, requiredCredentialRefs).length > 0;
+
       entries.push({
         kind: 'task',
         id: vt.taskKind,
@@ -739,7 +791,7 @@ export function buildCapabilityMatrix(
         requiredCredentialRefs,
         approval: 'auto',
         eligibleHosts: candidates.map(m =>
-          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs),
+          evaluateHostReadiness(m, probeLookup(m.id), healthLookup(m.id), requiredTools, requiredCredentialRefs, entryDisabled),
         ),
       });
     }
@@ -757,7 +809,30 @@ export function buildCapabilityMatrix(
     };
   });
 
-  return { revision, personas, machines };
+  const credentials: CredentialCatalogEntry[] = (registry.credentials ?? []).map(cred => {
+    const hosts = registry.machines
+      .filter(
+        m =>
+          Boolean(m.credentialRefs?.includes(cred.id))
+          || Boolean(m.repositories?.some(r => r.credentialRef === cred.id))
+          || probeLookup(m.id)?.credentials?.[cred.id] !== undefined,
+      )
+      .map(m => ({
+        id: m.id,
+        status: probeLookup(m.id)?.credentials?.[cred.id] ?? ('unprobed' as const),
+      }));
+    return {
+      id: cred.id,
+      enabled: cred.enabled,
+      kind: cred.kind,
+      ...(cred.account !== undefined ? { account: cred.account } : {}),
+      ...(cred.channels !== undefined ? { channels: [...cred.channels] } : {}),
+      ...(cred.description !== undefined ? { description: cred.description } : {}),
+      hosts,
+    };
+  });
+
+  return { revision, personas, machines, credentials };
 }
 
 function machineSatisfiesJob(
@@ -947,6 +1022,16 @@ export class NodeQueueService {
     const derived = deriveRequirements(registry, input.type, input.subtype, input.requirements);
     if (input.type === 'command' && derived.commandMissing) {
       throw new HostServiceError(400, `Command '${input.subtype}' is not registered`);
+    }
+    if (input.type === 'command' && isCommandDisabled(registry, input.subtype)) {
+      throw new HostServiceError(403, `command ${input.subtype} is disabled in registry`);
+    }
+    if (derived.requirements.repo && isRepoDisabled(registry, derived.requirements.repo)) {
+      throw new HostServiceError(403, `repository ${derived.requirements.repo} is disabled in registry`);
+    }
+    const disabledCreds = disabledCredentialRefs(registry, derived.requirements.credentialRefs);
+    if (disabledCreds.length > 0) {
+      throw new HostServiceError(403, `credential ${disabledCreds[0]} is disabled in registry`);
     }
 
     const personaId = actor.kind === 'agent' ? actor.id : input.persona;
@@ -1304,6 +1389,20 @@ export class NodeQueueService {
       }
 
       const chosen = candidatesRes.rows.find(job => {
+        if (job.type === 'command' && isCommandDisabled(registry, job.subtype)) return false;
+        if (job.requirements?.repo && isRepoDisabled(registry, job.requirements.repo)) return false;
+        const cmdForJob = job.type === 'command'
+          ? registry.commands.find(c => c.id === job.subtype)
+          : undefined;
+        const repoCredsForJob = job.requirements?.repo
+          ? (machine.repositories ?? []).filter(r => r.repo === job.requirements.repo).map(r => r.credentialRef)
+          : [];
+        const allJobCredRefs = mergeUnique(
+          job.requirements?.credentialRefs,
+          cmdForJob?.requiredCredentialRefs,
+          repoCredsForJob,
+        );
+        if (disabledCredentialRefs(registry, allJobCredRefs).length > 0) return false;
         if (!machineSatisfiesJob(machine, currentProbe, job)) return false;
         if (effectiveMaxPayloadBytes !== undefined) {
           const payloadBytes = Buffer.byteLength(JSON.stringify(job.payload ?? {}), 'utf8');

@@ -12,6 +12,10 @@ export function registrySnapshot(input: HostRegistry) {
   registry.agents?.sort(compareIds);
   registry.repositories?.sort(compareIds);
   registry.environmentProfiles?.sort(compareIds);
+  registry.credentials?.sort(compareIds);
+  for (const cred of registry.credentials ?? []) {
+    cred.channels?.sort();
+  }
   for (const command of registry.commands) {
     command.requiredCredentialRefs?.sort();
   }

@@ -148,6 +148,13 @@ function Badge({ tone, children, title }: { tone: string; children: string; titl
 }
 
 function HostReadinessBadge({ host }: { host: MatrixHostReadiness }) {
+  if (host.probeStatus === 'disabled') {
+    return (
+      <Badge tone="border-[var(--rule)] text-[var(--ink-dim)] line-through" title="Command, repository, or required credential is disabled in registry">
+        {`${host.machineId} (disabled)`}
+      </Badge>
+    );
+  }
   if (host.probeStatus === 'ready') {
     return (
       <Badge tone="border-emerald-600 text-emerald-700" title={`${host.freeSlots} of ${host.slots} slots free`}>
@@ -397,6 +404,7 @@ export default function Hosts() {
 
   const personas = matrix.data?.personas ?? [];
   const machines = matrix.data?.machines ?? [];
+  const credentials = matrix.data?.credentials ?? [];
   const commands = catalog.data?.commands ?? [];
 
   const matrixRows = useMemo(() => {
@@ -704,6 +712,78 @@ export default function Hosts() {
                           </span>
                         ) : (
                           <span className="text-xs text-amber-700">No agent granted</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </DataTable>
+            )}
+          </section>
+
+          <section aria-labelledby="credentials-catalog-h" className="space-y-2">
+            <h2 id="credentials-catalog-h" className="text-sm font-semibold">Credentials &amp; Accounts</h2>
+            {matrix.isError && <p role="alert" className="text-sm text-red-700">Could not load credentials catalog.</p>}
+            {matrix.data && credentials.length === 0 && (
+              <p className="text-sm text-[var(--ink-dim)]">
+                No credentials catalog entries are configured in .agents/org/config/credentials.yaml.
+              </p>
+            )}
+            {credentials.length > 0 && (
+              <DataTable label="Credentials and accounts" phone="scroll" className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-[var(--ink-dim)]">
+                    <th>Credential</th>
+                    <th>Kind</th>
+                    <th>Account</th>
+                    <th>Channels</th>
+                    <th>Status</th>
+                    <th>Host Probes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {credentials.map(cred => (
+                    <tr key={cred.id} className="align-top" data-testid={`credential-${cred.id}`}>
+                      <td>
+                        <span className="font-mono">{cred.id}</span>
+                        {cred.description && (
+                          <div className="text-xs text-[var(--ink-dim)]">{cred.description}</div>
+                        )}
+                      </td>
+                      <td className="font-mono text-xs">{cred.kind}</td>
+                      <td className="font-mono text-xs">{cred.account ?? '—'}</td>
+                      <td>
+                        {cred.channels && cred.channels.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {cred.channels.map(ch => (
+                              <span key={ch} className={`${chip} border-[var(--rule)] font-mono`}>{ch}</span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[var(--ink-dim)]">—</span>
+                        )}
+                      </td>
+                      <td>
+                        <Badge tone={cred.enabled ? 'border-emerald-600 text-emerald-700' : 'border-red-600 text-red-700'}>
+                          {cred.enabled ? 'Active' : 'Disabled'}
+                        </Badge>
+                      </td>
+                      <td>
+                        {cred.hosts.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {cred.hosts.map(h => (
+                              <Badge
+                                key={h.id}
+                                tone={h.status === 'unprobed'
+                                  ? 'border-[var(--rule)] text-[var(--ink-dim)]'
+                                  : (CRED_TONE[h.status] ?? 'border-[var(--rule)]')}
+                              >
+                                {`${h.id}: ${h.status}`}
+                              </Badge>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[var(--ink-dim)]">—</span>
                         )}
                       </td>
                     </tr>
