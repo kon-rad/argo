@@ -43,11 +43,16 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
       const id = name.slice(0, -5);
       if (kind === 'agents') {
         if (!AGENT_POLICY_KEYS.some(key => key in data)) return null;
+        const repos = Array.isArray(data.repos)
+          ? data.repos.map(entry => (typeof entry === 'string'
+              ? { repo: entry, operations: ['read', 'push', 'pull-request'] }
+              : entry))
+          : data.repos;
         return {
           id,
           commands: 'host_commands' in data ? data.host_commands : [],
           ...('github_identity' in data ? { githubIdentity: data.github_identity } : {}),
-          ...('repos' in data ? { repos: data.repos } : {}),
+          ...('repos' in data ? { repos } : {}),
           ...('environments' in data ? { environments: data.environments } : {}),
           ...('credentialRefs' in data ? { credentialRefs: data.credentialRefs } : {}),
           ...('vaultReadRoots' in data ? { vaultReadRoots: data.vaultReadRoots } : {}),
