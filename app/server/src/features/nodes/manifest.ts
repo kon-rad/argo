@@ -10,7 +10,7 @@ export default defineFeature({
     { command: 'host', entry: 'cli-host.js', summary: "enroll, install, start, drain and revoke this machine's host worker" },
     { command: 'host-command', entry: 'cli-host-command.js', summary: 'list, describe, submit and read host commands as the owner or an agent' },
   ],
-  nav: [{ section: 'Work', label: 'Commands', path: '/commands' }],
+  nav: [{ section: 'Work', label: 'Hosts', path: '/hosts' }],
   timers: [],
   wrappers: [],
   env: ['SECONDBRAIN_HOST_TOKEN'],

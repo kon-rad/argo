@@ -33,12 +33,12 @@ type KindEntry = {
 
 /**
  * The supported combinations. A contract naming anything outside its kind's row is refused before any
- * preparation. `vault-write` is defined so the contract is reviewable; no worker prepares it.
+ * preparation.
  */
 export const TASK_KINDS = {
-  research: { version: 1, workTypes: ['research'], status: 'executable', harnesses: ['codex'], workspaces: ['temp-readonly'], vault: 'read' },
+  research: { version: 1, workTypes: ['research'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['temp-readonly'], vault: 'read' },
   coding: { version: 1, workTypes: ['coding'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['git-worktree'], vault: 'none' },
-  'vault-write': { version: 1, workTypes: ['writing', 'ops'], status: 'defined', harnesses: ['codex'], workspaces: ['scoped-vault'], vault: 'read-write' },
+  'vault-write': { version: 1, workTypes: ['writing', 'ops'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['scoped-vault'], vault: 'read-write' },
 } as const satisfies Record<string, KindEntry>;
 export type TaskKind = keyof typeof TASK_KINDS;
 export const TASK_KIND_IDS = Object.keys(TASK_KINDS) as [TaskKind, ...TaskKind[]];

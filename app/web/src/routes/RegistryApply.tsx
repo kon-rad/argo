@@ -25,7 +25,10 @@ export default function RegistryApply() {
   const preview = useMutation({ mutationFn: () => request<Preview>('/host-pilot/registry/preview', undefined, json('POST', {})) });
   const apply = useMutation({
     mutationFn: (p: Preview) => request<{ revision: string }>('/host-pilot/registry/apply', undefined, json('POST', { baseRevision: p.baseRevision, revision: p.revision })),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['host-commands'] }); },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['host-commands'] });
+      void qc.invalidateQueries({ queryKey: ['nodes-matrix'] });
+    },
   });
   const plan = preview.data;
   const error = (preview.error ?? apply.error) as Error | null;

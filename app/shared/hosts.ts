@@ -246,6 +246,70 @@ export const nodeFailurePhase = z.enum([
 ]);
 export type NodeFailurePhase = z.infer<typeof nodeFailurePhase>;
 
+export type MatrixProbeStatus = 'ready' | 'missing_credentials' | 'missing_tools' | 'offline' | 'unprobed';
+
+export interface MatrixHostReadiness {
+  machineId: string;
+  online: boolean;
+  slots: number;
+  freeSlots: number;
+  probeStatus: MatrixProbeStatus;
+  missingCredentials: string[];
+  missingTools: string[];
+}
+
+export interface MatrixWorkEntry {
+  kind: 'command' | 'repo' | 'task';
+  id: string;
+  label: string;
+  scope: string | null;
+  environment: string | null;
+  requiredTools: string[];
+  requiredCredentialRefs: string[];
+  approval: 'auto' | 'owner-required';
+  eligibleHosts: MatrixHostReadiness[];
+}
+
+export interface MatrixPersonaRow {
+  id: string;
+  githubIdentity: string | null;
+  repos: { repo: string; operations: string[] }[];
+  environments: string[];
+  credentialRefs: string[];
+  vaultReadRoots: string[];
+  vaultWriteRoots: string[];
+  commands: { id: string; approval: 'auto' | 'owner-required' }[];
+  entries: MatrixWorkEntry[];
+}
+
+export interface MatrixMachineRow {
+  id: string;
+  enabled: boolean;
+  online: boolean;
+  slots: number;
+  freeSlots: number;
+  lastSeen: string | null;
+  ramGiB: number | null;
+  runtimes: string[];
+  taskKinds: string[];
+  environments: string[];
+  commands: string[];
+  tools: string[];
+  credentialRefs: string[];
+  probe: {
+    registryRevision: string;
+    probedAt: string;
+    tools: Record<string, ToolProbeStatus>;
+    credentials: Record<string, CredentialProbeStatus>;
+  } | null;
+}
+
+export interface CapabilityMatrixResponse {
+  revision: string | null;
+  personas: MatrixPersonaRow[];
+  machines: MatrixMachineRow[];
+}
+
 export type HostAvailability = 'unconfigured' | 'offline' | 'busy' | 'available';
 export type DiscoveredCommand = z.infer<typeof commandDefinition> & {
   permitted: true; availability: HostAvailability;

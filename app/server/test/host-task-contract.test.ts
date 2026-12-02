@@ -48,7 +48,7 @@ describe('supported combinations', () => {
 
   it.each([
     ['an undefined kind revision', { kindVersion: 2 }, /version 1, not 2/],
-    ['a harness the kind does not run on', { harness: { runtime: 'claude-code' } }, /does not run on claude-code/],
+    ['a harness the kind does not run on', { harness: { runtime: 'hermes' } }, /does not run on hermes/],
     ['a workspace the kind does not use', { workspace: { type: 'git-worktree' } }, /does not use a git-worktree/],
     ['a write root on a read-only kind', { vault: { read: [], write: ['Areas/example'] } }, /may not write the vault/],
   ])('refuses %s before any preparation', (_name, over, message) => {
@@ -63,13 +63,15 @@ describe('supported combinations', () => {
     expect(contractProblems({ ...coding, repository: 'engine', harness: { runtime: 'hermes' } }).join()).toMatch(/does not run on hermes/);
   });
 
-  it('refuses kinds that are defined but not executable', () => {
-    const writing = parsed({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
-    expect(contractProblems(writing).join()).toMatch(/no worker executes it/);
+  it('accepts vault-write when a write root is provided and refuses it without one', () => {
+    const writing = parsed({ kind: 'vault-write', harness: { runtime: 'claude-code' }, workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
+    expect(contractProblems(writing)).toEqual([]);
+    const emptyWrite = parsed({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: [] } });
+    expect(contractProblems(emptyWrite).join()).toMatch(/needs at least one write root/);
   });
 
-  it('only the research and coding kinds are executable today', () => {
-    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['research', 'coding']);
+  it('research, coding, and vault-write kinds are executable today', () => {
+    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['research', 'coding', 'vault-write']);
   });
 });
 
@@ -83,7 +85,7 @@ describe('registry validation', () => {
 
   it('rejects registries with unknown profiles or an unsupported kind and runtime pairing', () => {
     expect(hostRegistry.safeParse(registry({ environments: ['missing'] })).success).toBe(false);
-    expect(hostRegistry.safeParse(registry({ runtimes: ['claude-code'] })).success).toBe(false);
+    expect(hostRegistry.safeParse(registry({ runtimes: ['hermes'] })).success).toBe(false);
     expect(hostRegistry.safeParse(registry({ taskKinds: ['teleport'] })).success).toBe(false);
     expect(hostRegistry.safeParse({ ...registry(), environmentProfiles: [{ id: 'a' }, { id: 'a' }] }).success).toBe(false);
   });

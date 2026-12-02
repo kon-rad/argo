@@ -286,6 +286,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   agent.all('/tickets/:card/decision', denyAgentAdmin);
   agent.all('/tickets/:card/cancel', denyAgentAdmin);
   agent.all('/items/:id/decision', denyAgentAdmin);
+  agent.all('/matrix', denyAgentAdmin);
   host.use(mapError);
 
   const owner = Router();
@@ -349,6 +350,18 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       new NodeQueueService(db).recordDecision(itemId, input.decision, 'owner', input.note, input.attemptId),
     );
     res.set('Cache-Control', 'no-store').json(result);
+  });
+  owner.get('/matrix', async (_req, res) => {
+    try {
+      const matrix = await current((service, db) => new NodeQueueService(db).getCapabilityMatrix(service.policy));
+      res.set('Cache-Control', 'no-store').json(matrix);
+    } catch (error) {
+      if (error instanceof HostServiceError && error.status === 503) {
+        res.set('Cache-Control', 'no-store').json({ revision: null, personas: [], machines: [] });
+        return;
+      }
+      throw error;
+    }
   });
   function commandRoutes(router: Router, isAgent: boolean) {
     function scoped<T>(req: Request, run: (service: HostService, db: PoolClient, who?: AgentCaller, principal?: import('../../auth/principal.js').AgentPrincipal) => Promise<T>) {

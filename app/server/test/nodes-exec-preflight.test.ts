@@ -318,6 +318,10 @@ class InMemoryNodeQueueDb implements QueryableDb {
       return { rows: [], rowCount: 1 };
     }
 
+    if (sql.startsWith('DELETE FROM node_write_locks WHERE workspace_id = $1 AND attempt_id = $2')) {
+      return { rows: [], rowCount: 0 };
+    }
+
     throw new Error(`Unhandled query in InMemoryNodeQueueDb: ${sql}`);
   }
 }
