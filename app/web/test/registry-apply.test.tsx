@@ -32,7 +32,7 @@ describe('Registry apply', () => {
     expect(calls.some(c => c.url.endsWith('/registry/apply'))).toBe(false);
     fireEvent.click(screen.getByText('Apply 2 changes'));
     await screen.findByText(/Machines can now pair/);
-    expect(calls.at(-1)).toEqual({ url: '/api/host-pilot/registry/apply', body: { baseRevision: null, revision: 'r'.repeat(64) } });
+    expect(calls.at(-1)).toEqual({ url: '/api/nodes/registry/apply', body: { baseRevision: null, revision: 'r'.repeat(64) } });
   });
   it('offers no apply when nothing changed', async () => {
     mount({ ...PLAN, baseRevision: 'b'.repeat(64), changes: [] });

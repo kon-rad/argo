@@ -12,15 +12,15 @@ type Lookup = { machine: string; approved: boolean };
 export default function HostPair() {
   const [params] = useSearchParams();
   const [code, setCode] = useState(params.get('code') ?? '');
-  const lookup = useMutation({ mutationFn: () => request<Lookup>('/host-pilot/pair/lookup', undefined, json('POST', { code })) });
-  const approve = useMutation({ mutationFn: () => request<{ machine: string }>('/host-pilot/pair/approve', undefined, json('POST', { code })) });
+  const lookup = useMutation({ mutationFn: () => request<Lookup>('/nodes/pair/lookup', undefined, json('POST', { code })) });
+  const approve = useMutation({ mutationFn: () => request<{ machine: string }>('/nodes/pair/approve', undefined, json('POST', { code })) });
   const error = (lookup.error ?? approve.error) as Error | null;
   const found = lookup.data;
   return (
     <div className="mx-auto max-w-md space-y-4 p-4">
       <h1 className="text-xl font-semibold">Pair a machine</h1>
       <p className="text-sm text-[var(--ink-dim)]">
-        Run <span className="font-mono">secondbrain host pair &lt;origin&gt; &lt;machine&gt;</span> on the machine, then enter the code it prints.
+        Run <span className="font-mono">exoc node pair &lt;origin&gt; &lt;machine&gt;</span> on the machine, then enter the code it prints.
         Approve only if the code here matches the one in that terminal.
       </p>
       <form className="flex gap-2" onSubmit={e => { e.preventDefault(); approve.reset(); lookup.mutate(); }}>

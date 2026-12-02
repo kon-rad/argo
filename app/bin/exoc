@@ -29,6 +29,9 @@ Usage:
   exoc memory <verb> [args...]   Shared memory recall, remember, and retire commands
   exoc usage <verb> [args...]    Usage ledger push, status, run, and install commands
   exoc help                      Show this help message
+
+Credentials:
+  Uses SECONDBRAIN_AGENT_TOKEN (hca_) inside runs, or ~/.secondbrain/node/node.json (sbn_) on paired hosts.
 USAGE
 }
 
