@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { revokeAttemptTokens, revokeHostTokens } from '../auth/principal.js';
 import { requireInput } from './artifacts.js';
 import { discover, permitted, type AgentCaller } from './agent-authority.js';
 import { commandRevision, registrySnapshot } from './revisions.js';
@@ -47,6 +48,7 @@ export async function revokeHost(pool: Pool, machine: string, client?: PoolClien
     await db.query('DELETE FROM hc_enroll WHERE machine=$1', [machine]);
     await db.query('DELETE FROM hc_pair WHERE machine=$1', [machine]);
     await db.query('DELETE FROM hc_tokens WHERE machine=$1', [machine]);
+    await revokeHostTokens(db, machine);
   });
 }
 
@@ -196,8 +198,18 @@ export class HostService {
   }
 
   async authenticate(token: string): Promise<string> {
+    const hash = digest(token);
+    try {
+      const cred = await this.db.query<{ machine_id: string }>(
+        'SELECT machine_id FROM node_credentials WHERE token_hash=$1 AND revoked_at IS NULL FOR SHARE',
+        [hash],
+      );
+      if (cred.rows[0]) return cred.rows[0].machine_id;
+    } catch (err) {
+      if ((err as { code?: string })?.code !== '42P01') throw err;
+    }
     const { rows } = await this.db.query<{machine: string}>(
-      'SELECT machine FROM hc_tokens WHERE token_hash=$1 FOR SHARE', [digest(token)]);
+      'SELECT machine FROM hc_tokens WHERE token_hash=$1 FOR SHARE', [hash]);
     if (!rows[0]) throw new HostServiceError(401, 'Invalid host token');
     return rows[0].machine;
   }
@@ -332,5 +344,6 @@ export class HostService {
         OR (state='unknown' AND (pid IS NOT NULL OR $4 IN ('failed','unknown'))) OR (state=$4 AND result=$5::jsonb))`,
     [attempt, generation, machine, outcome, JSON.stringify(result.data)]);
     if (!update.rowCount) throw new HostServiceError(409, 'Result does not match the active lease');
+    await revokeAttemptTokens(this.db, attempt);
   }
 }

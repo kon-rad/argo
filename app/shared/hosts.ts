@@ -71,6 +71,7 @@ export const machineDefinition = z.strictObject({
     .refine(rows => unique(rows.map(row => JSON.stringify([row.repo, row.githubIdentity.toLowerCase()]))),
       'duplicate repository identity mapping').optional(),
   allowAgentSessions: z.boolean().optional(),
+  ownerWorkstation: z.boolean().optional(),
   // Ticket execution. Absent means the machine serves no worker-owned tickets.
   runtimes: z.array(z.enum(RUNTIMES)).refine(unique, 'duplicate runtime').optional(),
   taskKinds: z.array(z.enum(Object.keys(TASK_KINDS) as [string, ...string[]])).refine(unique, 'duplicate task kind').optional(),
@@ -171,7 +172,7 @@ export type HostCommandHistoryEntry = {
 };
 
 const secretPatterns: [RegExp, (match: string) => string][] = [
-  [/\b(?:hca|sbb)_[A-Za-z0-9_-]{8,}/g, () => '[redacted]'],
+  [/\b(?:hca|sbb|sbn)_[A-Za-z0-9_-]{8,}/g, () => '[redacted]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, () => 'Bearer [redacted]'],
   [/\b(?:__Host-)?sb_session=[^\s;]+/g, () => 'sb_session=[redacted]'],
   [/(?:authorization|cookie|password|secret|token)\s*[:=]\s*\S+/gi, match => match.split(/[:=]/)[0] + '=[redacted]'],
