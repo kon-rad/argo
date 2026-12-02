@@ -2,7 +2,7 @@ import { Router, raw, type ErrorRequestHandler, type Request } from 'express';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { readMediaObject } from '../../hosts/artifact-objects.js';
-import { agentCommandIds, artifactMaxBytes, artifactRef } from '@secondbrain/contracts/hosts';
+import { agentCommandIds, artifactMaxBytes, artifactRef, hostProbePayload } from '@secondbrain/contracts/hosts';
 import { storeInput, storeOutput, resultContent, leasedInputContent } from '../../hosts/artifacts.js';
 import { discover, exchangeGrant, history, permitted, readGrant, type AgentCaller } from '../../hosts/agent-authority.js';
 import { registrySnapshot } from '../../hosts/revisions.js';
@@ -13,6 +13,13 @@ import { TicketService } from '../../hosts/tickets.js';
 import { taskContractRequest } from '@secondbrain/contracts/tasks';
 import { readHostRegistry } from '../../hosts/config.js';
 import { hostCommandStatus, HostService, HostServiceError, revokeHost } from '../../hosts/service.js';
+import {
+  enqueueNodeItemSchema,
+  nodeDecisionSchema,
+  nodeFinishSchema,
+  nodeHeartbeatSchema,
+  NodeQueueService,
+} from '../../hosts/node-queue.js';
 import {
   authenticateAgentToken,
   hasAgentScope,
@@ -28,6 +35,21 @@ const pairStart = z.strictObject({ machine: z.string().min(1).max(128) });
 const pairPoll = z.strictObject({ deviceCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const pairCode = z.strictObject({ code: z.string().min(4).max(16) });
 const attemptIdParam = z.string().min(1).max(128);
+const itemIdParam = z.string().min(1).max(128);
+const unifiedPollBody = z.strictObject({
+  protocol: z.literal('v1').optional(),
+  probes: hostProbePayload.optional(),
+});
+const preflightQuerySchema = z.strictObject({
+  persona: z.string().min(1).max(128).optional(),
+  type: z.string().min(1).max(64).default('command'),
+  subtype: z.string().min(1).max(128),
+  repo: z.string().min(1).max(128).optional(),
+  environment: z.string().min(1).max(128).optional(),
+  targetMachine: z.string().min(1).max(128).optional(),
+  capabilities: z.string().optional(),
+  credentialRefs: z.string().optional(),
+});
 const mintAgentTokenBody = z.strictObject({
   persona: z.string().min(1).max(128).optional(),
   scopes: z.strictObject({
@@ -106,10 +128,16 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   for (const action of ['poll', 'start', 'finish'] as const) {
     host.post('/' + action, async (req, res) => {
       const token = hostToken(req);
-      const response = await current(async service => {
+      const response = await current(async (service, db) => {
         const machine = await service.authenticate(token);
         if (action === 'poll') {
-          const input = parseOr400(z.strictObject({ protocol: z.literal(2).optional() }), req.body);
+          const body = (req.body ?? {}) as Record<string, unknown>;
+          if (body.protocol === 'v1' || 'probes' in body) {
+            const input = parseOr400(unifiedPollBody, body);
+            const queue = new NodeQueueService(db);
+            return { item: await queue.pollNext(machine, service.policy, input.probes) };
+          }
+          const input = parseOr400(z.strictObject({ protocol: z.literal(2).optional() }), body);
           return { lease: await service.poll(machine, input.protocol) };
         }
         if (action === 'start') return service.start(machine, req.body);
@@ -121,6 +149,42 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       else res.sendStatus(204);
     });
   }
+  host.post('/queue/poll', async (req, res) => {
+    const token = hostToken(req);
+    const input = parseOr400(unifiedPollBody, req.body ?? {});
+    const item = await current(async (service, db) => {
+      const machine = await service.authenticate(token);
+      return new NodeQueueService(db).pollNext(machine, service.policy, input.probes);
+    });
+    res.set('Cache-Control', 'no-store').json({ item });
+  });
+  host.post('/attempts/:id/heartbeat', async (req, res) => {
+    const token = hostToken(req);
+    const attemptId = parseOr400(attemptIdParam, req.params.id);
+    const input = parseOr400(nodeHeartbeatSchema, req.body);
+    const reply = await current(async (service, db) => {
+      const machine = await service.authenticate(token);
+      return new NodeQueueService(db).heartbeat(attemptId, machine, input.generation, input.logs, input.extendSeconds);
+    });
+    res.set('Cache-Control', 'no-store').json(reply);
+  });
+  host.post('/attempts/:id/finish', async (req, res) => {
+    const token = hostToken(req);
+    const attemptId = parseOr400(attemptIdParam, req.params.id);
+    const input = parseOr400(nodeFinishSchema, req.body);
+    const reply = await current(async (service, db) => {
+      const machine = await service.authenticate(token);
+      return new NodeQueueService(db).finish(
+        attemptId,
+        machine,
+        input.generation,
+        input.outcome,
+        input.result ?? null,
+        input.failurePhase ?? null,
+      );
+    });
+    res.set('Cache-Control', 'no-store').json(reply);
+  });
   // Ticket execution: the same machine credential, a separate lease and receipt protocol (docs/host-task-contracts.md).
   const tickets = <T>(token: string, action: (service: TicketService, machine: string) => Promise<T>) =>
     current(async (service, db) => action(new TicketService(pool, service.policy, db), await service.authenticate(token)));
@@ -221,6 +285,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   agent.all('/tickets/contracts', denyAgentAdmin);
   agent.all('/tickets/:card/decision', denyAgentAdmin);
   agent.all('/tickets/:card/cancel', denyAgentAdmin);
+  agent.all('/items/:id/decision', denyAgentAdmin);
   host.use(mapError);
 
   const owner = Router();
@@ -276,6 +341,14 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     const { machine } = parseOr400(machineInput, req.body);
     await revokeHost(pool, machine);
     res.sendStatus(204);
+  });
+  owner.post('/items/:id/decision', async (req, res) => {
+    const itemId = parseOr400(itemIdParam, req.params.id);
+    const input = parseOr400(nodeDecisionSchema, req.body);
+    const result = await current((_service, db) =>
+      new NodeQueueService(db).recordDecision(itemId, input.decision, 'owner', input.note, input.attemptId),
+    );
+    res.set('Cache-Control', 'no-store').json(result);
   });
   function commandRoutes(router: Router, isAgent: boolean) {
     function scoped<T>(req: Request, run: (service: HostService, db: PoolClient, who?: AgentCaller, principal?: import('../../auth/principal.js').AgentPrincipal) => Promise<T>) {
@@ -375,6 +448,60 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       // Owner history remains readable across registry upgrades.
       const result = isAgent ? await scoped(req, (service, db, who) => access(db, service, req.params.id, who))
         : await hostCommandStatus(pool, req.params.id, null);
+      res.set('Cache-Control', 'no-store').json(result);
+    });
+    router.post('/items', async (req, res) => {
+      const input = parseOr400(enqueueNodeItemSchema, req.body);
+      const created = await scoped(req, async (service, db, who, principal) => {
+        if (isAgent) {
+          if (!principal && !who) throw new HttpError(401, 'Agent token required');
+          const persona = principal?.persona ?? who!.agent;
+          if (principal && input.type === 'command' && !hasAgentScope(principal, 'commands', input.subtype, input.subtype)) {
+            throw new HttpError(403, 'Command not granted to this agent token');
+          }
+          return new NodeQueueService(db).enqueueItem(
+            { kind: 'agent', id: persona, hostId: principal?.hostId ?? null },
+            input,
+            service.policy,
+          );
+        }
+        return new NodeQueueService(db).enqueueItem({ kind: 'owner', id: 'owner' }, input, service.policy);
+      });
+      res.set('Cache-Control', 'no-store').status(201).json(created);
+    });
+    router.get('/items', async (req, res) => {
+      const filter = z.string().max(128).optional();
+      const filters = parseOr400(z.strictObject({ state: filter, type: filter, subtype: filter, cardId: filter }), req.query);
+      const items = await scoped(req, (_service, db) => new NodeQueueService(db).listItems(filters));
+      res.set('Cache-Control', 'no-store').json({ items });
+    });
+    router.get('/items/:id', async (req, res) => {
+      const itemId = parseOr400(itemIdParam, req.params.id);
+      const detail = await scoped(req, (_service, db) => new NodeQueueService(db).getItem(itemId));
+      res.set('Cache-Control', 'no-store').json(detail);
+    });
+    router.post('/items/:id/cancel', async (req, res) => {
+      const itemId = parseOr400(itemIdParam, req.params.id);
+      const result = await scoped(req, (_service, db, who, principal) =>
+        new NodeQueueService(db).cancelItem(itemId, principal?.persona ?? who?.agent ?? 'owner'),
+      );
+      res.set('Cache-Control', 'no-store').json(result);
+    });
+    router.get('/preflight', async (req, res) => {
+      const parsed = parseOr400(preflightQuerySchema, req.query);
+      const splitList = (v?: string) => (v ? v.split(',').map(s => s.trim()).filter(Boolean) : undefined);
+      const result = await scoped(req, (service, db, who, principal) =>
+        new NodeQueueService(db).preflightWithDb(service.policy, {
+          persona: parsed.persona ?? principal?.persona ?? who?.agent,
+          type: parsed.type,
+          subtype: parsed.subtype,
+          repo: parsed.repo,
+          environment: parsed.environment,
+          targetMachine: parsed.targetMachine,
+          capabilities: splitList(parsed.capabilities),
+          credentialRefs: splitList(parsed.credentialRefs),
+        }),
+      );
       res.set('Cache-Control', 'no-store').json(result);
     });
   }
