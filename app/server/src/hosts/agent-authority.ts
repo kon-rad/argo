@@ -73,7 +73,7 @@ export async function discover(db: DB, registry: HostRegistry, who?: AgentCaller
       hosts.some(h=>h.online)?'busy':'offline';
     const grantedTo = who ? undefined : (registry.agents ?? []).filter(a => agentCommandIds(a).includes(command.id)).map(a => a.id);
     return {...command, permitted:true,availability,hosts,...(grantedTo?{grantedTo}:{}),
-      inputSchema:{oneOf:[{required:['text'],properties:{text:{type:'string',maxLength:65536}}},
+      inputSchema: command.inputSchema ?? {oneOf:[{required:['text'],properties:{text:{type:'string',maxLength:65536}}},
         {required:['input'], properties:{input:{type:'object',required:['id','sha256','bytes']}}}]},
       outputSchema:{type:'object',properties:{count:{type:'integer',minimum:0},output:{type:'object',required:['id','sha256','bytes']}}}};
   });

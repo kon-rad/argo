@@ -150,7 +150,7 @@ export default function HostCommands() {
             <tbody>
               {commands.map((c) => (
                 <tr key={c.id} data-testid={`command-${c.id}`}>
-                  <td><span className="font-mono">{c.id}</span><div className="text-xs text-[var(--ink-dim)]">{c.handler}</div></td>
+                  <td><span className="font-mono">{c.id}</span><div className="text-xs text-[var(--ink-dim)]">{c.handler ?? (c.executor?.kind === 'exec' ? 'exec' : c.executor?.handler ?? 'command')}</div></td>
                   <td><Badge tone={AVAILABILITY[c.availability].tone} title={AVAILABILITY[c.availability].hint}>{AVAILABILITY[c.availability].label}</Badge></td>
                   <td><Hosts command={c} /></td>
                   <td><Grants command={c} /></td>

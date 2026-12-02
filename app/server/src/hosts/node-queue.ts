@@ -1,0 +1,1042 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { z } from 'zod';
+import {
+  hostProbePayload,
+  nodeAttemptOutcome,
+  nodeFailurePhase,
+  normalizeAgentCommand,
+  redactLog,
+  type CredentialProbeStatus,
+  type HostProbePayload,
+  type HostRegistry,
+  type NodeAttemptOutcome,
+  type NodeFailurePhase,
+  type ToolProbeStatus,
+} from '@secondbrain/contracts/hosts';
+import {
+  revokeAttemptTokens,
+  TERMINAL_ATTEMPT_STATES,
+  type QueryableDb,
+} from '../auth/principal.js';
+import { registrySnapshot } from './revisions.js';
+import { HostServiceError } from './service.js';
+
+const DEFAULT_WORKSPACE_ID = 'default';
+const DEFAULT_LEASE_SECONDS = 300;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000;
+
+export const nodeItemRequirementsSchema = z.strictObject({
+  runtime: z.string().min(1).max(64).optional(),
+  model: z.string().min(1).max(128).optional(),
+  environment: z.string().min(1).max(128).optional(),
+  capabilities: z.array(z.string().min(1).max(128)).optional(),
+  credentialRefs: z.array(z.string().min(1).max(128)).optional(),
+  minRamGiB: z.number().positive().optional(),
+  repo: z.string().min(1).max(128).optional(),
+});
+export type NodeItemRequirements = z.infer<typeof nodeItemRequirementsSchema>;
+
+export const enqueueNodeItemSchema = z.strictObject({
+  type: z.string().min(1).max(64),
+  subtype: z.string().min(1).max(128),
+  schemaVersion: z.number().int().positive().default(1),
+  idempotencyKey: z.string().min(1).max(256),
+  cardId: z.string().min(1).max(128).nullable().optional(),
+  targetMachine: z.string().min(1).max(128).nullable().optional(),
+  persona: z.string().min(1).max(128).optional(),
+  requirements: nodeItemRequirementsSchema.optional(),
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+export type EnqueueNodeItemInput = z.input<typeof enqueueNodeItemSchema>;
+
+export const nodeDecisionSchema = z.strictObject({
+  decision: z.enum(['approved', 'rejected']),
+  note: z.string().max(2000).optional(),
+  attemptId: z.string().min(1).max(128).optional(),
+});
+
+export const nodeHeartbeatSchema = z.strictObject({
+  generation: z.number().int().positive(),
+  logs: z.array(z.string().max(2000)).max(200).optional(),
+  extendSeconds: z.number().int().min(30).max(3600).optional(),
+});
+
+export const nodeFinishSchema = z.strictObject({
+  generation: z.number().int().positive(),
+  outcome: nodeAttemptOutcome,
+  failurePhase: nodeFailurePhase.nullable().optional(),
+  result: z.record(z.string(), z.unknown()).nullable().optional(),
+});
+
+export interface NodeActor {
+  kind: 'owner' | 'board' | 'host' | 'agent' | 'cron';
+  id: string;
+  hostId?: string | null;
+}
+
+export interface HostProbeRecord {
+  machineId: string;
+  registryRevision: string;
+  tools: Record<string, ToolProbeStatus>;
+  credentials: Record<string, CredentialProbeStatus>;
+  probedAt: string;
+}
+
+export interface UnifiedWorkEnvelope {
+  protocolVersion: 1;
+  id: string;
+  type: string;
+  subtype: string;
+  schemaVersion: number;
+  idempotencyKey: string;
+  source: {
+    kind: string;
+    actor: string;
+    host: string | null;
+  };
+  cardId: string | null;
+  target: {
+    mode: 'capability' | 'machine';
+    machineId: string | null;
+  };
+  requirements: NodeItemRequirements;
+  effectClass: string;
+  payload: Record<string, unknown>;
+  artifacts: unknown[];
+  lease: {
+    attemptId: string;
+    generation: number;
+    registryRevision: string;
+    deadlineAt: string;
+    heartbeatIntervalMs: number;
+  };
+}
+
+export interface PreflightQuery {
+  persona?: string;
+  type: string;
+  subtype: string;
+  repo?: string;
+  environment?: string;
+  capabilities?: string[];
+  credentialRefs?: string[];
+  targetMachine?: string;
+}
+
+export interface PreflightBlocker {
+  scope: 'registry' | 'persona' | 'machine' | 'probe';
+  machineId?: string;
+  code: string;
+  detail: string;
+  credentialRef?: string;
+  tool?: string;
+}
+
+export interface PreflightResult {
+  ok: boolean;
+  eligibleHosts: string[];
+  blockers: PreflightBlocker[];
+  approvalMode?: 'auto' | 'owner-required';
+}
+
+interface NodeJobRow {
+  id: string;
+  workspace_id: string;
+  type: string;
+  subtype: string;
+  schema_version: number;
+  idempotency_key: string;
+  source_kind: string;
+  source_actor: string;
+  source_host: string | null;
+  card_id: string | null;
+  target_machine: string | null;
+  requirements: NodeItemRequirements;
+  effect_class: string;
+  payload: Record<string, unknown>;
+  state: string;
+  approval_mode: string;
+  approved_by: string | null;
+  approved_at: Date | string | null;
+  created_at: Date | string;
+}
+
+function isPool(db: Pool | PoolClient | QueryableDb): db is Pool {
+  return typeof (db as Pool).connect === 'function';
+}
+
+async function withTx<T>(
+  db: Pool | PoolClient | QueryableDb,
+  action: (tx: QueryableDb) => Promise<T>,
+): Promise<T> {
+  if (!isPool(db)) return action(db);
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await action(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+function mergeUnique(...lists: (readonly string[] | undefined)[]): string[] {
+  const out = new Set<string>();
+  for (const list of lists) {
+    for (const item of list ?? []) out.add(item);
+  }
+  return [...out];
+}
+
+function deriveRequirements(
+  registry: HostRegistry,
+  type: string,
+  subtype: string,
+  explicit?: NodeItemRequirements,
+): {
+  requirements: NodeItemRequirements;
+  effectClass: string;
+  timeoutSeconds: number;
+  commandMissing: boolean;
+} {
+  if (type === 'command') {
+    const cmd = registry.commands.find(c => c.id === subtype);
+    if (!cmd) {
+      return {
+        requirements: explicit ?? {},
+        effectClass: 'read_only',
+        timeoutSeconds: DEFAULT_LEASE_SECONDS,
+        commandMissing: true,
+      };
+    }
+    const envId = cmd.environment ?? explicit?.environment;
+    const profile = envId ? registry.environmentProfiles?.find(p => p.id === envId) : undefined;
+    const capabilities = mergeUnique(profile?.tools, explicit?.capabilities);
+    const credentialRefs = mergeUnique(cmd.requiredCredentialRefs, profile?.credentialRefs, explicit?.credentialRefs);
+    const minRamGiB = cmd.minRamGiB ?? explicit?.minRamGiB;
+    const req: NodeItemRequirements = {
+      ...(explicit ?? {}),
+      ...(envId ? { environment: envId } : {}),
+      ...(capabilities.length ? { capabilities } : {}),
+      ...(credentialRefs.length ? { credentialRefs } : {}),
+      ...(minRamGiB !== undefined ? { minRamGiB } : {}),
+    };
+    return {
+      requirements: req,
+      effectClass: cmd.effectClass ?? 'read_only',
+      timeoutSeconds: cmd.timeoutSeconds ?? DEFAULT_LEASE_SECONDS,
+      commandMissing: false,
+    };
+  }
+
+  const envId = explicit?.environment;
+  const profile = envId ? registry.environmentProfiles?.find(p => p.id === envId) : undefined;
+  const capabilities = mergeUnique(profile?.tools, explicit?.capabilities);
+  const credentialRefs = mergeUnique(profile?.credentialRefs, explicit?.credentialRefs);
+  const req: NodeItemRequirements = {
+    ...(explicit ?? {}),
+    ...(capabilities.length ? { capabilities } : {}),
+    ...(credentialRefs.length ? { credentialRefs } : {}),
+  };
+  return {
+    requirements: req,
+    effectClass: type === 'ticket' && subtype === 'vault-read' ? 'read_only' : 'external_effect',
+    timeoutSeconds: DEFAULT_LEASE_SECONDS,
+    commandMissing: false,
+  };
+}
+
+function machineDeclaresCredential(
+  machine: HostRegistry['machines'][number],
+  ref: string,
+): boolean {
+  if (machine.credentialRefs) {
+    if (machine.credentialRefs.includes(ref)) return true;
+    if (machine.repositories?.some(r => r.credentialRef === ref)) return true;
+    return false;
+  }
+  // If machine YAML does not list credentialRefs explicitly, rely on live probe readiness.
+  return true;
+}
+
+/**
+ * Pure preflight evaluation: (persona grants) ∧ (machine declarations) ∧ (node_host_probes).
+ */
+export function evaluatePreflight(
+  registry: HostRegistry,
+  probesByMachine: ReadonlyMap<string, HostProbeRecord> | Record<string, HostProbeRecord>,
+  query: PreflightQuery,
+): PreflightResult {
+  const probeLookup = (machineId: string): HostProbeRecord | undefined =>
+    probesByMachine instanceof Map
+      ? probesByMachine.get(machineId)
+      : (probesByMachine as Record<string, HostProbeRecord>)[machineId];
+
+  const blockers: PreflightBlocker[] = [];
+  const derived = deriveRequirements(registry, query.type, query.subtype, {
+    environment: query.environment,
+    capabilities: query.capabilities,
+    credentialRefs: query.credentialRefs,
+    repo: query.repo,
+  });
+
+  if (query.type === 'command' && derived.commandMissing) {
+    blockers.push({
+      scope: 'registry',
+      code: 'unknown_command',
+      detail: `Command '${query.subtype}' is not registered`,
+    });
+    return { ok: false, eligibleHosts: [], blockers };
+  }
+
+  let approvalMode: 'auto' | 'owner-required' = 'auto';
+
+  if (query.persona) {
+    const agent = registry.agents?.find(a => a.id === query.persona);
+    if (!agent) {
+      blockers.push({
+        scope: 'persona',
+        code: 'unknown_persona',
+        detail: `Persona '${query.persona}' is not in the registry`,
+      });
+    } else {
+      if (query.type === 'command') {
+        const grantEntry = agent.commands.find(entry => normalizeAgentCommand(entry).id === query.subtype);
+        if (!grantEntry) {
+          blockers.push({
+            scope: 'persona',
+            code: 'command_not_granted',
+            detail: `Persona '${agent.id}' is not granted command '${query.subtype}'`,
+          });
+        } else {
+          approvalMode = normalizeAgentCommand(grantEntry).approval;
+        }
+      }
+      if (derived.requirements.environment && agent.environments) {
+        if (!agent.environments.includes(derived.requirements.environment)) {
+          blockers.push({
+            scope: 'persona',
+            code: 'environment_not_granted',
+            detail: `Persona '${agent.id}' is not granted environment '${derived.requirements.environment}'`,
+          });
+        }
+      }
+      if (agent.credentialRefs) {
+        for (const ref of derived.requirements.credentialRefs ?? []) {
+          if (!agent.credentialRefs.includes(ref)) {
+            blockers.push({
+              scope: 'persona',
+              code: 'credential_not_granted',
+              detail: `Persona '${agent.id}' is not granted credentialRef '${ref}'`,
+              credentialRef: ref,
+            });
+          }
+        }
+      }
+      if (derived.requirements.repo && agent.repos) {
+        if (!agent.repos.some(r => r.repo === derived.requirements.repo)) {
+          blockers.push({
+            scope: 'persona',
+            code: 'repo_not_granted',
+            detail: `Persona '${agent.id}' is not granted repository '${derived.requirements.repo}'`,
+          });
+        }
+      }
+    }
+  }
+
+  const personaBlocked = blockers.length > 0;
+  const eligibleHosts: string[] = [];
+  const candidateMachines = registry.machines.filter(
+    m => m.enabled && (!query.targetMachine || m.id === query.targetMachine),
+  );
+
+  if (candidateMachines.length === 0) {
+    blockers.push({
+      scope: 'machine',
+      code: 'no_enabled_machines',
+      detail: query.targetMachine
+        ? `Target machine '${query.targetMachine}' is not enabled or unknown`
+        : 'No enabled machines in registry',
+    });
+  }
+
+  for (const machine of candidateMachines) {
+    const machineBlockers: PreflightBlocker[] = [];
+    if (query.type === 'command' && !machine.commands.includes(query.subtype)) {
+      machineBlockers.push({
+        scope: 'machine',
+        machineId: machine.id,
+        code: 'command_not_on_machine',
+        detail: `Machine '${machine.id}' does not declare command '${query.subtype}'`,
+      });
+    }
+    if (derived.requirements.minRamGiB !== undefined && (machine.ramGiB ?? 0) < derived.requirements.minRamGiB) {
+      machineBlockers.push({
+        scope: 'machine',
+        machineId: machine.id,
+        code: 'insufficient_ram',
+        detail: `Machine '${machine.id}' has ${machine.ramGiB ?? 0} GiB RAM (< ${derived.requirements.minRamGiB} GiB)`,
+      });
+    }
+    if (derived.requirements.environment && !(machine.environments ?? []).includes(derived.requirements.environment)) {
+      machineBlockers.push({
+        scope: 'machine',
+        machineId: machine.id,
+        code: 'environment_not_on_machine',
+        detail: `Machine '${machine.id}' does not declare environment '${derived.requirements.environment}'`,
+      });
+    }
+    for (const tool of derived.requirements.capabilities ?? []) {
+      if (!(machine.tools ?? []).includes(tool)) {
+        machineBlockers.push({
+          scope: 'machine',
+          machineId: machine.id,
+          code: 'tool_not_declared',
+          detail: `Machine '${machine.id}' does not declare tool '${tool}'`,
+          tool,
+        });
+      }
+    }
+    for (const ref of derived.requirements.credentialRefs ?? []) {
+      if (!machineDeclaresCredential(machine, ref)) {
+        machineBlockers.push({
+          scope: 'machine',
+          machineId: machine.id,
+          code: 'credential_not_declared',
+          detail: `Machine '${machine.id}' does not declare credentialRef '${ref}'`,
+          credentialRef: ref,
+        });
+      }
+    }
+
+    const probe = probeLookup(machine.id);
+    for (const tool of derived.requirements.capabilities ?? []) {
+      const status = probe?.tools?.[tool];
+      if (status !== 'ok') {
+        machineBlockers.push({
+          scope: 'probe',
+          machineId: machine.id,
+          code: 'tool_probe_not_ready',
+          detail: `Machine '${machine.id}' probe reports tool '${tool}' as '${status ?? 'missing'}'`,
+          tool,
+        });
+      }
+    }
+    for (const ref of derived.requirements.credentialRefs ?? []) {
+      const status = probe?.credentials?.[ref];
+      if (status !== 'ready') {
+        machineBlockers.push({
+          scope: 'probe',
+          machineId: machine.id,
+          code: 'credential_probe_not_ready',
+          detail: `Machine '${machine.id}' probe reports credentialRef '${ref}' as '${status ?? 'missing'}'`,
+          credentialRef: ref,
+        });
+      }
+    }
+
+    if (machineBlockers.length === 0) {
+      eligibleHosts.push(machine.id);
+    } else {
+      blockers.push(...machineBlockers);
+    }
+  }
+
+  return {
+    ok: !personaBlocked && eligibleHosts.length > 0,
+    eligibleHosts,
+    blockers,
+    approvalMode,
+  };
+}
+
+function machineSatisfiesJob(
+  machine: HostRegistry['machines'][number],
+  probe: HostProbeRecord | undefined,
+  job: Pick<NodeJobRow, 'type' | 'subtype' | 'requirements'>,
+): boolean {
+  if (job.type === 'command' && !machine.commands.includes(job.subtype)) return false;
+  const req = job.requirements ?? {};
+  if (req.minRamGiB !== undefined && (machine.ramGiB ?? 0) < req.minRamGiB) return false;
+  if (req.environment && !(machine.environments ?? []).includes(req.environment)) return false;
+  for (const tool of req.capabilities ?? []) {
+    if (!(machine.tools ?? []).includes(tool)) return false;
+    if (probe?.tools?.[tool] !== 'ok') return false;
+  }
+  for (const ref of req.credentialRefs ?? []) {
+    if (!machineDeclaresCredential(machine, ref)) return false;
+    if (probe?.credentials?.[ref] !== 'ready') return false;
+  }
+  return true;
+}
+
+export class NodeQueueService {
+  constructor(
+    private readonly db: Pool | PoolClient | QueryableDb,
+    private readonly workspaceId = DEFAULT_WORKSPACE_ID,
+  ) {}
+
+  private get queryDb(): QueryableDb {
+    return this.db as QueryableDb;
+  }
+
+  preflight(
+    registry: HostRegistry,
+    probesByMachine: ReadonlyMap<string, HostProbeRecord> | Record<string, HostProbeRecord>,
+    query: PreflightQuery,
+  ): PreflightResult {
+    return evaluatePreflight(registry, probesByMachine, query);
+  }
+
+  async getProbesByMachine(tx: QueryableDb = this.queryDb): Promise<Map<string, HostProbeRecord>> {
+    const { rows } = await tx.query<{
+      machine_id: string;
+      registry_revision: string;
+      tools: Record<string, ToolProbeStatus>;
+      credentials: Record<string, CredentialProbeStatus>;
+      probed_at: Date | string;
+    }>(
+      `SELECT machine_id, registry_revision, tools, credentials, probed_at
+       FROM node_host_probes
+       WHERE workspace_id = $1`,
+      [this.workspaceId],
+    );
+    const map = new Map<string, HostProbeRecord>();
+    for (const row of rows) {
+      map.set(row.machine_id, {
+        machineId: row.machine_id,
+        registryRevision: row.registry_revision,
+        tools: row.tools ?? {},
+        credentials: row.credentials ?? {},
+        probedAt: row.probed_at instanceof Date ? row.probed_at.toISOString() : String(row.probed_at),
+      });
+    }
+    return map;
+  }
+
+  async preflightWithDb(registry: HostRegistry, query: PreflightQuery): Promise<PreflightResult> {
+    const probes = await this.getProbesByMachine();
+    return evaluatePreflight(registry, probes, query);
+  }
+
+  async upsertProbes(
+    machineId: string,
+    registryRevision: string,
+    rawProbes: HostProbePayload,
+    tx: QueryableDb = this.queryDb,
+  ): Promise<HostProbeRecord> {
+    const probes = hostProbePayload.parse(rawProbes);
+    const { rows } = await tx.query<{ probed_at: Date | string }>(
+      `INSERT INTO node_host_probes (workspace_id, machine_id, registry_revision, tools, credentials, probed_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, now())
+       ON CONFLICT (workspace_id, machine_id) DO UPDATE
+         SET registry_revision = EXCLUDED.registry_revision,
+             tools = EXCLUDED.tools,
+             credentials = EXCLUDED.credentials,
+             probed_at = now()
+       RETURNING probed_at`,
+      [
+        this.workspaceId,
+        machineId,
+        registryRevision,
+        JSON.stringify(probes.tools),
+        JSON.stringify(probes.credentials),
+      ],
+    );
+    const probedAt = rows[0]?.probed_at;
+    return {
+      machineId,
+      registryRevision,
+      tools: probes.tools,
+      credentials: probes.credentials,
+      probedAt: probedAt instanceof Date ? probedAt.toISOString() : String(probedAt ?? new Date().toISOString()),
+    };
+  }
+
+  async enqueueItem(
+    actor: NodeActor,
+    rawInput: EnqueueNodeItemInput,
+    registry: HostRegistry,
+  ): Promise<{
+    id: string;
+    state: string;
+    approvalMode: 'auto' | 'owner-required';
+    type: string;
+    subtype: string;
+    idempotencyKey: string;
+  }> {
+    const parsed = enqueueNodeItemSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      throw new HostServiceError(400, 'Invalid node item request');
+    }
+    const input = parsed.data;
+    const derived = deriveRequirements(registry, input.type, input.subtype, input.requirements);
+    if (input.type === 'command' && derived.commandMissing) {
+      throw new HostServiceError(400, `Command '${input.subtype}' is not registered`);
+    }
+
+    const personaId = actor.kind === 'agent' ? actor.id : input.persona;
+    let approvalMode: 'auto' | 'owner-required' = 'auto';
+
+    if (personaId) {
+      const agent = registry.agents?.find(a => a.id === personaId);
+      if (!agent) {
+        throw new HostServiceError(403, `Unknown persona '${personaId}'`);
+      }
+      if (input.type === 'command') {
+        const grantEntry = agent.commands.find(entry => normalizeAgentCommand(entry).id === input.subtype);
+        if (!grantEntry) {
+          throw new HostServiceError(403, `Persona '${agent.id}' is not granted command '${input.subtype}'`);
+        }
+        approvalMode = normalizeAgentCommand(grantEntry).approval;
+      }
+      if (derived.requirements.environment && agent.environments) {
+        if (!agent.environments.includes(derived.requirements.environment)) {
+          throw new HostServiceError(
+            403,
+            `Persona '${agent.id}' is not granted environment '${derived.requirements.environment}'`,
+          );
+        }
+      }
+      if (agent.credentialRefs) {
+        for (const ref of derived.requirements.credentialRefs ?? []) {
+          if (!agent.credentialRefs.includes(ref)) {
+            throw new HostServiceError(
+              403,
+              `Persona '${agent.id}' is not granted credentialRef '${ref}'`,
+            );
+          }
+        }
+      }
+      if (derived.requirements.repo && agent.repos) {
+        if (!agent.repos.some(r => r.repo === derived.requirements.repo)) {
+          throw new HostServiceError(
+            403,
+            `Persona '${agent.id}' is not granted repository '${derived.requirements.repo}'`,
+          );
+        }
+      }
+    }
+
+    const initialState = approvalMode === 'owner-required' ? 'awaiting_approval' : 'queued';
+    const payloadWithPersona =
+      personaId && input.payload.persona === undefined
+        ? { ...input.payload, persona: personaId }
+        : input.payload;
+    const payloadJson = JSON.stringify(payloadWithPersona);
+    const reqJson = JSON.stringify(derived.requirements);
+    const sourceActor = actor.id;
+
+    return withTx(this.db, async (tx) => {
+      const existing = await tx.query<NodeJobRow>(
+        `SELECT * FROM node_jobs
+         WHERE workspace_id = $1 AND source_actor = $2 AND idempotency_key = $3`,
+        [this.workspaceId, sourceActor, input.idempotencyKey],
+      );
+      if (existing.rows[0]) {
+        const row = existing.rows[0];
+        const same =
+          row.type === input.type &&
+          row.subtype === input.subtype &&
+          JSON.stringify(row.payload) === payloadJson &&
+          (row.target_machine ?? null) === (input.targetMachine ?? null);
+        if (!same) {
+          throw new HostServiceError(409, 'Idempotency key already exists with a different payload');
+        }
+        return {
+          id: row.id,
+          state: row.state,
+          approvalMode: row.approval_mode as 'auto' | 'owner-required',
+          type: row.type,
+          subtype: row.subtype,
+          idempotencyKey: row.idempotency_key,
+        };
+      }
+
+      const id = 'nj_' + randomUUID().replace(/-/g, '').slice(0, 20);
+      await tx.query(
+        `INSERT INTO node_jobs (
+           id, workspace_id, type, subtype, schema_version, idempotency_key,
+           source_kind, source_actor, source_host, card_id, target_machine,
+           requirements, effect_class, payload, state, approval_mode
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6,
+           $7, $8, $9, $10, $11,
+           $12::jsonb, $13, $14::jsonb, $15, $16
+         )`,
+        [
+          id,
+          this.workspaceId,
+          input.type,
+          input.subtype,
+          input.schemaVersion,
+          input.idempotencyKey,
+          actor.kind,
+          sourceActor,
+          actor.hostId ?? null,
+          input.cardId ?? null,
+          input.targetMachine ?? null,
+          reqJson,
+          derived.effectClass,
+          payloadJson,
+          initialState,
+          approvalMode,
+        ],
+      );
+
+      return {
+        id,
+        state: initialState,
+        approvalMode,
+        type: input.type,
+        subtype: input.subtype,
+        idempotencyKey: input.idempotencyKey,
+      };
+    });
+  }
+
+  async listItems(filters: {
+    state?: string;
+    type?: string;
+    subtype?: string;
+    cardId?: string;
+    limit?: number;
+  } = {}): Promise<NodeJobRow[]> {
+    const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
+    const { rows } = await this.queryDb.query<NodeJobRow>(
+      `SELECT * FROM node_jobs
+       WHERE workspace_id = $1
+         AND ($2::text IS NULL OR state = $2)
+         AND ($3::text IS NULL OR type = $3)
+         AND ($4::text IS NULL OR subtype = $4)
+         AND ($5::text IS NULL OR card_id = $5)
+       ORDER BY created_at DESC, id DESC
+       LIMIT $6`,
+      [
+        this.workspaceId,
+        filters.state ?? null,
+        filters.type ?? null,
+        filters.subtype ?? null,
+        filters.cardId ?? null,
+        limit,
+      ],
+    );
+    return rows;
+  }
+
+  async getItem(itemId: string): Promise<{
+    item: NodeJobRow;
+    attempts: Record<string, unknown>[];
+    decisions: Record<string, unknown>[];
+  }> {
+    const { rows } = await this.queryDb.query<NodeJobRow>(
+      `SELECT * FROM node_jobs WHERE workspace_id = $1 AND id = $2`,
+      [this.workspaceId, itemId],
+    );
+    if (!rows[0]) throw new HostServiceError(404, 'Node item not found');
+    const attemptsRes = await this.queryDb.query<Record<string, unknown>>(
+      `SELECT * FROM node_attempts WHERE item_id = $1 ORDER BY generation ASC`,
+      [itemId],
+    );
+    const decisionsRes = await this.queryDb.query<Record<string, unknown>>(
+      `SELECT * FROM node_decisions WHERE item_id = $1 ORDER BY decided_at ASC`,
+      [itemId],
+    );
+    return {
+      item: rows[0],
+      attempts: attemptsRes.rows,
+      decisions: decisionsRes.rows,
+    };
+  }
+
+  async recordDecision(
+    itemId: string,
+    decision: 'approved' | 'rejected',
+    actor: string,
+    note?: string,
+    attemptId?: string,
+  ): Promise<{ itemId: string; state: string; decision: 'approved' | 'rejected'; actor: string }> {
+    return withTx(this.db, async (tx) => {
+      const { rows } = await tx.query<NodeJobRow>(
+        `SELECT * FROM node_jobs WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+        [this.workspaceId, itemId],
+      );
+      const job = rows[0];
+      if (!job) throw new HostServiceError(404, 'Node item not found');
+
+      let nextState = job.state;
+      if (job.state === 'awaiting_approval') {
+        nextState = decision === 'approved' ? 'queued' : 'cancelled';
+        await tx.query(
+          `UPDATE node_jobs
+           SET state = $2, approved_by = $3, approved_at = now()
+           WHERE id = $1`,
+          [itemId, nextState, actor],
+        );
+      } else if (!attemptId) {
+        throw new HostServiceError(409, `Item '${itemId}' is in state '${job.state}', not awaiting_approval`);
+      }
+
+      await tx.query(
+        `INSERT INTO node_decisions (item_id, attempt_id, decision, note, actor)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [itemId, attemptId ?? null, decision, note ?? null, actor],
+      );
+
+      return { itemId, state: nextState, decision, actor };
+    });
+  }
+
+  async cancelItem(itemId: string, _actor: string): Promise<{ itemId: string; state: string }> {
+    return withTx(this.db, async (tx) => {
+      const { rows } = await tx.query<NodeJobRow>(
+        `SELECT * FROM node_jobs WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+        [this.workspaceId, itemId],
+      );
+      const job = rows[0];
+      if (!job) throw new HostServiceError(404, 'Node item not found');
+      if (['succeeded', 'failed', 'cancelled'].includes(job.state)) {
+        return { itemId, state: job.state };
+      }
+
+      await tx.query(`UPDATE node_jobs SET state = 'cancelled' WHERE id = $1`, [itemId]);
+      const activeAttempts = await tx.query<{ id: string }>(
+        `SELECT id FROM node_attempts
+         WHERE item_id = $1 AND state NOT IN ('succeeded', 'failed', 'cancelled', 'unknown')`,
+        [itemId],
+      );
+      for (const att of activeAttempts.rows) {
+        await revokeAttemptTokens(tx, att.id);
+      }
+      return { itemId, state: 'cancelled' };
+    });
+  }
+
+  async pollNext(
+    machineId: string,
+    registry: HostRegistry,
+    probes?: HostProbePayload,
+  ): Promise<UnifiedWorkEnvelope | null> {
+    const machine = registry.machines.find(m => m.id === machineId && m.enabled);
+    if (!machine) throw new HostServiceError(403, 'Machine is disabled or unknown');
+    const registryRevision = registrySnapshot(registry).revision;
+
+    return withTx(this.db, async (tx) => {
+      let currentProbe: HostProbeRecord | undefined;
+      if (probes) {
+        currentProbe = await this.upsertProbes(machineId, registryRevision, probes, tx);
+      } else {
+        const probeMap = await this.getProbesByMachine(tx);
+        currentProbe = probeMap.get(machineId);
+      }
+
+      // Active attempts including 'unknown' hold capacity on this machine.
+      const activeRes = await tx.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+         FROM node_attempts
+         WHERE workspace_id = $1
+           AND machine_id = $2
+           AND state IN ('reserved', 'preparing', 'starting', 'running', 'unknown')`,
+        [this.workspaceId, machineId],
+      );
+      const activeCount = activeRes.rows[0]?.count ?? 0;
+      if (activeCount >= machine.slots) return null;
+
+      const candidatesRes = await tx.query<NodeJobRow>(
+        `SELECT j.*
+         FROM node_jobs j
+         WHERE j.workspace_id = $1
+           AND j.state = 'queued'
+           AND (j.target_machine IS NULL OR j.target_machine = $2)
+           AND NOT EXISTS (
+             SELECT 1 FROM node_attempts a
+             WHERE a.item_id = j.id AND a.state = 'unknown'
+           )
+         ORDER BY j.created_at ASC, j.id ASC
+         FOR UPDATE OF j SKIP LOCKED`,
+        [this.workspaceId, machineId],
+      );
+
+      const chosen = candidatesRes.rows.find(job => machineSatisfiesJob(machine, currentProbe, job));
+      if (!chosen) return null;
+
+      const genRes = await tx.query<{ next_gen: number }>(
+        `SELECT COALESCE(MAX(generation), 0)::int + 1 AS next_gen
+         FROM node_attempts
+         WHERE item_id = $1`,
+        [chosen.id],
+      );
+      const generation = genRes.rows[0]?.next_gen ?? 1;
+      const attemptId = 'att_' + randomUUID().replace(/-/g, '').slice(0, 20);
+      const cmdDef = chosen.type === 'command'
+        ? registry.commands.find(c => c.id === chosen.subtype)
+        : undefined;
+      const timeoutSeconds = cmdDef?.timeoutSeconds ?? DEFAULT_LEASE_SECONDS;
+      const deadlineAt = new Date(Date.now() + timeoutSeconds * 1000);
+
+      await tx.query(
+        `INSERT INTO node_attempts (
+           id, item_id, workspace_id, machine_id, generation,
+           registry_revision, state, deadline_at, started_at
+         ) VALUES (
+           $1, $2, $3, $4, $5,
+           $6, 'reserved', $7, now()
+         )`,
+        [
+          attemptId,
+          chosen.id,
+          this.workspaceId,
+          machineId,
+          generation,
+          registryRevision,
+          deadlineAt.toISOString(),
+        ],
+      );
+
+      await tx.query(`UPDATE node_jobs SET state = 'running' WHERE id = $1`, [chosen.id]);
+
+      return {
+        protocolVersion: 1,
+        id: chosen.id,
+        type: chosen.type,
+        subtype: chosen.subtype,
+        schemaVersion: chosen.schema_version,
+        idempotencyKey: chosen.idempotency_key,
+        source: {
+          kind: chosen.source_kind,
+          actor: chosen.source_actor,
+          host: chosen.source_host,
+        },
+        cardId: chosen.card_id,
+        target: {
+          mode: chosen.target_machine ? 'machine' : 'capability',
+          machineId: chosen.target_machine,
+        },
+        requirements: chosen.requirements,
+        effectClass: chosen.effect_class,
+        payload: chosen.payload,
+        artifacts: [],
+        lease: {
+          attemptId,
+          generation,
+          registryRevision,
+          deadlineAt: deadlineAt.toISOString(),
+          heartbeatIntervalMs: DEFAULT_HEARTBEAT_INTERVAL_MS,
+        },
+      };
+    });
+  }
+
+  async heartbeat(
+    attemptId: string,
+    machineId: string,
+    generation: number,
+    logs?: readonly string[],
+    extendSeconds = DEFAULT_LEASE_SECONDS,
+  ): Promise<{ state: 'ok' | 'cancelled'; deadlineAt: string }> {
+    return withTx(this.db, async (tx) => {
+      const { rows } = await tx.query<{
+        id: string;
+        item_id: string;
+        state: string;
+        job_state: string;
+        deadline_at: Date | string;
+      }>(
+        `SELECT a.id, a.item_id, a.state, j.state AS job_state, a.deadline_at
+         FROM node_attempts a
+         JOIN node_jobs j ON j.id = a.item_id
+         WHERE a.id = $1 AND a.machine_id = $2 AND a.generation = $3
+         FOR UPDATE OF a`,
+        [attemptId, machineId, generation],
+      );
+      const attempt = rows[0];
+      if (!attempt) throw new HostServiceError(409, 'Attempt fence does not match');
+      if ((TERMINAL_ATTEMPT_STATES as readonly string[]).includes(attempt.state)) {
+        throw new HostServiceError(409, 'Attempt is already terminal');
+      }
+
+      const nextDeadline = new Date(Date.now() + extendSeconds * 1000);
+      await tx.query(
+        `UPDATE node_attempts
+         SET state = CASE WHEN state = 'reserved' OR state = 'preparing' OR state = 'starting' THEN 'running' ELSE state END,
+             deadline_at = $2
+         WHERE id = $1`,
+        [attemptId, nextDeadline.toISOString()],
+      );
+
+      if (logs && logs.length > 0) {
+        const redacted = logs.map(line => redactLog(line));
+        await tx.query(
+          `INSERT INTO node_attempt_events (attempt_id, kind, detail)
+           VALUES ($1, 'log', $2::jsonb)`,
+          [attemptId, JSON.stringify({ lines: redacted })],
+        );
+      }
+
+      if (attempt.job_state === 'cancelled') {
+        return { state: 'cancelled', deadlineAt: nextDeadline.toISOString() };
+      }
+      return { state: 'ok', deadlineAt: nextDeadline.toISOString() };
+    });
+  }
+
+  async finish(
+    attemptId: string,
+    machineId: string,
+    generation: number,
+    outcome: NodeAttemptOutcome,
+    result?: Record<string, unknown> | null,
+    failurePhase?: NodeFailurePhase | null,
+  ): Promise<{ attemptId: string; state: NodeAttemptOutcome; jobState: string }> {
+    return withTx(this.db, async (tx) => {
+      const { rows } = await tx.query<{
+        id: string;
+        item_id: string;
+        state: string;
+      }>(
+        `SELECT id, item_id, state
+         FROM node_attempts
+         WHERE id = $1 AND machine_id = $2 AND generation = $3
+         FOR UPDATE`,
+        [attemptId, machineId, generation],
+      );
+      const attempt = rows[0];
+      if (!attempt) throw new HostServiceError(409, 'Attempt fence does not match');
+
+      const jobState = outcome === 'unknown' ? 'reconciling' : outcome;
+      if ((TERMINAL_ATTEMPT_STATES as readonly string[]).includes(attempt.state)) {
+        if (attempt.state === outcome) {
+          return { attemptId, state: outcome, jobState };
+        }
+        throw new HostServiceError(409, 'Attempt is already finalized with a different outcome');
+      }
+
+      await tx.query(
+        `UPDATE node_attempts
+         SET state = $2,
+             failure_phase = $3,
+             result = $4::jsonb,
+             finished_at = now()
+         WHERE id = $1`,
+        [attemptId, outcome, failurePhase ?? null, result ? JSON.stringify(result) : null],
+      );
+
+      await tx.query(
+        `UPDATE node_jobs
+         SET state = $2
+         WHERE id = $1`,
+        [attempt.item_id, jobState],
+      );
+
+      await revokeAttemptTokens(tx, attemptId);
+
+      return { attemptId, state: outcome, jobState };
+    });
+  }
+}

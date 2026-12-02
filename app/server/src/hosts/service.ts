@@ -5,7 +5,7 @@ import { discover, permitted, type AgentCaller } from './agent-authority.js';
 import { commandRevision, registrySnapshot } from './revisions.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  agentCommandIds, commandLease, commandRequest, commandResult, launchReceipt,
+  agentCommandIds, commandExecutorOf, commandLease, commandRequest, commandResult, launchReceipt,
   type CommandLease, type CommandResult, type HostRegistry,
 } from '@secondbrain/contracts/hosts';
 
@@ -235,6 +235,8 @@ export class HostService {
     if (replay) return replay;
     const definition = this.registry.commands.find(entry => entry.id === command);
     if (!definition) throw new HostServiceError(400, 'Command is not registered');
+    const executor = commandExecutorOf(definition);
+    if (executor.kind !== 'builtin') throw new HostServiceError(400, 'Pinned exec commands must be enqueued via /api/nodes/items');
     if (who) {
       const config = (await discover(this.db, this.registry, who)).find(entry=>entry.id===command);
       if (config?.hosts.length===1 && config.hosts[0]!.slots===1) {
@@ -247,7 +249,7 @@ export class HostService {
     const { rows } = await this.db.query<{id: string}>(`
       INSERT INTO hc_requests(request_key,command,body_text,input_ref,caller_id,id,handler,command_revision,registry_revision,grant_id,parent_ticket,parent_run_id,requester,state)
       VALUES($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,'queued') ON CONFLICT(caller_id,request_key) DO NOTHING RETURNING id`,
-    [...params, randomUUID(), definition.handler, commandRevision(definition), registrySnapshot(this.registry).revision,who?.grantId??null,who?.ticket??null,who?.runId??null,who?.agent??caller]);
+    [...params, randomUUID(), executor.handler, commandRevision(definition), registrySnapshot(this.registry).revision,who?.grantId??null,who?.ticket??null,who?.runId??null,who?.agent??caller]);
     return rows[0] ?? (await existing())!;
   }
 

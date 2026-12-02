@@ -12,7 +12,13 @@ export function registrySnapshot(input: HostRegistry) {
   registry.agents?.sort(compareIds);
   registry.repositories?.sort(compareIds);
   registry.environmentProfiles?.sort(compareIds);
-  for (const profile of registry.environmentProfiles ?? []) { profile.tools?.sort(); profile.credentialRefs?.sort(); }
+  for (const command of registry.commands) {
+    command.requiredCredentialRefs?.sort();
+  }
+  for (const profile of registry.environmentProfiles ?? []) {
+    profile.tools?.sort();
+    profile.credentialRefs?.sort();
+  }
   for (const agent of registry.agents ?? []) {
     agent.commands.sort((a, b) => normalizeAgentCommand(a).id.localeCompare(normalizeAgentCommand(b).id, 'en'));
     for (const repoGrant of agent.repos ?? []) repoGrant.operations.sort();
@@ -32,6 +38,7 @@ export function registrySnapshot(input: HostRegistry) {
     machine.environments?.sort();
     machine.tools?.sort();
     machine.servers?.sort();
+    machine.credentialRefs?.sort();
     for (const repository of machine.repositories ?? []) repository.operations.sort();
     machine.repositories?.sort((a, b) => a.repo.localeCompare(b.repo, 'en')
       || a.githubIdentity.localeCompare(b.githubIdentity, 'en'));

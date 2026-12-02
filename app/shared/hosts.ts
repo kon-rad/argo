@@ -4,10 +4,56 @@ import { credentialRef, RUNTIMES, TASK_KINDS, vaultPath } from './tasks.js';
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const unique = (values: string[]) => new Set(values).size === values.length;
 
-// Pilot command handlers are built into the worker. Requests contain data only.
+export const effectClass = z.enum(['read_only', 'idempotent_with_key', 'external_effect']);
+export type EffectClass = z.infer<typeof effectClass>;
+
+export const commandExecutor = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('builtin'), handler: z.literal('word-count') }),
+  z.strictObject({
+    kind: z.literal('exec'),
+    executable: z.string().regex(/^\/[^\x00-\x1f\x7f]+$/),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    interpreter: z.string().min(1).max(128).optional(),
+  }),
+]);
+export type CommandExecutor = z.infer<typeof commandExecutor>;
+
+const outputArtifact = z.union([
+  id,
+  z.strictObject({
+    slot: id,
+    mediaType: z.string().min(1).max(128).optional(),
+    required: z.boolean().optional(),
+  }),
+]);
+
+// Commands are either built-in handlers (backwards compatible) or pinned exec binaries/scripts verified by SHA-256.
 export const commandDefinition = z.strictObject({
-  id, handler: z.literal('word-count'), minRamGiB: z.number().positive().optional(),
-});
+  id,
+  handler: z.literal('word-count').optional(),
+  executor: commandExecutor.optional(),
+  version: z.number().int().positive().optional(),
+  description: z.string().min(1).max(512).optional(),
+  effectClass: effectClass.optional(),
+  environment: id.optional(),
+  requiredCredentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
+  timeoutSeconds: z.number().int().positive().max(86_400).optional(),
+  inputSchema: z.record(z.string(), z.unknown()).optional(),
+  outputArtifacts: z.array(outputArtifact).optional(),
+  minRamGiB: z.number().positive().optional(),
+}).refine(
+  def => def.executor !== undefined || def.handler !== undefined,
+  'Command definition requires either handler or executor',
+).refine(
+  def => !(def.handler !== undefined && def.executor !== undefined && def.executor.kind !== 'builtin'),
+  'Command definition cannot combine builtin handler with exec executor',
+);
+export type CommandDefinition = z.infer<typeof commandDefinition>;
+
+export function commandExecutorOf(def: CommandDefinition): CommandExecutor {
+  if (def.executor) return def.executor;
+  return { kind: 'builtin', handler: def.handler ?? 'word-count' };
+}
 const ids = z.array(id).refine(unique, 'duplicate ID');
 const account = z.string().regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/);
 const repositoryDefinition = z.strictObject({
@@ -21,11 +67,27 @@ const machineRepository = z.strictObject({
   credentialRef: id,
   operations: z.array(z.enum(['read', 'push', 'pull-request'])).nonempty().refine(unique),
 });
-// An environment profile names what a task needs from a host: tools and credential references. Never values.
-const environmentProfile = z.strictObject({
-  id, tools: ids.optional(),
-  credentialRefs: z.array(z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)).refine(unique, 'duplicate credential reference').optional(),
+const environmentSetupStep = z.strictObject({
+  name: id,
+  cwd: z.string().min(1).max(256).optional(),
+  command: z.array(z.string().min(1)).nonempty().optional(),
+  service: z.string().min(1).max(128).optional(),
+  envVar: z.string().regex(/^[A-Z_][A-Z0-9_]*$/).optional(),
+  timeoutSeconds: z.number().int().positive().max(3600).optional(),
+  cacheDirs: z.array(z.string().min(1).max(512)).optional(),
 });
+
+// An environment profile names what a task needs from a host: tools, isolation, and credential references. Never values.
+export const environmentProfile = z.strictObject({
+  id,
+  isolation: z.enum(['sandboxed-offline', 'trusted-worktree', 'coordinator-only', 'compiled-handler']).optional(),
+  tools: ids.optional(),
+  credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
+  pathPrepend: z.array(z.string().regex(/^\/[^\x00-\x1f\x7f]+$/)).optional(),
+  allowedEnv: z.array(z.string().min(1).max(256)).optional(),
+  setup: z.array(environmentSetupStep).optional(),
+});
+export type EnvironmentProfile = z.infer<typeof environmentProfile>;
 export const agentCommandGrant = z.union([
   id,
   z.strictObject({ id, approval: z.enum(['auto', 'owner-required']).default('auto') }),
@@ -76,6 +138,10 @@ export const machineDefinition = z.strictObject({
   runtimes: z.array(z.enum(RUNTIMES)).refine(unique, 'duplicate runtime').optional(),
   taskKinds: z.array(z.enum(Object.keys(TASK_KINDS) as [string, ...string[]])).refine(unique, 'duplicate task kind').optional(),
   environments: ids.optional(),
+  // Logical Tier-3 credential refs physically provisioned on this machine (never secret values).
+  credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
+  // Optional override for ~/.secondbrain/node state root.
+  stateRoot: z.string().regex(/^\/[^\r\n\0]+$/).refine(path => !path.split('/').includes('..')).optional(),
   // Absolute paths of the harness binaries on this machine, so the worker needs no environment variables or PATH.
   executables: z.partialRecord(z.enum(RUNTIMES), z.string().regex(/^\/[^\x00-\x1f\x7f]+$/, 'executable must be an absolute path')).optional(),
 });
@@ -97,6 +163,11 @@ export const hostRegistry = z.strictObject({
     }
   }
   const commands = registry.commands.map(record => record.id);
+  for (const cmd of registry.commands) {
+    if (cmd.environment && !profiles.some(entry => entry.id === cmd.environment)) {
+      ctx.addIssue({ code: 'custom', message: 'unknown command environment profile: ' + cmd.environment });
+    }
+  }
   const repositories = (registry.repositories ?? []).map(record => record.id);
   const agents = registry.agents ?? [];
   const identities = new Set(agents.flatMap(agent => agent.githubIdentity ? [agent.githubIdentity.toLowerCase()] : []));
@@ -148,6 +219,32 @@ export const commandResult = z.discriminatedUnion('outcome', [
 export type HostRegistry = z.infer<typeof hostRegistry>;
 export type CommandLease = z.infer<typeof commandLease>;
 export type CommandResult = z.infer<typeof commandResult>;
+
+export const credentialProbeStatus = z.enum(['ready', 'missing', 'expired', 'error']);
+export type CredentialProbeStatus = z.infer<typeof credentialProbeStatus>;
+
+export const toolProbeStatus = z.enum(['ok', 'missing', 'error']);
+export type ToolProbeStatus = z.infer<typeof toolProbeStatus>;
+
+export const hostProbePayload = z.strictObject({
+  tools: z.record(z.string(), toolProbeStatus).default({}),
+  credentials: z.record(z.string(), credentialProbeStatus).default({}),
+});
+export type HostProbePayload = z.infer<typeof hostProbePayload>;
+
+export const nodeAttemptOutcome = z.enum(['succeeded', 'failed', 'cancelled', 'unknown']);
+export type NodeAttemptOutcome = z.infer<typeof nodeAttemptOutcome>;
+
+export const nodeFailurePhase = z.enum([
+  'authorization',
+  'preflight',
+  'hydration',
+  'execution',
+  'publication',
+  'conflict',
+  'unknown',
+]);
+export type NodeFailurePhase = z.infer<typeof nodeFailurePhase>;
 
 export type HostAvailability = 'unconfigured' | 'offline' | 'busy' | 'available';
 export type DiscoveredCommand = z.infer<typeof commandDefinition> & {
