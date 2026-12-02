@@ -29,7 +29,7 @@ it.each(['token', 'enrolled'] as const)('takes an authenticated owner request th
     const password = randomUUID();
     const totpSecret = generateSecret();
     const origin = 'https://board.example';
-    const app = createApp({ vaultRoot, modules: new Set(['host-pilot']), deployment: 'server',
+    const app = createApp({ vaultRoot, modules: new Set(['nodes']), deployment: 'server',
       auth: { passwordHash: await hashPassword(password), totpSecret, publicOrigin: origin, secureCookie: false } });
     const api = '/api/host-pilot/';
     await request(app).post(api + 'poll').send({}).expect(401);
@@ -60,7 +60,7 @@ it.each(['token', 'enrolled'] as const)('takes an authenticated owner request th
     await request(app).post(api + 'requests').set('Origin', origin)
       .set('Authorization', 'Bearer ' + enrolled.body.token).send(input).expect(401);
     const queued = await owner.post(api + 'requests').set('Origin', origin).send(input).expect(200);
-    const restarted = createApp({ vaultRoot, modules: new Set(['host-pilot']), deployment: 'server',
+    const restarted = createApp({ vaultRoot, modules: new Set(['nodes']), deployment: 'server',
       auth: { passwordHash: await hashPassword(password), totpSecret, publicOrigin: origin, secureCookie: false } });
     const server = restarted.listen(0, '127.0.0.1');
     try {
@@ -182,7 +182,7 @@ it.each(['token', 'enrolled'] as const)('takes an authenticated owner request th
 it('keeps the app available when the private registry is missing', async () => {
   const vaultRoot = await mkdtemp(join(tmpdir(), 'empty-host-config-'));
   try {
-    const app = createApp({ vaultRoot, modules: new Set(['host-pilot']), deployment: 'local' });
+    const app = createApp({ vaultRoot, modules: new Set(['nodes']), deployment: 'local' });
     await request(app).get('/api/auth/me').expect(200);
     await request(app).post('/api/host-pilot/poll').send({}).expect(401);
   } finally { await rm(vaultRoot, { recursive: true, force: true }); }

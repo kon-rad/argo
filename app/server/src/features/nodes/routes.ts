@@ -2,12 +2,12 @@ import { Router, raw, type ErrorRequestHandler, type Request } from 'express';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { readMediaObject } from '../../hosts/artifact-objects.js';
-import { artifactMaxBytes, artifactRef } from '@secondbrain/contracts/hosts';
+import { agentCommandIds, artifactMaxBytes, artifactRef } from '@secondbrain/contracts/hosts';
 import { storeInput, storeOutput, resultContent, leasedInputContent } from '../../hosts/artifacts.js';
 import { discover, exchangeGrant, history, permitted, readGrant, type AgentCaller } from '../../hosts/agent-authority.js';
 import { registrySnapshot } from '../../hosts/revisions.js';
 import { pool } from '../../db.js';
-import type { FeatureRoutes } from '../../features/types.js';
+import type { FeatureRoutes } from '../types.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
 import { TicketService } from '../../hosts/tickets.js';
 import { taskContractRequest } from '@secondbrain/contracts/tasks';
@@ -120,15 +120,17 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       else res.sendStatus(204);
     });
   }
-  host.post('/agent-grants', async (req,res)=>{
-    const token = /^Bearer (sbb_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization')??'')?.[1];
-    if (!token) throw new HttpError(401,'Board credential required');
-    const input = parseOr400(z.strictObject({ticket:z.string().regex(/^t_[a-f0-9]{6,32}$/),
-      run:z.string().regex(/^[1-9][0-9]{0,17}$/)}),req.body);
-    res.set('Cache-Control','no-store').json(await exchangeGrant(pool,token,input.ticket,input.run));
+  host.post('/agent-grants', async (req, res) => {
+    const token = /^Bearer (sbb_[A-Za-z0-9_-]{43})$/.exec(req.get('authorization') ?? '')?.[1];
+    if (!token) throw new HttpError(401, 'Board credential required');
+    const input = parseOr400(z.strictObject({
+      ticket: z.string().regex(/^t_[a-f0-9]{6,32}$/),
+      run: z.string().regex(/^[1-9][0-9]{0,17}$/),
+    }), req.body);
+    res.set('Cache-Control', 'no-store').json(await exchangeGrant(pool, token, input.ticket, input.run));
   });
   const agent = Router();
-  agent.use((req,_res,next)=>/^Bearer hca_/.test(req.get('authorization')??'') ? next() : next('router'));
+  agent.use((req, _res, next) => /^Bearer hca_/.test(req.get('authorization') ?? '') ? next() : next('router'));
   host.use(mapError);
 
   const owner = Router();
@@ -186,78 +188,93 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
     res.sendStatus(204);
   });
   function commandRoutes(router: Router, isAgent: boolean) {
-    function scoped<T>(req: Request, run:(service:HostService,db:PoolClient,who?:AgentCaller)=>Promise<T>) {
-      return current(async (service,db)=>{
-        const who = isAgent ? await readGrant(db,(req.get('authorization')??'').slice(7)) : undefined;
-        return run(service,db,who);
+    function scoped<T>(req: Request, run: (service: HostService, db: PoolClient, who?: AgentCaller) => Promise<T>) {
+      return current(async (service, db) => {
+        const who = isAgent ? await readGrant(db, (req.get('authorization') ?? '').slice(7)) : undefined;
+        return run(service, db, who);
       });
     }
-    async function access(db:PoolClient, service:HostService, id:string, who?:AgentCaller) {
-      const run = await hostCommandStatus(db,id,who?.caller??null);
-      if(who && !permitted(service.policy,who.agent,run.command)) throw new HttpError(404,'Command run not found');
+    async function access(db: PoolClient, service: HostService, id: string, who?: AgentCaller) {
+      const run = await hostCommandStatus(db, id, who?.caller ?? null);
+      if (who && !permitted(service.policy, who.agent, run.command)) throw new HttpError(404, 'Command run not found');
       return run;
     }
-    router.get('/commands{/:command}',async(req,res)=>{
-      const reply=await scoped(req,async(service,db,who)=>{
-        const revision=registrySnapshot(service.policy).revision;
-        const commands=await discover(db,service.policy,who);
-        if (!req.params.command) return {revision,commands};
-        const command=commands.find(c=>c.id===req.params.command);
-        if(!command)throw new HttpError(404,'Unknown command');
-        return {revision,command};
-      });
-      res.set('Cache-Control','no-store').json(reply);
+    router.get('/commands{/:command}', async (req, res) => {
+      try {
+        const reply = await scoped(req, async (service, db, who) => {
+          const revision = registrySnapshot(service.policy).revision;
+          const commands = await discover(db, service.policy, who);
+          if (!req.params.command) return { revision, commands };
+          const command = commands.find(c => c.id === req.params.command);
+          if (!command) throw new HttpError(404, 'Unknown command');
+          return { revision, command };
+        });
+        res.set('Cache-Control', 'no-store').json(reply);
+      } catch (error) {
+        // Fresh vaults without an applied registry return an empty catalog to the owner instead of 503.
+        if (!isAgent && !req.params.command && error instanceof HostServiceError && error.status === 503) {
+          res.set('Cache-Control', 'no-store').json({ revision: null, commands: [] });
+          return;
+        }
+        throw error;
+      }
     });
-    router.get('/history',async(req,res)=>{
+    router.get('/history', async (req, res) => {
       const filter = z.string().max(128).optional();
-      const filters=parseOr400(z.strictObject({command:filter,state:filter,machine:filter,ticket:filter}),req.query);
-      const rows=await scoped(req,(service,db,who)=>history(db,who,filters,
-        who ? (service.policy.agents?.find(a=>a.id===who.agent)?.commands??[]) : undefined));
-      res.set('Cache-Control','no-store').json(rows);
+      const filters = parseOr400(z.strictObject({ command: filter, state: filter, machine: filter, ticket: filter }), req.query);
+      const rows = await scoped(req, (service, db, who) => {
+        const agentRecord = who ? service.policy.agents?.find(a => a.id === who.agent) : undefined;
+        return history(db, who, filters, who ? (agentRecord ? agentCommandIds(agentRecord) : []) : undefined);
+      });
+      res.set('Cache-Control', 'no-store').json(rows);
     });
-    router.post('/artifacts',async(req,_res,next)=>{
-      if(isAgent) await scoped(req,async(service,_db,who)=>{
-        if (!service.policy.agents?.some(a=>a.id===who!.agent && a.commands.length)) throw new HttpError(403,'No command permissions');
+    router.post('/artifacts', async (req, _res, next) => {
+      if (isAgent) await scoped(req, async (service, _db, who) => {
+        if (!service.policy.agents?.some(a => a.id === who!.agent && a.commands.length)) throw new HttpError(403, 'No command permissions');
       });
       next();
-    },binary,async(req,res)=>{
-      const {data,digest}=upload(req);
-      const output=await scoped(req,(service,db,who)=>{
-        if(who && !service.policy.agents?.some(a=>a.id===who.agent && a.commands.length)) throw new HttpError(403,'No command permissions');
-        return storeInput(db,data,digest,who?.caller);
+    }, binary, async (req, res) => {
+      const { data, digest } = upload(req);
+      const output = await scoped(req, (service, db, who) => {
+        if (who && !service.policy.agents?.some(a => a.id === who.agent && a.commands.length)) throw new HttpError(403, 'No command permissions');
+        return storeInput(db, data, digest, who?.caller);
       });
-      res.set('Cache-Control','no-store').json(output);
+      res.set('Cache-Control', 'no-store').json(output);
     });
-    router.post('/requests',async(req,res)=>{
-      res.json(await scoped(req,(service,_db,who)=>service.submit(req.body,who?.caller,who)));
+    router.post('/requests', async (req, res) => {
+      res.json(await scoped(req, (service, _db, who) => service.submit(req.body, who?.caller, who)));
     });
-    router.get('/requests/by-key/:key',async(req,res)=>{
-      const result=await scoped(req,async(service,db,who)=>{
-        const {rows}=await db.query('SELECT id FROM hc_requests WHERE request_key=$1 AND caller_id=$2',[req.params.key,who?.caller??'owner']);
-        if(!rows.length) throw new HttpError(404,'Command run not found');
-        return access(db,service,rows[0].id,who);
+    router.get('/requests/by-key/:key', async (req, res) => {
+      const result = await scoped(req, async (service, db, who) => {
+        const { rows } = await db.query('SELECT id FROM hc_requests WHERE request_key=$1 AND caller_id=$2', [req.params.key, who?.caller ?? 'owner']);
+        if (!rows.length) throw new HttpError(404, 'Command run not found');
+        return access(db, service, rows[0].id, who);
       });
-      res.set('Cache-Control','no-store').json(result);
+      res.set('Cache-Control', 'no-store').json(result);
     });
-    router.get('/requests/:id/output',async(req,res)=>{
-      const bytes=await scoped(req,async(service,db,who)=>{
-        await access(db,service,req.params.id,who);
-        return resultContent(db,req.params.id,who?.caller??null);
+    router.get('/requests/:id/output', async (req, res) => {
+      const bytes = await scoped(req, async (service, db, who) => {
+        await access(db, service, req.params.id, who);
+        return resultContent(db, req.params.id, who?.caller ?? null);
       });
-      res.set('Cache-Control','no-store').type('application/octet-stream').send(bytes);
+      res.set('Cache-Control', 'no-store').type('application/octet-stream').send(bytes);
     });
-    router.get('/requests/:id',async(req,res)=>{
+    router.get('/requests/:id', async (req, res) => {
       // Owner history remains readable across registry upgrades.
-      const result = isAgent ? await scoped(req,(service,db,who)=>access(db,service,req.params.id,who))
-        : await hostCommandStatus(pool,req.params.id,null);
-      res.set('Cache-Control','no-store').json(result);
+      const result = isAgent ? await scoped(req, (service, db, who) => access(db, service, req.params.id, who))
+        : await hostCommandStatus(pool, req.params.id, null);
+      res.set('Cache-Control', 'no-store').json(result);
     });
   }
-  commandRoutes(owner,false);
-  commandRoutes(agent,true);
+  commandRoutes(owner, false);
+  commandRoutes(agent, true);
   agent.use(mapError);
   owner.use(mapError);
   return [
+    { path: '/api/nodes', router: host, mount: 'public' },
+    { path: '/api/nodes', router: agent, mount: 'public' },
+    { path: '/api/nodes', router: owner, mount: 'session' },
+    // Backwards-compatible alias for already-paired hosts during rollout.
     { path: '/api/host-pilot', router: host, mount: 'public' },
     { path: '/api/host-pilot', router: agent, mount: 'public' },
     { path: '/api/host-pilot', router: owner, mount: 'session' },

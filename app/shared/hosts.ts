@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RUNTIMES, TASK_KINDS } from './tasks.js';
+import { credentialRef, RUNTIMES, TASK_KINDS, vaultPath } from './tasks.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const unique = (values: string[]) => new Set(values).size === values.length;
@@ -26,7 +26,41 @@ const environmentProfile = z.strictObject({
   id, tools: ids.optional(),
   credentialRefs: z.array(z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)).refine(unique, 'duplicate credential reference').optional(),
 });
-const agentGrant = z.strictObject({ id, commands: ids, githubIdentity: account.optional() });
+export const agentCommandGrant = z.union([
+  id,
+  z.strictObject({ id, approval: z.enum(['auto', 'owner-required']).default('auto') }),
+]);
+export type AgentCommandGrant = z.infer<typeof agentCommandGrant>;
+export type NormalizedAgentCommand = { id: string; approval: 'auto' | 'owner-required' };
+
+export function normalizeAgentCommand(entry: AgentCommandGrant): NormalizedAgentCommand {
+  return typeof entry === 'string' ? { id: entry, approval: 'auto' } : { id: entry.id, approval: entry.approval };
+}
+
+export function agentCommandIds(grant: { commands: readonly AgentCommandGrant[] }): string[] {
+  return grant.commands.map(entry => (typeof entry === 'string' ? entry : entry.id));
+}
+
+export const agentRepoGrant = z.strictObject({
+  repo: id,
+  operations: z.array(z.enum(['read', 'push', 'pull-request'])).nonempty().refine(unique, 'duplicate operation'),
+});
+
+const agentGrant = z.strictObject({
+  id,
+  githubIdentity: account.optional(),
+  repos: z.array(agentRepoGrant).refine(rows => unique(rows.map(row => row.repo)), 'duplicate agent repository').optional(),
+  environments: ids.optional(),
+  credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
+  commands: z.array(agentCommandGrant).refine(rows => unique(rows.map(entry => normalizeAgentCommand(entry).id)), 'duplicate agent command'),
+  vaultReadRoots: z.array(vaultPath).refine(unique, 'duplicate vault read root').optional(),
+  vaultWriteRoots: z.array(vaultPath).refine(unique, 'duplicate vault write root').optional(),
+  scopes: z.strictObject({
+    board: z.array(z.string()).optional(),
+    org: z.array(z.string()).optional(),
+    memory: z.array(z.string()).optional(),
+  }).optional(),
+});
 export const machineDefinition = z.strictObject({
   id, enabled: z.boolean(), slots: z.number().int().min(1).max(128),
   commands: z.array(id).refine(unique, 'duplicate command'),
@@ -67,9 +101,14 @@ export const hostRegistry = z.strictObject({
   const identities = new Set(agents.flatMap(agent => agent.githubIdentity ? [agent.githubIdentity.toLowerCase()] : []));
   if (!unique(repositories) || !unique(agents.map(agent => agent.id)))
     ctx.addIssue({ code: 'custom', message: 'duplicate repository or agent' });
-  for (const agent of agents)
-    for (const command of agent.commands)
-      if (!commands.includes(command)) ctx.addIssue({ code: 'custom', message: 'unknown agent command' });
+  for (const agent of agents) {
+    for (const command of agentCommandIds(agent))
+      if (!commands.includes(command)) ctx.addIssue({ code: 'custom', message: 'unknown agent command: ' + command });
+    for (const repoGrant of agent.repos ?? [])
+      if (!repositories.includes(repoGrant.repo)) ctx.addIssue({ code: 'custom', message: 'unknown agent repository: ' + repoGrant.repo });
+    for (const env of agent.environments ?? [])
+      if (!profiles.some(entry => entry.id === env)) ctx.addIssue({ code: 'custom', message: 'unknown agent environment profile: ' + env });
+  }
   for (const machine of registry.machines) {
     for (const mapping of machine.repositories ?? []) {
       if (!repositories.includes(mapping.repo)) ctx.addIssue({ code: 'custom', message: 'unknown repository' });
