@@ -51,9 +51,8 @@ describe('registering a contract', () => {
     const refused = async (over: Record<string, unknown>, status: number, message: RegExp) => {
       await expect(service.registerContract(id, f.contract(over), 'owner')).rejects.toMatchObject({ status, message: expect.stringMatching(message) });
     };
-    await refused({ harness: { runtime: 'claude-code' } }, 422, /does not run on claude-code/);
-    await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } }, 422, /no worker executes it/);
-    await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } }, 422, /no worker executes it/);
+    await refused({ harness: { runtime: 'hermes' } }, 422, /does not run on hermes/);
+    await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: [] } }, 422, /needs at least one write root/);
     await refused({ vault: { read: [], write: ['Areas/example'] } }, 422, /may not write/);
     await refused({ environment: { profile: 'unknown' } }, 422, /not in the registry/);
     await refused({ persona: 'someone-else' }, 422, /not assigned/);
@@ -150,12 +149,12 @@ describe('claiming a ready research ticket', () => {
     const f = await fixture({ machine: { taskKinds: ['research', 'vault-write'] } });
     const id = await f.card();
     // Seeded directly: registration would refuse it, but an older registry revision could have accepted it.
-    const stale = f.contract({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
-    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'vault-write',1,$2::jsonb,$3,'owner')",
+    const stale = f.contract({ harness: { runtime: 'hermes' } });
+    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'research',1,$2::jsonb,$3,'owner')",
       [id, JSON.stringify(stale), sha('stale')]);
     expect(await f.service().claim(f.machine)).toBeNull();
     expect(await f.state(id)).toMatchObject({ status: 'blocked', block_kind: 'tool-error', result: null });
-    expect((await pool.query('SELECT block_reason FROM cards WHERE id=$1', [id])).rows[0].block_reason).toMatch(/no longer supported.*no worker executes it/);
+    expect((await pool.query('SELECT block_reason FROM cards WHERE id=$1', [id])).rows[0].block_reason).toMatch(/no longer supported.*does not run on hermes/);
     expect(await f.attempts(id)).toEqual([]);
   });
 

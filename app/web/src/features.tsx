@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactElement } from 'react';
-import { Route } from 'react-router-dom';
+import { Navigate, Route } from 'react-router-dom';
 import MediaSchedule from './routes/MediaSchedule.js';
 import BoardPage from './routes/board/Board.js';
 import Memory from './routes/Memory.js';
@@ -11,7 +11,7 @@ import Projects from './routes/Projects.js';
 import LiveAgents from './routes/usage/LiveAgents.js';
 import Usage from './routes/usage/Usage.js';
 import UsageSession from './routes/usage/UsageSession.js';
-import HostCommands from './routes/HostCommands.js';
+import Hosts from './routes/Hosts.js';
 import HostPair from './routes/HostPair.js';
 import { Loading as SkillsLoading } from './routes/skills/ui.js';
 
@@ -37,11 +37,13 @@ export const FEATURE_ROUTES: Record<string, ReactElement[]> = {
     <Route key="projects-old-area" path="/projects/:area" element={<OldAreaLink />} />,
   ],
   nodes: [
-    <Route key="host-commands" path="/commands" element={<HostCommands />} />,
+    <Route key="hosts" path="/hosts" element={<Hosts />} />,
+    <Route key="host-commands" path="/commands" element={<Navigate to="/hosts" replace />} />,
     <Route key="host-pair" path="/pair" element={<HostPair />} />,
   ],
   'host-pilot': [
-    <Route key="host-commands-legacy" path="/commands" element={<HostCommands />} />,
+    <Route key="hosts-legacy" path="/hosts" element={<Hosts />} />,
+    <Route key="host-commands-legacy" path="/commands" element={<Navigate to="/hosts" replace />} />,
     <Route key="host-pair-legacy" path="/pair" element={<HostPair />} />,
   ],
   memory: [<Route key="memory" path="/memory" element={<Memory />} />],
