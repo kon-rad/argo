@@ -53,7 +53,7 @@ export const vaultPath = z.string().min(1).max(512).refine(path =>
 'Expected a normalised relative vault path');
 
 /** Credentials are named, never carried. A reference is a lowercase logical name the host resolves locally. */
-const credentialRef = z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)
+export const credentialRef = z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)
   .refine(ref => !/^(ghp_|gho_|github_pat_|sk-|xox[a-z]-|akia)/.test(ref), 'A credential reference names a credential; it never contains one');
 
 export const taskContract = z.strictObject({
@@ -95,8 +95,16 @@ export function contractProblems(contract: TaskContract): string[] {
 }
 
 type RegistryShape = {
-  environmentProfiles?: { id: string; tools?: string[] }[];
-  agents?: { id: string; githubIdentity?: string }[];
+  environmentProfiles?: { id: string; tools?: string[]; credentialRefs?: string[] }[];
+  agents?: {
+    id: string;
+    githubIdentity?: string;
+    repos?: { repo: string; operations: string[] }[];
+    environments?: string[];
+    credentialRefs?: string[];
+    vaultReadRoots?: string[];
+    vaultWriteRoots?: string[];
+  }[];
   repositories?: { id: string; url: string; base: string }[];
   machines: {
     id?: string; enabled: boolean; runtimes?: string[]; taskKinds?: string[]; environments?: string[]; tools?: string[];
@@ -123,11 +131,15 @@ export const CODING_OPERATIONS = ['read', 'push', 'pull-request'] as const;
  */
 export function resolveCodingPolicy(registry: RegistryShape, input: CodingBinding): CodingPolicy {
   const b = codingBinding.parse(input);
-  const login = registry.agents?.find(row => row.id === b.persona)?.githubIdentity;
+  const agent = registry.agents?.find(row => row.id === b.persona);
+  const login = agent?.githubIdentity;
   const host = registry.machines.find(row => row.id === b.machine);
   const repo = registry.repositories?.find(row => row.id === b.repo);
   const access = host?.repositories?.find(row => row.repo === b.repo && row.githubIdentity.toLowerCase() === login?.toLowerCase());
-  if (!host?.enabled || !login || !repo || !access || !CODING_OPERATIONS.every(op => access.operations.includes(op)))
+  const personaRepoOk = !agent?.repos
+    ? true
+    : agent.repos.some(grant => grant.repo === b.repo && CODING_OPERATIONS.every(op => grant.operations.includes(op)));
+  if (!host?.enabled || !login || !repo || !access || !CODING_OPERATIONS.every(op => access.operations.includes(op)) || !personaRepoOk)
     throw new Error('Coding requires machine, repository and builder identity grants');
   const branch = 'bot/' + b.persona + '/' + b.card;
   if (repo.base === branch) throw new Error('Coding branch cannot be the base branch');
@@ -142,12 +154,33 @@ export const codingEvidence = codingBinding.extend({
 });
 export type CodingEvidence = z.infer<typeof codingEvidence>;
 
-/** Registry fit: the profile exists, declares the capabilities, and one enabled machine could serve the whole contract. */
+function withinVaultRoots(path: string, roots: readonly string[]): boolean {
+  return roots.some(root => path === root || path.startsWith(root + '/'));
+}
+
+/** Registry fit: the profile exists, declares the capabilities, persona grants allow the contract, and one enabled machine could serve it. */
 export function registryProblems(contract: TaskContract, registry: RegistryShape): string[] {
   const profile = registry.environmentProfiles?.find(entry => entry.id === contract.environment.profile);
   if (!profile) return [`environment profile ${contract.environment.profile} is not in the registry`];
   const missing = contract.capabilities.filter(tool => !(profile.tools ?? []).includes(tool));
   if (missing.length) return [`environment profile ${profile.id} does not declare ${missing.join(', ')}`];
+  const agent = registry.agents?.find(entry => entry.id === contract.persona);
+  if (agent) {
+    if (agent.environments && !agent.environments.includes(profile.id))
+      return [`persona ${agent.id} is not granted environment profile ${profile.id}`];
+    if (agent.credentialRefs) {
+      const deniedCreds = contract.credentialRefs.filter(ref => !agent.credentialRefs!.includes(ref));
+      if (deniedCreds.length) return [`persona ${agent.id} is not granted credential reference ${deniedCreds.join(', ')}`];
+    }
+    if (agent.vaultReadRoots) {
+      const deniedReads = contract.vault.read.filter(path => !withinVaultRoots(path, agent.vaultReadRoots!));
+      if (deniedReads.length) return [`persona ${agent.id} is not granted vault read path ${deniedReads.join(', ')}`];
+    }
+    if (agent.vaultWriteRoots) {
+      const deniedWrites = contract.vault.write.filter(path => !withinVaultRoots(path, agent.vaultWriteRoots!));
+      if (deniedWrites.length) return [`persona ${agent.id} is not granted vault write path ${deniedWrites.join(', ')}`];
+    }
+  }
   const grants = (machine: RegistryShape['machines'][number]) => {
     if (contract.kind !== 'coding') return true;
     try { resolveCodingPolicy(registry, { machine: machine.id ?? '', persona: contract.persona, repo: contract.repository ?? '', card: 'probe', attempt: 'probe' }); return true; }

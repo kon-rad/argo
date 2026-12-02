@@ -4,7 +4,7 @@ import { discover, permitted, type AgentCaller } from './agent-authority.js';
 import { commandRevision, registrySnapshot } from './revisions.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  commandLease, commandRequest, commandResult, launchReceipt,
+  agentCommandIds, commandLease, commandRequest, commandResult, launchReceipt,
   type CommandLease, type CommandResult, type HostRegistry,
 } from '@secondbrain/contracts/hosts';
 
@@ -94,7 +94,7 @@ export class HostService {
 
   async checkTransferPermission(machine: string, attempt: string, generation: number) {
     const commands = this.eligibleCommands(this.enabled(machine));
-    const grants = Object.fromEntries((this.registry.agents ?? []).map(agent => [agent.id,agent.commands]));
+    const grants = Object.fromEntries((this.registry.agents ?? []).map(agent => [agent.id, agentCommandIds(agent)]));
     const result = await this.db.query(`SELECT 1 FROM hc_requests r
       WHERE r.attempt_id=$1 AND r.generation=$2 AND r.machine=$3 AND r.command=ANY($4::text[])
         AND r.state='reserved' AND (r.grant_id IS NULL OR EXISTS
@@ -248,7 +248,7 @@ export class HostService {
       // Serialise capacity checks for the same machine. Different machines can claim concurrently.
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['hc_requests', machine]);
       await expireAttempts(db, 'machine', machine);
-      const grants = JSON.stringify(Object.fromEntries((this.registry.agents??[]).map(a=>[a.id,a.commands])));
+      const grants = JSON.stringify(Object.fromEntries((this.registry.agents ?? []).map(a => [a.id, agentCommandIds(a)])));
       // Denied requests are skipped before any inputs or lease can reach the worker.
       const liveGrant = `EXISTS (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id
         AND ($3::jsonb->g.agent) ? r.command)`;

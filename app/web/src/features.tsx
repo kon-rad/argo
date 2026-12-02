@@ -36,9 +36,13 @@ export const FEATURE_ROUTES: Record<string, ReactElement[]> = {
     // The address an area had before it got its own page.
     <Route key="projects-old-area" path="/projects/:area" element={<OldAreaLink />} />,
   ],
-  'host-pilot': [
+  nodes: [
     <Route key="host-commands" path="/commands" element={<HostCommands />} />,
     <Route key="host-pair" path="/pair" element={<HostPair />} />,
+  ],
+  'host-pilot': [
+    <Route key="host-commands-legacy" path="/commands" element={<HostCommands />} />,
+    <Route key="host-pair-legacy" path="/pair" element={<HostPair />} />,
   ],
   memory: [<Route key="memory" path="/memory" element={<Memory />} />],
   org: [<Route key="org" path="/org/*" element={<Org />} />],

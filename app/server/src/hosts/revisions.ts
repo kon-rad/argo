@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { commandDefinition, hostRegistry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { commandDefinition, hostRegistry, normalizeAgentCommand, type HostRegistry } from '@secondbrain/contracts/hosts';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const compareIds = (a: { id: string }, b: { id: string }) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -13,7 +13,18 @@ export function registrySnapshot(input: HostRegistry) {
   registry.repositories?.sort(compareIds);
   registry.environmentProfiles?.sort(compareIds);
   for (const profile of registry.environmentProfiles ?? []) { profile.tools?.sort(); profile.credentialRefs?.sort(); }
-  for (const agent of registry.agents ?? []) agent.commands.sort();
+  for (const agent of registry.agents ?? []) {
+    agent.commands.sort((a, b) => normalizeAgentCommand(a).id.localeCompare(normalizeAgentCommand(b).id, 'en'));
+    for (const repoGrant of agent.repos ?? []) repoGrant.operations.sort();
+    agent.repos?.sort((a, b) => a.repo.localeCompare(b.repo, 'en'));
+    agent.environments?.sort();
+    agent.credentialRefs?.sort();
+    agent.vaultReadRoots?.sort();
+    agent.vaultWriteRoots?.sort();
+    agent.scopes?.board?.sort();
+    agent.scopes?.org?.sort();
+    agent.scopes?.memory?.sort();
+  }
   for (const machine of registry.machines) {
     machine.commands.sort();
     machine.runtimes?.sort();

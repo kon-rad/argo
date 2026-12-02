@@ -37,7 +37,7 @@ it('runs the fresh-vault and fresh-agent sample workflow and enforces grant remo
     await writeFile(agentFile, `host_commands: [${command}]\n`);
 
     const password = randomUUID(), totpSecret = generateSecret(), origin = 'https://board.example';
-    const app = createApp({ vaultRoot, modules: new Set(['host-pilot']), deployment: 'server',
+    const app = createApp({ vaultRoot, modules: new Set(['nodes']), deployment: 'server',
       auth: { passwordHash: await hashPassword(password), totpSecret, publicOrigin: origin, secureCookie: false } });
     const api = '/api/host-pilot/';
     const owner = request.agent(app);

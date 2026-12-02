@@ -3,6 +3,8 @@ import boardManifest from './board/manifest.js';
 import { routes as boardRoutes } from './board/routes.js';
 import memoryManifest from './memory/manifest.js';
 import { routes as memoryRoutes } from './memory/routes.js';
+import nodesManifest from './nodes/manifest.js';
+import { routes as nodesRoutes } from './nodes/routes.js';
 import orgManifest from './org/manifest.js';
 import { routes as orgRoutes } from './org/routes.js';
 import projectsManifest from './projects/manifest.js';
@@ -24,6 +26,7 @@ export const FEATURES: readonly Feature[] = [
   { ...boardManifest, routes: boardRoutes },
   { ...usageManifest, routes: usageRoutes },
   { ...summariesManifest, routes: summariesRoutes },
+  { ...nodesManifest, routes: nodesRoutes },
 ];
 
 /** The routes of the enabled features, built once per app so app.ts can mount each group where it belongs. */

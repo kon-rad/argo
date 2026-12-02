@@ -10,15 +10,28 @@ const routingMetadata = z.strictObject({
   worktree_root: z.string().optional(),
 });
 
-function directory(parent: string, name: string): string {
+function directory(parent: string, name: string): string | null {
   const path = join(parent, name);
-  if (!lstatSync(path).isDirectory()) throw new Error(`Host registry requires a regular directory: ${name}`);
+  const stat = lstatSync(path, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isDirectory()) throw new Error(`Host registry requires a regular directory: ${name}`);
   return path;
 }
 
+const AGENT_POLICY_KEYS = [
+  'host_commands',
+  'github_identity',
+  'repos',
+  'environments',
+  'credentialRefs',
+  'vaultReadRoots',
+  'vaultWriteRoots',
+  'host_scopes',
+] as const;
+
 function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos' | 'environments'): unknown[] {
-  if ((kind === 'agents' || kind === 'repos' || kind === 'environments') && !lstatSync(join(config, kind), { throwIfNoEntry: false })) return [];
   const path = directory(config, kind);
+  if (!path) return [];
   return readdirSync(path).filter(name => name.endsWith('.yaml')).sort().map(name => {
     const filename = join(path, name);
     const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -29,8 +42,18 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
       const data = z.record(z.string(), z.unknown()).parse(parsed);
       const id = name.slice(0, -5);
       if (kind === 'agents') {
-        if (!('host_commands' in data) && !('github_identity' in data)) return null;
-        return { id, commands: 'host_commands' in data ? data.host_commands : [], githubIdentity: data.github_identity };
+        if (!AGENT_POLICY_KEYS.some(key => key in data)) return null;
+        return {
+          id,
+          commands: 'host_commands' in data ? data.host_commands : [],
+          ...('github_identity' in data ? { githubIdentity: data.github_identity } : {}),
+          ...('repos' in data ? { repos: data.repos } : {}),
+          ...('environments' in data ? { environments: data.environments } : {}),
+          ...('credentialRefs' in data ? { credentialRefs: data.credentialRefs } : {}),
+          ...('vaultReadRoots' in data ? { vaultReadRoots: data.vaultReadRoots } : {}),
+          ...('vaultWriteRoots' in data ? { vaultWriteRoots: data.vaultWriteRoots } : {}),
+          ...('host_scopes' in data ? { scopes: data.host_scopes } : {}),
+        };
       }
       if (kind === 'repos') return { id, url: data.url, base: data.base ?? 'main' };
       if (!('id' in data) || data.id !== id)
@@ -49,7 +72,11 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
 }
 
 export function readHostRegistry(vaultRoot: string): HostRegistry {
-  const config = ['.agents', 'org', 'config'].reduce(directory, resolve(vaultRoot));
+  let config: string | null = resolve(vaultRoot);
+  for (const part of ['.agents', 'org', 'config']) {
+    config = directory(config, part);
+    if (!config) return { commands: [], machines: [] };
+  }
   const agents = definitions(config, 'agents').filter(row => row !== null);
   const repositories = definitions(config, 'repos');
   const environmentProfiles = definitions(config, 'environments');

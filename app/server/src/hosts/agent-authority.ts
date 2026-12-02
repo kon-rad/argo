@@ -1,4 +1,4 @@
-import { redactLog, type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { agentCommandIds, redactLog, type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { findToken } from '../features/board/service/index.js';
@@ -49,7 +49,7 @@ export async function readGrant(db: DB, token: string): Promise<AgentCaller> {
 }
 
 export function permitted(registry: HostRegistry, agent: string, command: string) {
-  return registry.agents?.some(a=>a.id===agent && a.commands.includes(command)) ?? false;
+  return registry.agents?.some(a => a.id === agent && agentCommandIds(a).includes(command)) ?? false;
 }
 
 export async function discover(db: DB, registry: HostRegistry, who?: AgentCaller): Promise<DiscoveredCommand[]> {
@@ -71,7 +71,7 @@ export async function discover(db: DB, registry: HostRegistry, who?: AgentCaller
     });
     const availability: DiscoveredCommand['availability']=!hosts.length?'unconfigured':hosts.some(h=>h.online && h.freeSlots>0)?'available':
       hosts.some(h=>h.online)?'busy':'offline';
-    const grantedTo = who ? undefined : (registry.agents??[]).filter(a=>a.commands.includes(command.id)).map(a=>a.id);
+    const grantedTo = who ? undefined : (registry.agents ?? []).filter(a => agentCommandIds(a).includes(command.id)).map(a => a.id);
     return {...command, permitted:true,availability,hosts,...(grantedTo?{grantedTo}:{}),
       inputSchema:{oneOf:[{required:['text'],properties:{text:{type:'string',maxLength:65536}}},
         {required:['input'], properties:{input:{type:'object',required:['id','sha256','bytes']}}}]},
