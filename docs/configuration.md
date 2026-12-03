@@ -178,7 +178,7 @@ These are schema-validated too. Most are set by launchers, installers, agent run
 | `ORG_DB_URL`, `SB_ORG_DB_URL` | unset | Bot-role database connections supplied by org launchers |
 | `ORG_ROUTING_JSON`, `ORG_BREAKER`, `ORG_BREAKER_AS` | unset | Routing-pilot config and one-run breaker overrides |
 | `PROJECTS_BY` | OS user and host | Override project report author attribution |
-| `PLAN_USAGE_LOG`, `CLAUDE_PROJECTS_DIR`, `CC_RUNS_DIR`, `CODEX_HOME` | OS data folders | Locations scanned by usage collectors |
+| `PLAN_USAGE_LOG`, `CLAUDE_PROJECTS_DIR`, `CC_RUNS_DIR`, `CODEX_HOME`, `AGY_HOME` | OS data folders | Locations scanned by usage collectors |
 | `USAGE_HOST`, `USAGE_SYNC_HOST`, `USAGE_SYNC_SERVER`, `USAGE_SYNC_TOKEN` | unset | Usage machine label and sync destination credentials |
 | `USAGE_PUSH_HOST`, `USAGE_PUSH_STATE`, `USAGE_PUSH_MAX_BYTES` | unset, OS data folder, `20000000` | Legacy usage push destination, cursor, and batch cap |
 | `SB_LEDGER_DIR`, `SB_LEDGER_TOKEN` | OS data folder, stored token | Standalone ledger location and token override |
@@ -385,15 +385,9 @@ USAGE_HOST=laptop-a USAGE_PUSH_HOST=my-server app/bin/install-usage-push-mac.sh
 app/bin/install-usage-push-mac.sh doctor
 ```
 
-Use another slug, such as `laptop-b`, on the next Mac. The installer accepts `CODEX_HOME` (default `~/.codex`); prefix the install command with `CODEX_HOME=/path/to/codex-home` when needed. It persists that directory, `USAGE_HOST`, `USAGE_PUSH_HOST` and `USAGE_PUSH_STATE` (default `~/.local/share/secondbrain`) in the LaunchAgent. It runs immediately on load and every 60 seconds. The first upload includes locally available history. No client database credentials, API key or manual SQL host registration are required; the existing SSH identity authorizes upload to a server with the usage importer installed and migrations applied.
+Use another slug, such as `laptop-b`, on the next Mac. The installer accepts `CODEX_HOME` (default `~/.codex`) and `AGY_HOME` (default `~/.gemini/antigravity-cli`); prefix the install command with `CODEX_HOME=/path/to/codex-home` or `AGY_HOME=/path/to/antigravity-cli` when needed. It persists those directories, `USAGE_HOST`, `USAGE_PUSH_HOST` and `USAGE_PUSH_STATE` (default `~/.local/share/secondbrain`) in the LaunchAgent. It runs immediately on load and every 60 seconds. The first upload includes locally available history. No client database credentials, API key or manual SQL host registration are required; the existing SSH identity authorizes upload to a server with the usage importer installed and migrations applied.
 
 Doctor checks saved local discovery, not remote connectivity. After upload, open Usage Sessions and filter harness to `codex` and host to your chosen slug, then open a session. Missing local usage remains unknown. `USAGE_PUSH_MAX_BYTES` remains a soft budget for whole Codex session replay. Follow the [native conversation setup](modules.md#native-codex-conversation-usage) for troubleshooting, disable/uninstall and redaction limits.
-
-### Automatic review host settings
-
-Automatic review is off until the owner enables `review_policy` in PostgreSQL. The standalone worker receives `REVIEW_DB_URL` only in its dedicated service environment and takes an explicit owner-owned host JSON policy path. Repository mappings, required checks, the sole reviewer, note exclusions, subscription transport, registered deployment targets and the optional `notify` program (one line to the owner when a review is rejected or blocked) have no personal defaults. This service does not load the app's vault environment. See [automatic review setup](automatic-review.md).
-
-
 
 ### Codex quotas in a hardened server service
 
@@ -407,10 +401,6 @@ ReadWritePaths=-/srv/codex-state
 ```
 
 Replace the example path with the selected `CODEX_HOME`, keep its ownership with the app user, and restart the app after `sudo systemctl daemon-reload`. Leave `ProtectHome=read-only` enabled. Verify quota retrieval through the running app's authenticated `/api/usage/subscriptions` endpoint; a successful shell probe does not verify the systemd sandbox.
-
-### Review scope CLI configuration
-
-The standalone `review scope` commands take an optional owner-controlled JSON configuration, separate from app env and worker host configuration. Defaults are `softTarget: 24` and `exclude: []`; the soft target accepts 1 through the unchanged hard limit of 30. There are no configurable hard-cap increases. Copy [review-scope.example.json](https://github.com/kon-rad/argo/blob/main/app/deploy/review-scope.example.json), keep private exclusion prefixes outside public source, and supply the same exclusions to the reviewer host. See [scope checkpoints](automatic-review.md#scope-checkpoints-before-building-and-submitting) for the versioned plan, request schema, exit codes and module-off direct Node command.
 
 Session collection liveness is configured separately from Vault sync. See
 [collection health](collection-health.md) for the schema, acknowledgement protocol
@@ -435,3 +425,4 @@ and operator runbook.
 | Variable | Default | Purpose |
 |---|---|---|
 | `SECONDBRAIN_HOST_TOKEN` | Unset | Worker-only bearer credential obtained through enrollment in the optional host-pilot addon. |
+| `SECONDBRAIN_HOST_GITHUB_CREDENTIALS` | Unset | Worker-only JSON map from a registry credential reference to a GitHub token, read by the coordinator that publishes coding tickets. The coding runtime never receives it. A `gh-user.<login>` reference uses that exact GitHub CLI account instead. See [host task contracts](host-task-contracts.md). |

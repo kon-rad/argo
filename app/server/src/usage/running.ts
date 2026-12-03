@@ -65,6 +65,7 @@ export function runtimeOf(args: string): string | null {
   if (exe === 'claude') return 'claude-code';
   if (exe === 'zen-agent' || /zen-agent\/dist\/src\/cli\.js/.test(args)) return 'zen-agent';
   if (exe === 'codex') return 'codex';
+  if (exe === 'agy') return 'agy';
   if (exe === 'hermes') return 'hermes';
   return null;
 }

@@ -125,9 +125,9 @@ Both hooks fail open: a payload they can't parse is allowed, so a bug in a hook 
 
 `secondbrain.json` selects subscription providers, credit cards and Usage page sections. The server returns only that presentation configuration and sanitized quota data. Codex limits are read through its authenticated CLI app-server with bounded requests and a shared cache, separate from dispatcher model turns. Claude retains its existing snapshot pipeline. UI meters live on `/usage`; header and profile links do not run duplicate collectors. Disabled providers are not queried by the subscription endpoint, and hidden sections do not start their browser polling. See [Usage configuration](configuration.md#usage-page-providers-and-sections).
 
-## Automatic review and shipping boundary
+## Owner-controlled shipping boundary
 
-The board's database trigger intercepts coding completion and runner review handoff when owner-managed review policy is enabled. `review_jobs` and append-only `review_attempts` retain submissions, original builders, revision-bound verdicts and shipping receipts. A dedicated database login, separate from org identities and builder logins, coordinates a read-only Codex reviewer with GitHub, an atomic Git base/head comparison and an owner-registered serialized deployment target. Only exact merged-revision deployment and health release dependent work, or an owner-only reconciliation (`cli-review reconcile-owner-merge`, refused for the worker login and limited to the gate's owner-merge blocks and unassigned cards) that records an attested `review_owner_merges` receipt for a PR merged outside the gate. Existing approval wrappers refuse gated cards. See [automatic review](automatic-review.md) for commands, host isolation, evidence staging and failure recovery.
+Builders work on non-default branches and may open pull requests with their test evidence. The board records work state but does not review, merge or deploy code. Repository checks remain evidence for the owner, and only the owner decides whether to merge or deploy.
 
 Native Codex rollouts join the existing usage SSH wire/import transaction path
 as `codex` complete-prefix envelopes. The collector hashes complete prefixes,
@@ -137,8 +137,6 @@ with stable host/session/counter IDs. The forward migration includes Codex in
 `usage_facts`; archives remain the transcript store. No provider pricing is
 inferred. Recent Codex sessions are observations with a 20-minute stale window.
 
-Verification sits between building and review ([verification](verification.md)). The repository declares capabilities and checks in `verification/contract.json`; `scripts/verify.mjs` is the one entry point, and it executes only on a disposable GitHub-hosted VM (the CI `app` job), never on a workstation, coordinator or self-hosted runner. There it is a supervisor: every repository check runs as a separate unprivileged user with loopback-only egress, dependencies arrive through a registry-only proxy with lifecycle scripts disabled, and an adversarial probe proves that boundary before any check starts. The trusted side, `app/server/src/verification/`, never imports that runner: `contract.ts` admits a contract against the owner's installation policy (every field of each required check pinned), `github.ts` checks that the verifier backend is usable before a builder launches and fetches the configured run, job and artifact itself, `zip.ts` reads that artifact in memory under member, type and size limits, and `evidence.ts` judges exact-commit evidence, recomputes test counts from the runner's report and types each failure (assertion, infrastructure, dependency, unknown, evidence, verifier-trust, contract, external-contract). When a repository's host policy has `verification`, the review gate verifies before independent review and before merge, returns typed assertions to the builder while retaining other blockers for their own routes, requires the deployment target to attest merge-disabled flags are off before merge and deploy, and keeps merge-disabled and activation-pending releases open after deployment and health.
-
 Laptop zen-agent traces travel the same wire as `zen` whole-file envelopes. Every
 ingest path (usage-sync, usage-import, the ledger's batches, agents-sync, the
 archive) ends by calling `archive/bot.ts`, which sets `archive_sessions.bot` (a
@@ -147,8 +145,6 @@ foreign key to `org_agents`) from what the harness recorded: Claude Code's
 compiled persona, a zen-agent persona. `usage_facts` labels a call with the
 run's agent when it is in a run (surface `bot`), else with the session's bot
 (surface `owner-chat`), so wakes and the daily token cap are unchanged.
-
-PR size is never a reason the gate rejects: the worker keeps the whole diff and every source, and `review/passes.ts` splits a snapshot too large for one reviewer call into passes and merges their verdicts. `review/policy.ts` holds the per-call budget and the planning budgets of the offline admission CLI, as one versioned, hashed policy. `review/scope.ts` selects changed reviewable paths and immediate imports for both GitHub and local Git objects. `review/plan.ts` validates acceptance/test/dependency mappings and bounded uncertainty; `review/preflight.ts` supplies read-only forecast and actual-diff checkpoints through `cli-review scope`. This adds no database state or shipping authority. The actual worker still gathers and verifies its own complete revision-bound evidence, and tells the owner through the host policy's optional `notify` program when a review is rejected or blocked. See [the public CLI contract](automatic-review.md#scope-checkpoints-before-building-and-submitting).
 
 ### Instagram metrics authorization
 
@@ -202,10 +198,20 @@ The optional `localai` addon imports local gateway export pages transactionally 
 
 Brain Map replay at `/map?activity=1` shares Observatory's replay component and URL state. A separate read/write overlay uses exact scoped note references on one pinned stored layout. Optional version selection on `/api/map/graph` never substitutes the newest layout for an unavailable pin. The original graph retains its coordinates and zero simulation ticks while the overlay changes. Current topology and historical activity remain explicitly distinct; unresolved paths retain source evidence and repository targets stay separate. Raw absolute tool paths are scoped only beneath the configured vault root, without guessing relative working directories or historical moves. Both map and Observatory modules must be enabled; ordinary map and kiosk behavior remain available without Observatory. See [Brain Map activity](observatory.md#brain-map-activity-observatory-3).
 
+The org runtime profile service (`app/server/src/org-runtime/`) is shared by
+owner HTTP routes and `cli-org runtime`. Append-only profile revisions feed
+expiring previews bound to a roster/override/registry snapshot. Apply serializes
+with roster imports and commits desired versions, org overrides and receipts in
+one Postgres transaction. The effective org view continues to drive future
+claims, leaving active runs unchanged. Unsupported launcher inventory is visible
+and blocks fleet scope. A separately installed controller publishes expiring
+adapter preflight results and reconciles versioned intent for external launchers.
+A Postgres advisory lock serializes host operations with new desired versions.
+Each verified or failed receipt commits with the corresponding version status. See `docs/agent-company.md` for status semantics.
 ### Agent Dock voice
 
 The optional macOS companion captures echo-processed microphone audio and owns playback and the menu-bar controls. A bundled local worker receives PCM over stdio, decodes with an offline adapter, and sends final utterances to one Codex app-server thread in a selected linked worktree. Ghostty attaches to the worker over a private Unix socket for public text, tool progress, approvals and interruption. Audio interruption and task interruption have separate commands. The compiled vault roster supplies persona, model and tool scope. See the [Agent Dock voice guide](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#local-codex-voice-macos-14-apple-silicon).
 
 ## Host command pilot
 
-An optional worker polls the application for a registered text command. The application validates private machine and command YAML on owner preview and apply, serializes changes to the active registry revision with worker actions, and persists requests, reservations, launch receipts and results in PostgreSQL. The worker runs separately with its own revocable credential. See [Host command pilot](host-command-pilot.md) for enrollment and the HTTP contract.
+An optional worker polls the application for a registered text command. The application validates private machine and command YAML on owner preview and apply, serializes changes to the active registry revision with worker actions, and persists requests, reservations, launch receipts and results in PostgreSQL. The worker runs separately with its own revocable credential. See [Host command pilot](host-command-pilot.md) for enrollment and the HTTP contract. Ready tickets run the same way under a versioned task contract: a card with a contract is owned by the host worker alone (`board_card_claim` refuses it to every other lane), each claim writes an immutable attempt in `hc_ticket_attempts`, and receipts are fenced by attempt and generation. Vault access for a task goes through `hosts/vault-scope.ts`. See [Host task contracts](host-task-contracts.md). Coding runtimes run under the OS sandbox (`hosts/os-sandbox.ts`) with no network; a profile may opt a macOS Claude Code run into `sandboxed-inference`, where the coordinator's per-launch broker (`hosts/inference-broker.ts`) is the only reachable endpoint and tunnels only to the model provider. See [Native coding with provider-only inference](native-coding-inference.md).

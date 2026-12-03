@@ -43,7 +43,7 @@ const CANDIDATES = `
           (SELECT m.raw ->> 'agentSetting' FROM archive_messages m
             WHERE m.session_id = s.id AND m.kind = 'agent-setting' AND m.raw ->> 'agentSetting' IS NOT NULL
             ORDER BY m.seq LIMIT 1)
-        WHEN s.harness = 'codex' OR (s.harness = 'hermes' AND coalesce(s.meta ->> 'source', '') <> 'cron') THEN
+        WHEN s.harness IN ('codex', 'agy') OR (s.harness = 'hermes' AND coalesce(s.meta ->> 'source', '') <> 'cron') THEN
           (SELECT substring(m.content_text FROM $2) FROM archive_messages m
             WHERE m.session_id = s.id AND m.role = 'user' AND m.content_text <> '' AND m.content_text !~ $3
             ORDER BY m.seq LIMIT 1)

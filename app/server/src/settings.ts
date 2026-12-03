@@ -390,8 +390,8 @@ const Settings = z.object({
     })).default([]),
     subscriptions: z.array(z.enum(['codex', 'claude-code'])).default([]),
     credits: z.array(z.enum(['openrouter', 'fal', 'gemini'])).default([]),
-    sections: z.array(z.enum(['running', 'ledger', 'sessions', 'summaries']))
-      .default(['running', 'ledger', 'sessions', 'summaries']),
+    sections: z.array(z.enum(['running', 'ledger', 'sessions', 'summaries', 'agy-limits']))
+      .default(['running', 'ledger', 'sessions', 'summaries', 'agy-limits']),
   }).prefault({}),
   /**
    * The addons this vault turns on, e.g. `["map", "voice"]`. The core features are

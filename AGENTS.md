@@ -35,7 +35,7 @@ Never add: real names, hostnames, IP addresses (other than `127.0.0.1` and the R
 
 | What | Command |
 |---|---|
-| App tests (needs a local Postgres) | `cd app && npm ci && npm test` |
+| App tests (needs a local Postgres). The default `npm test` runs one placeholder while the suite is disabled ([docs/disabled-tests.md](docs/disabled-tests.md)); use `npm run test:all` for the real suite | `cd app && npm ci && npm run test:all` |
 | App typecheck and build | `cd app && npm run build` |
 | Python tests (harness, CLI, add-ons) | `python3 -m pytest harness tools addons` |
 | zen-agent build and tests (no network, no keys) | `cd zen-agent && npm ci && npm test` |
@@ -50,7 +50,7 @@ Run all of them before you open a PR. Say in the PR which ones you ran and what 
 3. If you are working inside someone's vault, do not edit their pinned `.secondbrain/` checkout in place. Make a worktree: `git -C .secondbrain worktree add ../secondbrain-<slug> -b feat/<slug>`.
 4. Tests first for behaviour changes. Every new setting gets a safe default, an entry in the right `.example` file, and a line in the docs.
 5. Commit messages: `type(scope): what`, then why in the body.
-6. Push the branch and open a PR with `gh pr create`. **Agents never merge their own PR.**
+6. Push the branch and open a PR with `gh pr create`.
 7. Migrations only move forward. Never edit a migration that has shipped; add a new one.
 
 ## Modules

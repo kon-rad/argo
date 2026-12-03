@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Canonical Exocortex (`exoc`) CLI entry point.
+# Delegates `node`, `board`, `org`, `memory`, and `usage` subcommands cleanly to the app launcher.
+set -euo pipefail
+
+SELF="${BASH_SOURCE[0]}"
+while [[ -L "$SELF" ]]; do
+  LINK_TARGET="$(readlink "$SELF")"
+  if [[ "$LINK_TARGET" == /* ]]; then
+    SELF="$LINK_TARGET"
+  else
+    SELF="$(cd "$(dirname "$SELF")" && pwd)/$LINK_TARGET"
+  fi
+done
+APP_ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+SECONDBRAIN_BIN="$APP_ROOT/bin/secondbrain"
+
+usage() {
+  cat <<'USAGE'
+exoc - Exocortex unified CLI
+
+Usage:
+  exoc node <verb> [args...]     Manage paired node, worker, and host commands
+                                 (pair | enroll | install | start | status | logs | drain | stop | revoke |
+                                  workspaces | gc | preflight | catalog |
+                                  list | describe | submit | history | result | authorize | worker | config)
+  exoc board <verb> [args...]    Kanban board commands over Lane-1 HTTPS or local DB
+  exoc org <verb> [args...]      Org channels, DMs, and agent roster commands
+  exoc memory <verb> [args...]   Shared memory recall, remember, and retire commands
+  exoc usage <verb> [args...]    Usage ledger push, status, run, and install commands
+  exoc help                      Show this help message
+
+Credentials:
+  Uses SECONDBRAIN_AGENT_TOKEN (hca_) inside runs, or ~/.secondbrain/node/node.json (sbn_) on paired hosts.
+USAGE
+}
+
+cmd="${1:-help}"
+case "$cmd" in
+  help|-h|--help)
+    usage
+    ;;
+  node)
+    sub="${2:-help}"
+    case "$sub" in
+      pair|enroll|install|start|status|logs|drain|stop|revoke|workspaces|gc)
+        exec "$SECONDBRAIN_BIN" host "${@:2}"
+        ;;
+      list|describe|submit|history|result|authorize|preflight|catalog)
+        exec "$SECONDBRAIN_BIN" host-command "${@:2}"
+        ;;
+      worker)
+        exec "$SECONDBRAIN_BIN" host-worker "${@:3}"
+        ;;
+      config)
+        exec "$SECONDBRAIN_BIN" host-config "${@:3}"
+        ;;
+      help|-h|--help)
+        usage
+        ;;
+      *)
+        exec "$SECONDBRAIN_BIN" host-command "${@:2}"
+        ;;
+    esac
+    ;;
+  board)
+    exec "$SECONDBRAIN_BIN" board "${@:2}"
+    ;;
+  org)
+    exec "$SECONDBRAIN_BIN" org "${@:2}"
+    ;;
+  memory)
+    exec "$SECONDBRAIN_BIN" memory "${@:2}"
+    ;;
+  usage)
+    sub="${2:-status}"
+    case "$sub" in
+      push)
+        exec "$SECONDBRAIN_BIN" usage-push "${@:3}"
+        ;;
+      status|run|install)
+        exec "$SECONDBRAIN_BIN" ledger "${@:2}"
+        ;;
+      *)
+        exec "$SECONDBRAIN_BIN" ledger "${@:2}"
+        ;;
+    esac
+    ;;
+  *)
+    exec "$SECONDBRAIN_BIN" "$@"
+    ;;
+esac

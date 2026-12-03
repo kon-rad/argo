@@ -3,6 +3,10 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "bin": {
+    "exoc": "./bin/exoc",
+    "secondbrain": "./bin/secondbrain"
+  },
   "workspaces": ["shared", "server", "web"],
   "scripts": {
     "dev": "concurrently -n api,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
@@ -11,6 +15,9 @@
     "build": "npm run build:shared && npm run build:server && npm run build:web",
     "start": "node server/dist/index.js",
     "test": "vitest run",
+    "test:core": "SB_TESTS=all vitest run",
+    "test:addons": "SB_TESTS=all SB_TEST_ADDONS=only vitest run --project server",
+    "test:all": "SB_TESTS=all SB_TEST_ADDONS=all vitest run",
     "migrate": "node-pg-migrate -m db/migrations -j sql",
     "migrate:up": "npm run migrate -- up",
     "scan": "npm -w server run scan",

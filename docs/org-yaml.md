@@ -112,7 +112,7 @@ The import fails, with a message, on an unknown key, a bad `owner_channel_post` 
 | Edit `org.yaml` | Anyone with write access to the vault repo: the owner, or a coding agent working on the vault | Review: commit it and read the diff. An edit alone changes nothing running |
 | Make it live (`cli-org import`) | Whoever holds the owner database role, in practice the owner or the server's refresh job | A bot's database role can read the roster but not write it, so a bot cannot import. The `capabilities` the wrappers check are the database rows, not the file a bot could edit |
 | Pause, resume or override one bot's runtime or model without a file edit | The owner through `cli-org pause`, `resume`, `set` | Stored as overrides; `set <bot> --clear` returns the bot to the file |
-| Change the trigger itself (a new kind of wake) | A pull request to this repository with a migration and a test | `main` is protected and an agent never merges its own PR |
+| Change the trigger itself (a new kind of wake) | A pull request to this repository with a migration and a test | `main` is protected |
 
 Keep the human the only author of `wake_rules`. A bot proposing a change should raise it as a card on the board, so the diff reaches the owner as something to read.
 
@@ -125,6 +125,10 @@ Keep the human the only author of `wake_rules`. A bot proposing a change should 
 | Quiet the bot-to-bot chatter | lower `bot_wakes_per_target_per_day` |
 | Stop a bot waking on its team's tags during an outage | `cli-org pause <bot> --reason "..."` (no file edit) |
 | More or fewer wakes for one bot | `wakes_per_day` and `cooldown_minutes` on that agent |
+
+## Model floors
+
+An optional check that flags an agent pinned to a model too weak for its capabilities. It is off unless `routing.yaml` sets `enforce_model_floors`. See [model-floors.md](model-floors.md).
 
 ## Not in this block yet
 

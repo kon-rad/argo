@@ -18,6 +18,7 @@ import LocalModels from './LocalModels.js';
 import Summaries from './Summaries.js';
 import LiveAgents, { useLiveCount } from './LiveAgents.js';
 import Subscriptions from './Subscriptions.js';
+import AgyLimits from './AgyLimits.js';
 import AgentToggle from '../../components/AgentToggle.js';
 
 const RANGES = [{ label: '24 h', days: 1 }, { label: '7 d', days: 7 }, { label: '30 d', days: 30 }, { label: '90 d', days: 90 }];
@@ -434,7 +435,7 @@ export default function Usage() {
       }}
       className={`px-3 py-1.5 text-sm ${view === v ? 'border-b-2 border-[var(--ink)] text-[var(--ink)]' : 'text-[var(--ink-dim)] hover:text-[var(--ink)]'}`}>{label}</button>
   );
-  const labels: Record<UsageSection, string> = { running: 'Running now', ledger: 'Ledger', sessions: 'Sessions', summaries: 'Summaries' };
+  const labels: Record<UsageSection, string> = { running: 'Running now', ledger: 'Ledger', sessions: 'Sessions', summaries: 'Summaries', 'agy-limits': 'Agy limits' };
   return (
     <div className="flex h-full flex-col">
       <CollectionHealth />
@@ -450,6 +451,7 @@ export default function Usage() {
         {view === 'account' ? (
       <div className="h-full overflow-auto pb-4">
         {config.data.subscriptions.length === 0 && config.data.credits.length === 0 && <p className="px-4 pt-4 text-sm text-[var(--ink-dim)]">No account providers configured. Add subscriptions or credits to the Usage settings in secondbrain.json.</p>}
+        {meta.data?.modules?.includes('org') && <Link className="mx-4 mt-4 inline-block text-sm text-[var(--accent)]" to="/org/runtime">Runtime settings</Link>}
         {(meta.data?.modules ?? []).includes('agents') && <section className="px-4 pt-4" aria-label="Agent controls"><AgentToggle /></section>}
         <Subscriptions providers={config.data.subscriptions} />
         <Credits providers={config.data.credits} />
@@ -457,7 +459,8 @@ export default function Usage() {
         ) : view === 'running' ? <LiveAgents embedded />
           : view === 'summaries' ? <div className="h-full overflow-auto p-4"><Summaries /></div>
             : view === 'sessions' ? <UsageSessions ignoreBucketRange={zoneChanged || clearingBucketRange.current} />
-              : view === 'ledger' ? <UsageLedger key={tz} claudeConfigured={config.data.subscriptions.includes('claude-code')} onSelectBucketZone={(zone) => { observedZone.current = zone; clearingBucketRange.current = false; }} /> : null}
+              : view === 'agy-limits' ? <AgyLimits />
+                : view === 'ledger' ? <UsageLedger key={tz} claudeConfigured={config.data.subscriptions.includes('claude-code')} onSelectBucketZone={(zone) => { observedZone.current = zone; clearingBucketRange.current = false; }} /> : null}
       </div>}
     </div>
   );

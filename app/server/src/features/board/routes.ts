@@ -4,7 +4,21 @@ import {
   assignCard, BLOCK_KINDS, blockCard, BoardBus, BoardError, CARD_KINDS, claimCard, commentCard, finishCard, flagCard, getCard, heartbeat, linkCards, listBoards,
   listCards, listTokens, moveCard, OUTCOMES, reclaim, recordRunOutput, revokeToken, STATUSES, findToken, tagCard, type BoardNotice,
 } from './service/index.js';
+import {
+  authenticatePrincipal,
+  hasAgentScope,
+  type Principal,
+  type QueryableDb,
+} from '../../auth/principal.js';
 import { config } from '../../config.js';
+import { pool } from '../../db.js';
+import { HostRegistryStore } from '../../hosts/registry.js';
+import type { HostRegistry } from '@secondbrain/contracts/hosts';
+import { taskContract } from '@secondbrain/contracts/tasks';
+import { TicketService, codingDecisionInput } from '../../hosts/tickets.js';
+import { HostService, HostServiceError } from '../../hosts/service.js';
+import { NodeQueueService } from '../../hosts/node-queue.js';
+import { readHostRegistry } from '../../hosts/config.js';
 import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef, type Agent } from '../../org.js';
 import { log } from '../../logger.js';
 import { HttpError, intParam, parseOr400, wrap } from '../../routes/http.js';
@@ -31,12 +45,30 @@ export interface BoardRouterOptions {
   bus?: BoardBus;
   /** agent-hub, while the Claude lanes' worker logs still live there: GET /cards/:id/log forwards to it. */
   hub?: HubOptions;
+  /** Optional DB override for principal token lookups in tests. */
+  db?: QueryableDb;
+  /** Optional registry loader to resolve machine.ownerWorkstation. */
+  getRegistry?: () => Promise<HostRegistry | null> | HostRegistry | null;
+  /** The private registry candidate the owner previews and applies; defaults to the vault's YAML on this server. */
+  readRegistryCandidate?: () => unknown;
 }
 
 const Name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/);
 const Slug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const BoardSlug = z.string().regex(/^[a-z0-9][a-z0-9-]{0,40}$/);
 const Id = z.string().regex(/^t_[0-9a-f]{6,32}$/);
+const MachineId = z.string().min(1).max(128);
+const NodeItemId = z.string().regex(/^nj_[A-Za-z0-9]{1,64}$/);
+const Revision = z.string().regex(/^[a-f0-9]{64}$/);
+// Owner node controls: one registered command, run for a card's persona on one named machine.
+const NodeCommandBody = z.strictObject({
+  command: z.string().min(1).max(128),
+  requestKey: z.string().min(1).max(256),
+  targetMachine: MachineId,
+  payload: z.record(z.string(), z.unknown()).default({}),
+});
+const RegistryApplyBody = z.strictObject({ baseRevision: Revision.nullable(), revision: Revision });
+const EnrollmentBody = z.strictObject({ machine: MachineId });
 const Contract = z.object({
   objective: z.string().max(4000).optional(),
   returns: z.array(z.string().max(500)).max(20).optional(),
@@ -85,6 +117,7 @@ async function boardErrors<T>(fnc: () => Promise<T>): Promise<T> {
   try {
     return await fnc();
   } catch (err) {
+    if (err instanceof HostServiceError) throw new HttpError(err.status, err.message);
     if (err instanceof BoardError) throw new HttpError(err.status, err.message);
     if (err instanceof OrgError) throw new HttpError(/^unknown agent|^no card|^no area|^no project/.test(err.message) ? 404 : /can't|only the owner|doesn't have|not a bot|takes vault work|is worked by/.test(err.message) ? 403 : 400, err.message);
     throw err;
@@ -97,18 +130,55 @@ interface Caller {
   /** Null for the owner's session: sees every board. A token's agent sees the company boards and its team's. */
   viewer: string | null;
   viaToken: boolean;
+  principal?: Principal;
 }
 
 export function boardRouter(opts: BoardRouterOptions = {}): Router {
   const router = Router();
   const owner = opts.owner ?? config.orgOwner;
   const bus = opts.bus ?? new BoardBus();
+  const db = opts.db ?? pool;
+  const registryStore = opts.getRegistry ? null : new HostRegistryStore(pool);
+  const getRegistry = opts.getRegistry ?? (async () => {
+    try {
+      return await registryStore!.withActive(async (reg) => reg);
+    } catch {
+      return null;
+    }
+  });
+  const lane1Auth = authenticatePrincipal(db, {
+    ownerActor: owner,
+    getRegistry,
+    required: true,
+  });
 
-  // Identity first. A bearer token names the caller; otherwise the session (when there is a gate) means the owner.
+  // Identity first. Supports Lane-1 bearer tokens (hca_ / sbn_), legacy board tokens (sbb_), and owner sessions.
   router.use((req, res, next) => {
     const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
     if (m) {
-      findToken(m[1]!).then(
+      const token = m[1]!;
+      if (token.startsWith('hca_') || token.startsWith('sbn_')) {
+        lane1Auth(req, res, (err?: unknown) => {
+          if (err) return next(err);
+          const principal = req.principal;
+          if (!principal) return next(new HttpError(401, 'Authentication required'));
+          if (principal.kind === 'agent') {
+            res.locals['caller'] = { name: principal.persona, viewer: principal.persona, viaToken: true, principal } satisfies Caller;
+            return next();
+          }
+          if (principal.kind === 'host') {
+            if (!principal.ownerWorkstation) {
+              return next(new HttpError(403, 'Host credential does not have ownerWorkstation privileges for board access'));
+            }
+            res.locals['caller'] = { name: owner, viewer: null, viaToken: true, principal } satisfies Caller;
+            return next();
+          }
+          res.locals['caller'] = { name: owner, viewer: null, viaToken: false, principal } satisfies Caller;
+          next();
+        });
+        return;
+      }
+      findToken(token).then(
         (t) => {
           if (!t) return next(new HttpError(401, 'bad, revoked or missing board token'));
           res.locals['caller'] = { name: t.agent, viewer: t.agent, viaToken: true } satisfies Caller;
@@ -119,21 +189,55 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
       return;
     }
     const asOwner = (): void => {
-      res.locals['caller'] = { name: owner, viewer: null, viaToken: false } satisfies Caller;
+      const principal: Principal = { kind: 'owner', actor: owner };
+      req.principal = principal;
+      res.locals['caller'] = { name: owner, viewer: null, viaToken: false, principal } satisfies Caller;
       next();
     };
     if (opts.sessionGate) opts.sessionGate(req, res, (err?: unknown) => (err ? next(err) : asOwner()));
     else asOwner();
   });
   const caller = (res: Response): Caller => res.locals['caller'] as Caller;
+  const checkAgentBoardScope = (req: Request, action: string, cardId?: string): void => {
+    if (req.principal?.kind === 'agent' && !hasAgentScope(req.principal, 'board', action, cardId)) {
+      throw new HttpError(403, `Agent token lacks board scope: ${action}${cardId ? ` on ${cardId}` : ''}`);
+    }
+  };
   const agentOf = async (c: Caller): Promise<Agent> =>
     boardErrors(() => getAgent(c.name)).catch((err: unknown) => {
       if (err instanceof HttpError && err.status === 404 && !c.viaToken) throw new HttpError(503, `no org agent named ${c.name} in this database: run cli-org import on the server`);
       throw err;
     });
   const noStore = (res: Response): void => void res.setHeader('Cache-Control', 'no-store');
+  /**
+   * Owner administration: the owner's session, the owner's own board token, or an owner workstation's machine
+   * credential (the identity middleware already refused a host without that flag). A persona token, even one
+   * whose persona shares a name with the owner, and any other roster member's board token are refused.
+   */
+  const requireOwner = (res: Response, what: string): Caller => {
+    const c = caller(res);
+    if (c.name !== owner || c.principal?.kind === 'agent') throw new HttpError(403, `Only the owner can ${what}`);
+    return c;
+  };
+  /** Runs against the active registry, inside its read lock when this router owns the store. */
+  const withRegistry = <T>(run: (registry: HostRegistry, client?: import('pg').PoolClient) => Promise<T>): Promise<T> =>
+    boardErrors(async () => {
+      if (registryStore) return registryStore.withActive(run);
+      const registry = await getRegistry();
+      if (!registry) throw new HttpError(503, 'Host registry has not been applied');
+      return run(registry);
+    });
+  const adminStore = new HostRegistryStore(pool);
+  const registryCandidate = (): unknown => {
+    try {
+      return (opts.readRegistryCandidate ?? (() => readHostRegistry(config.vaultRoot)))();
+    } catch {
+      throw new HttpError(400, 'Invalid private host registry. Check the machine and command YAML files.');
+    }
+  };
 
-  router.get('/boards', wrap(async (_req, res) => {
+  router.get('/boards', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'read');
     noStore(res);
     const response = { boards: await boardErrors(() => listBoards(caller(res).viewer)) } as unknown as BoardBoardsResponse;
     res.json(response);
@@ -141,6 +245,12 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.get('/cards', wrap(async (req, res) => {
     const q = parseOr400(ListQuery, req.query);
+    if (req.principal?.kind === 'agent') {
+      const ids = q.id?.split(',');
+      const ownOnly = ids && ids.length === 1 && ids[0] === req.principal.cardId;
+      if (ownOnly) checkAgentBoardScope(req, 'read', ids[0]);
+      else checkAgentBoardScope(req, 'read');
+    }
     noStore(res);
     const { id, done_days, area: _a, project: _p, feature: _f, ...rest } = q;
     const ref = await boardErrors(() => trackerRef(q, oldSpelling));
@@ -150,13 +260,110 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.get('/cards/:id', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'read', id);
     noStore(res);
     const response = await boardErrors(() => getCard(id, caller(res).viewer)) as unknown as BoardCardDetail;
     res.json(response);
   }));
 
+  // Register through the authenticated server, never a laptop's read-restricted DB role.
+  // A persona token cannot promote itself into worker execution authority.
+  router.post('/cards/:id/execution', wrap(async (req, res) => {
+    const c = requireOwner(res, 'register an execution contract');
+    const id = parseOr400(Id, req.params['id']);
+    const contract = parseOr400(taskContract, req.body);
+    const result = await withRegistry((registry, client) =>
+      new TicketService(pool, registry, client).registerContract(id, contract, c.name));
+    noStore(res);
+    res.json(result);
+  }));
+
+  router.post('/cards/:id/execution-decision', wrap(async (req, res) => {
+    const c = requireOwner(res, 'decide a coding execution');
+    const id = parseOr400(Id, req.params['id']);
+    const input = parseOr400(codingDecisionInput, req.body);
+    const result = await withRegistry((registry, client) =>
+      new TicketService(pool, registry, client).decide(id, input, c.name));
+    noStore(res);
+    res.json(result);
+  }));
+
+  // Owner node controls (docs/nodes.md, "Owner controls over HTTPS"). Each checks the owner before reading input.
+  // Enqueue one registered command for the card's assigned persona on one machine. The persona's grant, the
+  // command's enabled flag and the persona's environment and credential grants are checked by enqueueItem; the
+  // request key makes a retry return the same item.
+  router.post('/cards/:id/node-commands', wrap(async (req, res) => {
+    const c = requireOwner(res, 'enqueue a node command');
+    const id = parseOr400(Id, req.params['id']);
+    const b = parseOr400(NodeCommandBody, req.body);
+    const detail = await boardErrors(() => getCard(id, null));
+    const persona = detail.card.assignee;
+    if (!persona) throw new HttpError(409, `card ${id} has no assignee to run the command as`);
+    const created = await withRegistry((registry, client) =>
+      new NodeQueueService(client ?? pool).enqueueItem({ kind: 'owner', id: c.name }, {
+        type: 'command', subtype: b.command, idempotencyKey: b.requestKey, cardId: id,
+        targetMachine: b.targetMachine, persona, payload: b.payload,
+      }, registry));
+    noStore(res);
+    res.status(201).json({ ...created, cardId: id, persona, targetMachine: b.targetMachine });
+  }));
+
+  // One item's persisted result and attempts, only when the item belongs to the card named in the path.
+  router.get('/cards/:id/node-items/:item', wrap(async (req, res) => {
+    requireOwner(res, 'read node results');
+    const id = parseOr400(Id, req.params['id']);
+    const itemId = parseOr400(NodeItemId, req.params['item']);
+    const detail = await boardErrors(() => new NodeQueueService(pool).getItem(itemId));
+    // Same answer as a missing item, so a wrong card reveals nothing about another card's work.
+    if (detail.item.card_id !== id) throw new HttpError(404, 'Node item not found');
+    const attempts = detail.attempts.map(a => ({
+      id: a['id'], generation: a['generation'], machineId: a['machine_id'], state: a['state'],
+      failurePhase: a['failure_phase'] ?? null, result: a['result'] ?? null,
+      startedAt: a['started_at'] ?? null, finishedAt: a['finished_at'] ?? null,
+    }));
+    const latest = attempts.at(-1);
+    noStore(res);
+    res.json({
+      item: {
+        id: detail.item.id, cardId: detail.item.card_id, type: detail.item.type, subtype: detail.item.subtype,
+        state: detail.item.state, targetMachine: detail.item.target_machine, approvalMode: detail.item.approval_mode,
+        idempotencyKey: detail.item.idempotency_key, createdAt: detail.item.created_at,
+      },
+      result: latest?.result ?? null,
+      attempts,
+    });
+  }));
+
+  // The registry preview/apply pair over HTTPS, read from the private YAML on this server, with the store's
+  // compare-and-swap: apply needs the base and candidate revisions the preview returned.
+  router.post('/node-registry/preview', wrap(async (_req, res) => {
+    requireOwner(res, 'preview the host registry');
+    const preview = await boardErrors(() => adminStore.preview(registryCandidate()));
+    noStore(res);
+    res.json(preview);
+  }));
+  router.post('/node-registry/apply', wrap(async (req, res) => {
+    requireOwner(res, 'apply the host registry');
+    const b = parseOr400(RegistryApplyBody, req.body);
+    const applied = await boardErrors(() => adminStore.apply(registryCandidate(), b.baseRevision, b.revision));
+    noStore(res);
+    res.json(applied);
+  }));
+
+  // A one-use enrollment code for a registered machine. The code is in this response only; the CLI writes it to
+  // a private file and never prints it.
+  router.post('/node-enrollment', wrap(async (req, res) => {
+    requireOwner(res, 'issue a machine enrollment code');
+    const b = parseOr400(EnrollmentBody, req.body);
+    const issued = await boardErrors(() => adminStore.withActive((registry, client) =>
+      new HostService(pool, registry, client).issueCode(b.machine)));
+    noStore(res);
+    res.json({ machine: b.machine, code: issued.code });
+  }));
+
   // Create and assign go through the org's verbs: the repo rule and the team mention live there.
   router.post('/cards', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'create');
     const b = parseOr400(NewCardBody, req.body);
     const me = await agentOf(caller(res));
     const ref = await boardErrors(() => trackerRef(b, oldSpelling));
@@ -169,6 +376,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/assign', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'assign', id);
     const b = parseOr400(AssignBody, req.body);
     const me = await agentOf(caller(res));
     if (b.assignee === null) {
@@ -185,6 +393,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // The path keeps its name: the tag is what a card's project chip shows.
   router.post('/cards/:id/project', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'tag', id);
     const b = parseOr400(TagBody, req.body);
     const ref = await boardErrors(() => trackerRef(b, oldSpelling));
     // `area: null` clears both. A project sent without an area is passed on, so the board function refuses it
@@ -197,6 +406,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // Changes requested on a review card: a new round for the builder, the review card parked until it is done.
   router.post('/cards/:id/redo', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'redo', id);
     const b = parseOr400(RedoBody, req.body);
     const me = await agentOf(caller(res));
     const r = await boardErrors(() => redoTask(me, id, b.changes, b.run_id));
@@ -205,12 +415,14 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/comment', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'comment', id);
     const b = parseOr400(CommentBody, req.body);
     res.status(201).json({ comment: await boardErrors(() => commentCard(caller(res).name, id, b.body)) });
   }));
 
   router.post('/cards/:id/move', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'move', id);
     const b = parseOr400(MoveBody, req.body);
     const response = { card: await boardErrors(() => moveCard(caller(res).name, id, b.status, b.note)) } as unknown as BoardCardResponse;
     res.json(response);
@@ -219,6 +431,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   // Blocked with its cause as data: `after` (dependency links) or `host` (host-down). Clears itself; see board_reclaim.
   router.post('/cards/:id/block', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'block', id);
     const b = parseOr400(BlockBody, req.body);
     const response = { card: await boardErrors(() => blockCard(caller(res).name, id, { kind: b.kind, reason: b.note, host: b.host, after: b.after })) } as unknown as BoardCardResponse;
     res.json(response);
@@ -226,6 +439,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/link', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'link', id);
     const b = parseOr400(LinkBody, req.body);
     await boardErrors(() => linkCards(caller(res).name, id, b.depends_on));
     res.json({ ok: true });
@@ -233,12 +447,14 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/flags', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'flags', id);
     const b = parseOr400(FlagsBody, req.body);
     const response = { card: await boardErrors(() => flagCard(caller(res).name, id, { shipNow: b.ship_now, needs: b.needs })) } as unknown as BoardCardResponse;
     res.json(response);
   }));
 
   router.post('/claim', wrap(async (req, res) => {
+    checkAgentBoardScope(req, 'claim');
     const b = parseOr400(ClaimBody, req.body ?? {});
     const c = caller(res);
     // The owner's session claims as the owner's process (any lane); a token claims as its agent (its own cards, or any with dispatch).
@@ -252,6 +468,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/heartbeat', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'heartbeat', id);
     const b = parseOr400(HeartbeatBody, req.body ?? {});
     const who = caller(res).name;
     let run = await boardErrors(() => heartbeat(who, id, { tokens: b.tokens, turns: b.turns, leaseMinutes: b.lease_minutes }));
@@ -261,6 +478,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
 
   router.post('/cards/:id/finish', wrap(async (req, res) => {
     const id = parseOr400(Id, req.params['id']);
+    checkAgentBoardScope(req, 'finish', id);
     const b = parseOr400(FinishBody, req.body);
     const response = { card: await boardErrors(() => finishCard(caller(res).name, id, { outcome: b.outcome, result: b.result, blockKind: b.block_kind, verification: b.verification, tokens: b.tokens, turns: b.turns, runId: b.run_id })) } as unknown as BoardCardResponse;
     res.json(response);

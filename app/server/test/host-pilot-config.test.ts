@@ -72,3 +72,31 @@ it('rejects routing fields on command definitions', () => {
   writeFileSync(join(config, 'commands', 'words.yaml'), 'id: words\nhandler: word-count\nrouting: {}');
   expect(() => readHostRegistry(root)).toThrow();
 });
+
+it('projects agent grants and repository mappings from the private roster', () => {
+  mkdirSync(join(config, 'agents'));
+  mkdirSync(join(config, 'repos'));
+  writeFileSync(join(config, 'agents', 'writer.yaml'), 'team: research\nhost_commands: [words]\ngithub_identity: sample-builder\n');
+  writeFileSync(join(config, 'repos', 'engine.yaml'), 'url: github.com/example/engine\nbase: main\n');
+  const machine = { id: 'mac', enabled: true, slots: 1, commands: ['words'],
+    repositories: [{ repo: 'engine', checkout: '/srv/engine', githubIdentity: 'sample-builder',
+      credentialRef: 'builder-key', operations: ['push', 'pull-request'] }] };
+  writeFileSync(join(config, 'machines', 'mac.yaml'), JSON.stringify(machine));
+  expect(readHostRegistry(root)).toMatchObject({ agents: [{ id: 'writer', commands: ['words'], githubIdentity: 'sample-builder' }],
+    repositories: [{ id: 'engine', url: 'github.com/example/engine', base: 'main' }], machines: [machine] });
+  writeFileSync(join(config, 'agents', 'writer.yaml'), 'host_commands: [unregistered]\n');
+  expect(() => readHostRegistry(root)).toThrow();
+});
+
+it('reads environment profiles and ticket fields as documented in host-task-contracts', () => {
+  mkdirSync(join(config, 'environments'));
+  writeFileSync(join(config, 'environments', 'research-basic.yaml'), 'id: research-basic\ntools: [codex-cli]\ncredentialRefs: [notes-read]\n');
+  writeFileSync(join(config, 'machines', 'example-worker.yaml'),
+    'id: example-worker\nenabled: true\nslots: 1\ncommands: []\ntools: [codex-cli]\nruntimes: [codex]\ntaskKinds: [research]\nenvironments: [research-basic]\n');
+  const result = readHostRegistry(root);
+  expect(result.environmentProfiles).toEqual([{ id: 'research-basic', tools: ['codex-cli'], credentialRefs: ['notes-read'] }]);
+  expect(result.machines[0]).toMatchObject({ runtimes: ['codex'], taskKinds: ['research'], environments: ['research-basic'] });
+  writeFileSync(join(config, 'machines', 'example-worker.yaml'),
+    'id: example-worker\nenabled: true\nslots: 1\ncommands: []\nenvironments: [missing]\n');
+  expect(() => readHostRegistry(root)).toThrow();
+});

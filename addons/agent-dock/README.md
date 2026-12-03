@@ -5,15 +5,15 @@ A small macOS app, and the CLI under it, for talking to your org's agents in a t
 | | |
 |---|---|
 | Runs on | macOS 14 or later for the app and for `launch`. The rest of the CLI (`run`, `ps`, `history`, `roster`) also runs on Linux |
-| Needs | A vault with a compiled roster (`secondbrain org compile` writes `.agents/org/org-agents.json`), Python 3.9+, and at least one of `claude`, `codex`, `hermes`, `zen-agent` |
+| Needs | A vault with a compiled roster (`secondbrain org compile` writes `.agents/org/org-agents.json`), Python 3.9+, and at least one of `claude`, `codex`, `hermes`, `zen-agent`, `agy` |
 | Build | Xcode or its command line tools (`swift build`). No other dependency |
 | Talks to | Nothing over the network, apart from an Ollama server on this machine if there is one |
 | Stores | An append-only run log in `~/.local/state/secondbrain/agent-dock/` |
 
 ## What it does
 
-- **Agents.** One card per agent in the roster, grouped by team, leads first: avatar, name, role, team, and one button per harness (Claude Code, Codex, Hermes, zen-agent). A harness with more than one model to offer has an arrow beside its button: the button starts the default, the arrow lists every provider and model. A harness that is not installed is greyed out. Clicking the avatar uses the first installed harness. A green dot marks an agent that is running here now.
-- **Running.** Every agent process on this machine: the ones opened here, and any `claude`, `codex`, `hermes` or `zen-agent` started elsewhere (a card runner, a dispatcher, your own terminal). Each row has the agent, harness, mode (interactive, headless or service), provider, model, board card and folder. Models an Ollama server holds in memory are listed underneath.
+- **Agents.** One card per agent in the roster, grouped by team, leads first: avatar, name, role, team, and one button per harness (Claude Code, Codex, Hermes, zen-agent, Antigravity `agy`). A harness with more than one model to offer has an arrow beside its button: the button starts the default, the arrow lists every provider and model. A harness that is not installed is greyed out. Clicking the avatar uses the first installed harness. A green dot marks an agent that is running here now.
+- **Running.** Every agent process on this machine: the ones opened here, and any `claude`, `codex`, `hermes`, `zen-agent` or `agy` started elsewhere (a card runner, a dispatcher, your own terminal). Each row has the agent, harness, mode (interactive, headless or service), provider, model, board card and folder. Models an Ollama server holds in memory are listed underneath.
 - **History.** Past runs, newest first, with how long each took. Search by agent, model or card.
 
 The app holds no rules of its own. Everything it shows is the JSON that `agent-dock --json` prints, so the CLI is the whole feature and the app is a window on it.
@@ -28,6 +28,7 @@ All four harnesses get the same agent: the persona file the roster names (`promp
 | Codex | `codex --cd <vault> --model <model> "<persona>"` | The opening message, without the Claude Code frontmatter |
 | Hermes | `hermes chat -m <model> --provider <provider> --base-url <url> -q "<persona>"` | The opening message. See "Hermes: provider and model" below |
 | zen-agent | `zen-agent chat --persona <name> --model <provider/model>` | By name: zen-agent builds the prompt itself from the roster, the definition file and the memory file |
+| Antigravity (`agy`) | `agy --model <model> -i "<persona>"` | The opening interactive prompt, defaulting to the lowest-tier model (`gemini-4-hydrogen-low`) unless overridden in settings or `--model` |
 
 For Codex, both text and voice use the model you explicitly select, then the Agent Dock Codex setting, then the Codex CLI default. Your selected persona supplies its instructions. Other harnesses use an explicit choice, then the matching roster model, then the harness setting.
 
@@ -143,8 +144,8 @@ Optional, in the vault's `secondbrain.json`:
 | `terminal` | `auto` | `ghostty`, `terminal` (Terminal.app) or `auto`: Ghostty when it is installed |
 | `open` | `tab` | `tab` or `window`, for Ghostty |
 | `roster` | `.agents/org/org-agents.json` | The compiled roster, relative to the vault |
-| `runtimes.<id>.command` | `claude`, `codex`, `hermes`, `zen-agent` (ids `claude`, `codex`, `hermes`, `zen`) | The executable, a name on `PATH` or a full path |
-| `runtimes.<id>.model` | `sonnet` for Claude Code, empty otherwise | Empty leaves the harness on its own default |
+| `runtimes.<id>.command` | `claude`, `codex`, `hermes`, `zen-agent`, `agy` (ids `claude`, `codex`, `hermes`, `zen`, `agy`) | The executable, a name on `PATH` or a full path |
+| `runtimes.<id>.model` | `sonnet` for Claude Code, `gemini-4-hydrogen-low` for `agy`, empty otherwise | Empty leaves the harness on its own default |
 | `runtimes.hermes.provider`, `baseUrl` (same for `zen`) | empty | The default provider and its endpoint. `ollama` means a local Ollama server. Empty leaves Hermes on its own default |
 | `runtimes.<id>.choices` | none | Extra menu entries: `label`, `provider`, `model`, optional `baseUrl`, and `auth` (`api-key` or `subscription`) |
 

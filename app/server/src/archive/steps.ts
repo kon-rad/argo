@@ -108,10 +108,44 @@ function codexFields(raw: Obj): StepFields {
   return { step, toolNames: str(p.name) ? [p.name] : [], toolCallId: str(p.call_id), isError: toolResult(raw)?.isError ?? null };
 }
 
+function agyArgsObject(args: unknown): unknown {
+  if (!isObj(args)) return args ?? {};
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(args)) {
+    if (typeof v === 'string' && v.startsWith('"') && v.endsWith('"')) {
+      try { out[k] = JSON.parse(v); continue; } catch { /* keep literal */ }
+    }
+    out[k] = v;
+  }
+  return out;
+}
+
+function agyFields(raw: Obj): StepFields {
+  const none: StepFields = { step: 'meta', toolNames: [], toolCallId: null, isError: null };
+  if (raw.type === 'USER_INPUT') return { ...none, step: 'prompt' };
+  if (raw.type === 'GENERIC') {
+    const name = str(raw._tool_name);
+    const isError = raw.status === 'ERROR' || raw.status === 'FAILED' || raw.is_error === true ? true : null;
+    return { step: 'tool_result', toolNames: name ? [name] : [], toolCallId: str(raw._tool_call_id), isError };
+  }
+  if (raw.type === 'PLANNER_RESPONSE') {
+    const calls = Array.isArray(raw.tool_calls) ? raw.tool_calls.filter(isObj) : [];
+    if (calls.length) {
+      const ids = Array.isArray(raw._tool_call_ids) ? raw._tool_call_ids : [];
+      return { step: 'tool_call', toolNames: calls.map((c) => str(c.name) ?? 'tool'), toolCallId: str(ids[0]), isError: null };
+    }
+    if (str(raw.content)) return { ...none, step: 'response' };
+    if (str(raw.thinking)) return { ...none, step: 'thinking' };
+    return none;
+  }
+  return { ...none, step: 'system' };
+}
+
 export function stepFields(raw: unknown): StepFields {
   const none: StepFields = { step: 'meta', toolNames: [], toolCallId: null, isError: null };
   if (!isObj(raw)) return none;
   if (raw.harness === 'codex') return codexFields(raw);
+  if (raw.harness === 'agy') return agyFields(raw);
   if (isZen(raw)) return zenFields(raw);
   if (isHermes(raw)) {
     const role = raw.role as string;
@@ -152,6 +186,24 @@ export function expandSteps(row: StepRow): StepPart[] {
     const args = p.type === 'function_call' ? p.arguments : undefined;
     const text = typeof args === 'string' ? args : isObj(args) ? JSON.stringify(args) : toolResult(raw)?.text ?? row.text;
     return [{ key: k, step: f.step, text, toolName: f.toolNames[0] ?? null, toolCallId: f.toolCallId, isError: f.isError }];
+  }
+  if (isObj(raw) && raw.harness === 'agy') {
+    const f = agyFields(raw);
+    if (raw.type === 'PLANNER_RESPONSE') {
+      const parts: StepPart[] = [];
+      const thinking = str(raw.thinking);
+      if (thinking) parts.push({ key: `${k}:t`, step: 'thinking', text: thinking, ...base });
+      const content = str(raw.content);
+      if (content) parts.push({ key: k, step: 'response', text: content, ...base });
+      const calls = Array.isArray(raw.tool_calls) ? raw.tool_calls.filter(isObj) : [];
+      const ids = Array.isArray(raw._tool_call_ids) ? raw._tool_call_ids : [];
+      calls.forEach((c, i) => parts.push({
+        key: `${k}:tc:${i}`, step: 'tool_call', text: JSON.stringify(agyArgsObject(c.args)),
+        toolName: str(c.name) ?? 'tool', toolCallId: str(ids[i]), isError: null,
+      }));
+      return parts.length ? parts : [{ key: k, step: f.step, text: row.text, ...base }];
+    }
+    return [{ key: k, step: f.step, text: row.text, toolName: f.toolNames[0] ?? null, toolCallId: f.toolCallId, isError: f.isError }];
   }
   if (isObj(raw) && isZen(raw)) {
     if (raw.type !== 'message' || !isObj(raw.message)) return [{ key: k, step: zenFields(raw).step, text: row.text, ...base }];
@@ -201,7 +253,7 @@ export function expandSteps(row: StepRow): StepPart[] {
   return [{ key: k, step: stepFields(raw).step, text: row.text, ...base }];
 }
 
-const SUMMARY_FIELDS = ['command', 'cmd', 'file_path', 'path', 'pattern', 'query', 'url', 'description', 'prompt', 'skill', 'name'];
+const SUMMARY_FIELDS = ['command', 'CommandLine', 'cmd', 'file_path', 'path', 'Path', 'pattern', 'query', 'url', 'description', 'prompt', 'skill', 'name'];
 
 /** One line saying what a tool call did: the command, the file, the query. */
 export function toolSummary(_name: string, inputJson: string): string {

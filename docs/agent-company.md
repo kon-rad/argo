@@ -148,3 +148,139 @@ The most-used commands (run `cli-org help` for all of them):
 2. `ORG_AGENT=<a member> cli-org read <a channel it is not in>` is refused.
 3. `ORG_AGENT=<owner> cli-org dm <lead> "ping"` inserts one wakeup (`cli-org wakeups --all`).
 4. With a dispatcher running, that wakeup becomes one run and one `status` post, and `wake-done` closes it.
+
+### Versioned runtime profiles
+
+The org module has an owner-only runtime API and matching `cli-org runtime`
+commands. Profiles live in the database, separate from the compiled roster.
+No personal profile, model, provider, host or credential is seeded. Switches
+affect future claims and leave in-flight runs on their starting settings.
+
+```sh
+cli-org runtime show
+cli-org runtime profiles
+cli-org runtime save example /tmp/profile.json
+cli-org runtime preview example --scope org-agent:builder,org-agent:writer
+cli-org runtime apply <preview-token>
+cli-org runtime history
+cli-org runtime revert <version>
+cli-org runtime register cron-job:daily /tmp/assignment.json
+```
+
+Open **Org → Runtime settings** or follow the link from **Usage → Account**.
+An agent's detail page links to its highlighted ledger row. Each row shows the
+configured assignment, effective settings for the next claim, the last observed
+run and its timestamp when available, and the latest versioned receipt.
+Unsupported cron jobs, Telegram launchers and default routes show unverified
+effective settings until their adapters can report them.
+
+Choose a profile and scope, then select **Preview change** to review the proposed
+assignments, named blockers, targets outside scope and in-flight runs. A blocker
+disables whole-fleet apply. Select **All org agents** and preview again to review
+an org-only change. An expired or stale preview requires a fresh review. After
+applying, check the version and target receipts in **History**. A next-claim
+receipt records the assignment for future work. Use the Usage links to inspect
+actual sessions and running agents. **Revert version** asks for confirmation
+before restoring that version's prior assignments as a new audited change.
+
+Output from the CLI is JSON, including without `--json`. `save` appends a profile revision.
+`revert N` undoes the runtime/model selection recorded by desired version N,
+requires N to be the latest version, validates the current assignments and appends a new desired version.
+Pause and effort decisions are preserved. History is never deleted. To select
+an older profile definition, save that definition as a new revision and preview.
+
+A profile file has this shape (the model ID is a synthetic example):
+
+```json
+{
+  "name": "Example",
+  "default": { "runtime": "codex", "model": "example-code", "provider": null },
+  "exceptions": {},
+  "capabilities": {},
+  "models": { "example-code": { "tier": 3, "canCode": true } }
+}
+```
+
+Resolution takes the exception keyed by full target ID, such as
+`org-agent:builder`, then the first matching capability assignment in
+`deploy`, `merge`, `review`, `code` order, then the default. Every protected
+capability is checked, including when an exception supplies the assignment.
+Coding requires declared `canCode` metadata and tier 2 or higher; review,
+merge and deploy conservatively require tier 3. Metadata is an owner
+declaration, not a benchmark or provider health probe. A null model inherits
+the base roster model. Provider metadata must match a provider/model ID
+consumed by Hermes or Zen. Codex and Claude Code cannot consume a separate
+provider override. Never put credentials in profile or target definitions.
+
+HTTP routes under `/api/org/runtime` use the org module's owner session gate:
+
+| Method and path | Body or result |
+| --- | --- |
+| `GET /` | Profiles, base/effective assignments, last usage observations, history and receipts |
+| `GET /profiles`, `GET /history` | Profile revisions in use, or desired history |
+| `GET /versions/:version/receipts` | Per-target desired assignments, reconciliation outcomes and check timestamps for that version |
+| `POST /profiles/:id` | Profile definition above, appends a revision |
+| `POST /preview` | `{profileId, scope: [{kind, id}]}` |
+| `POST /apply` | `{token}` |
+| `POST /revert` | `{version}` |
+| `POST /targets` | `{target: {kind, id}, configured: {runtime, model, provider}}` |
+
+Bodies cannot supply caller identity. CLI writes use `ORG_AGENT` and the
+existing restricted database connection when running as a bot. Database grants
+deny bot writes to profiles, previews, desired versions, registry and receipts,
+including when a bot supplies a human name.
+
+An empty scope requests the whole registry. Scoped previews list all uncovered
+targets. Previews expire in five minutes and bind roster fields, overrides,
+registry, profile revision and last desired version. Concurrent switches,
+imports, registrations and overrides require a new preview. Invalid assignments
+or unsupported adapters block the selected scope. One transaction records the
+desired version, all org overrides and receipts. Imports preserve selections
+and validate effective pairs plus active profile capability floors.
+
+Status separates `configured`, `effective` and `lastObserved`. Org targets
+report `health: not-probed`. `org-applied` means selected org assignments were
+committed for future claims. Receipts say `effective-next-claim` and have no
+observed timestamp. Neither proves provider health or a successful canary.
+Usage observations retain their recorded timestamps. Previews list unfinished
+card runs, which retain their starting settings.
+
+Cron jobs, Telegram gateways, Telegram pollers and default routes start with
+unsupported inventory placeholders. Register each actual launcher ID with the
+owner CLI. Apply requires a successful controller probe for the exact proposed
+assignment on each selected launcher within the last five minutes.
+
+A separately installed, trusted host process imports `refreshLaunchers` and
+`reconcileLaunchers` from `server/dist/org-runtime/controller.js`. Give it a
+database connection with read access to desired versions, targets and receipts,
+and update access to target observations, receipts and reconciliation status.
+Keep that connection and the adapter registry outside the web process. The map
+keys are full target IDs such as `cron-job:daily`. Its values implement
+`LauncherAdapter` from `org-runtime/launcher.ts`.
+
+1. Periodically call `refreshLaunchers(registry, candidates)` with the assignments
+   the installation supports, including rollback assignments. Each adapter
+   inspects the running service and preflights each candidate's prerequisites
+   and credential availability. Only assignment identifiers leave the host.
+2. Read the current desired version and call `reconcileLaunchers(version, registry)`
+   after apply and on subsequent ticks. A superseded version rejects before host
+   work. Reconciliation retains earlier intent for launchers outside a newer
+   scope. Host calls run outside database transactions.
+3. Implement bounded, version-fenced apply and readback even across process
+   restarts. Cron adapters preserve schedules and script-only jobs. Gateways
+   drain or defer conversations and atomically reload reviewed configuration.
+   Pollers must enforce exclusive token ownership and report one active
+   poller. Routes must confirm the selected destination is healthy at cutover
+   and retain the previous healthy route on failure. Verify both version and
+   effective assignment, including the required host canary.
+
+An apply that includes launchers starts as `partially-applied`, with a
+`pending` receipt for each selected launcher. Missing adapters, failed
+preflights, drift, stale host versions and failed readback leave individual
+receipts for retry. The controller handles routes last. A failed poller check
+holds the route. `launchers-verified` covers the launchers selected in that
+version. Check the uncovered list, observation times and org run evidence
+before drawing conclusions about the rest of the fleet.
+
+Refresh probes before reverting. Revert restores the assignments observed at
+preview under a new version. An unexpected third assignment blocks restoration.

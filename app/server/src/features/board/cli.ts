@@ -5,7 +5,7 @@ import {
   assignCard, blockCard, BoardBus, BoardError, claimCard, commentCard, createToken, driftReport, finishCard, flagCard, getCard, heartbeat, importHermesCards, linkCards, listBoards,
   listCards, listTokens, moveCard, reclaim, recordRunOutput, revokeToken, type BlockOpts, type CardFilter, type ClaimOpts, type Contract, type FinishOpts, type HermesCard,
 } from './service/index.js';
-import { CLIENT_VERBS, HttpBoard, num, parseVerb, runVerb, str, USAGE, when, type BoardClient } from './cli-core.js';
+import { CLIENT_VERBS, HttpBoard, NODE_CONTROLS_NEED_HTTPS, num, parseVerb, runVerb, str, USAGE, when, type BoardClient } from './cli-core.js';
 import { config } from '../../config.js';
 import { pool, setDatabaseUrl } from '../../db.js';
 import { agentDatabaseUrl } from '../../cli-org.js';
@@ -25,6 +25,15 @@ export { formatCard, formatDetail, HttpBoard, rejectUnknownFlags, runVerb, USAGE
 /** The database door: the board functions as the caller named here. */
 export class DbBoard implements BoardClient {
   constructor(private readonly me: string, private readonly viewer: string | null) {}
+  async execution(_id: string, _contract: unknown): Promise<{ digest: string; created: boolean }> {
+    throw new OrgError('Execution registration requires the owner HTTPS board connection (BOARD_URL and BOARD_TOKEN); do not use a laptop database connection');
+  }
+  executionDecision(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
+  nodeCommand(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
+  nodeResult(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
+  nodeRegistryPreview(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
+  nodeRegistryApply(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
+  nodeEnrollment(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
   boards() { return listBoards(this.viewer); }
   async list(f: CardFilter & { feature?: string }) {
     const { feature, ...rest } = f;

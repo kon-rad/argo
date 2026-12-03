@@ -126,7 +126,7 @@ export default function AgentSessions({ from, to, tz }: { from: string; to: stri
   return (
     <section>
       <h2 className="text-sm font-semibold">Sessions</h2>
-      <p className="text-xs text-[var(--ink-dim)]">Every Claude Code, Codex, Hermes and zen-agent session on every machine, Telegram chats included (filter by type or bot persona). Times are {tz}. Open one to read its prompts, thinking, tool calls and responses.</p>
+      <p className="text-xs text-[var(--ink-dim)]">Every Claude Code, Codex, Hermes, zen-agent and Antigravity (agy) session on every machine, Telegram chats included (filter by type or bot persona). Times are {tz}. Open one to read its prompts, thinking, tool calls and responses.</p>
       <div className="my-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <label className="flex items-center gap-1">From <input aria-label="Sessions from" type="datetime-local" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-1 py-0.5" value={localDateTime(sp.get('sessionFrom') ?? from, tz)} onChange={(e) => dateTime('sessionFrom', e.target.value)} /></label>
         <label className="flex items-center gap-1">To <input aria-label="Sessions to" type="datetime-local" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-1 py-0.5" value={localDateTime(sp.get('sessionTo') ?? to, tz)} onChange={(e) => dateTime('sessionTo', e.target.value)} /></label>

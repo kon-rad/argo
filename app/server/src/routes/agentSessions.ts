@@ -149,14 +149,14 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
        SELECT f.root, count(*)::int AS calls, sum(u.input_tokens)::bigint AS input, sum(u.cache_write_tokens)::bigint AS cache_write,
               sum(u.cache_read_tokens)::bigint AS cache_read, sum(u.output_tokens)::bigint AS output,
               sum(u.thinking_tokens)::bigint AS reasoning, array_agg(DISTINCT u.model) AS models
-       FROM fam f JOIN usage_calls u ON u.host = f.host AND u.session_external_id = f.external_id AND f.source IN ('claude-code', 'codex') AND u.source = f.source
+       FROM fam f JOIN usage_calls u ON u.host = f.host AND u.session_external_id = f.external_id AND f.source IN ('claude-code', 'codex', 'agy') AND u.source = f.source
        GROUP BY f.root),
      -- The session's own latest main call: the prompt it sent is what the context held then. Not a sum over calls.
      lc AS (
        SELECT DISTINCT ON (p.id) p.id AS root, u.ts, u.model,
               (coalesce(u.input_tokens, 0) + coalesce(u.cache_write_tokens, 0) + coalesce(u.cache_read_tokens, 0))::bigint AS tokens
        FROM page p JOIN usage_calls u ON u.host = p.host AND u.source = p.source AND u.session_external_id = p.external_id
-       WHERE u.source = 'claude-code' AND NOT coalesce(u.is_sidechain, false) AND coalesce(u.entrypoint, '') NOT LIKE 'aux:%'
+       WHERE u.source IN ('claude-code', 'agy') AND NOT coalesce(u.is_sidechain, false) AND coalesce(u.entrypoint, '') NOT LIKE 'aux:%'
        ORDER BY p.id, u.ts DESC, u.id DESC)
      SELECT p.id, p.source, p.harness, p.profile, p.provider, p.host, p.external_id, p.parent_external_id, p.project, p.title,
             coalesce((SELECT array_agg(DISTINCT t.task_id ORDER BY t.task_id) FROM usage_session_tasks t WHERE t.session_id=p.id), '{}'::text[]) AS task_ids,
@@ -185,16 +185,16 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
             p.started_at, p.ended_at, p.total,
             st.steps, st.tool_calls, st.errors, st.unknown_outcomes, st.subagents,
             (SELECT count(*)::int ${RUNS_OF('p')} AND r.is_error) AS run_failures,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.models, CASE WHEN p.model IS NULL THEN '{}'::text[] ELSE ARRAY[p.model] END)
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.models, CASE WHEN p.model IS NULL THEN '{}'::text[] ELSE ARRAY[p.model] END)
                  ELSE CASE WHEN p.model IS NULL THEN '{}'::text[] ELSE ARRAY[p.model] END END AS models,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.calls, 0) ELSE coalesce((p.meta ->> 'api_call_count')::int, 0) END AS calls,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.input, 0) ELSE coalesce(p.input_tokens, 0) END AS input,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.cache_write, 0) ELSE coalesce((p.meta ->> 'cache_write_tokens')::bigint, 0) END AS cache_write,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.cache_read, 0) ELSE coalesce((p.meta ->> 'cache_read_tokens')::bigint, 0) END AS cache_read,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.output, 0) ELSE coalesce(p.output_tokens, 0) END AS output,
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN coalesce(ca.reasoning, 0) ELSE coalesce((p.meta ->> 'reasoning_tokens')::bigint, 0) END AS reasoning,
-            -- Hermes's own estimate in USD; Claude Code never shows dollars.
-            CASE WHEN p.harness IN ('claude-code', 'codex') THEN NULL ELSE p.cost_usd END AS cost_usd
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.calls, 0) ELSE coalesce((p.meta ->> 'api_call_count')::int, 0) END AS calls,
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.input, 0) ELSE coalesce(p.input_tokens, 0) END AS input,
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.cache_write, 0) ELSE coalesce((p.meta ->> 'cache_write_tokens')::bigint, 0) END AS cache_write,
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.cache_read, 0) ELSE coalesce((p.meta ->> 'cache_read_tokens')::bigint, 0) END AS cache_read,
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.output, 0) ELSE coalesce(p.output_tokens, 0) END AS output,
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN coalesce(ca.reasoning, 0) ELSE coalesce((p.meta ->> 'reasoning_tokens')::bigint, 0) END AS reasoning,
+            -- Hermes's own estimate in USD; Claude Code, Codex and agy never show dollars.
+            CASE WHEN p.harness IN ('claude-code', 'codex', 'agy') THEN NULL ELSE p.cost_usd END AS cost_usd
      FROM page p LEFT JOIN st ON st.root = p.id LEFT JOIN ca ON ca.root = p.id LEFT JOIN lc ON lc.root = p.id
      ORDER BY coalesce(p.started_at, p.first_seen_at) DESC, p.id DESC`, params);
   const total = rows[0] ? Number(rows[0].total) : 0;
@@ -350,7 +350,7 @@ export function agentSessionsRouter(): Router {
                 'cache_write', u.cache_write_tokens, 'cache_read', u.cache_read_tokens, 'output', u.output_tokens,
                 'reasoning', u.thinking_tokens) END AS call
        FROM fam f JOIN archive_messages m ON m.session_id = f.id
-       LEFT JOIN usage_calls u ON f.source IN ('claude-code', 'codex') AND u.source = f.source AND u.host = f.host AND u.session_external_id = f.external_id
+       LEFT JOIN usage_calls u ON f.source IN ('claude-code', 'codex', 'agy') AND u.source = f.source AND u.host = f.host AND u.session_external_id = f.external_id
          AND u.message_external_id = m.external_id
        WHERE ($2 OR m.step IS DISTINCT FROM 'meta') AND ${CANONICAL_RESULT('m')}
        ORDER BY m.ts NULLS FIRST, f.own DESC, m.session_id, m.seq

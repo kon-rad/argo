@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { parseArgs } from '../../cli-args.js';
 import { OrgError } from '../../org-error.js';
 import { BoardError } from './service/errors.js';
@@ -16,6 +16,14 @@ export const USAGE = `cli-board <command>
 
   boards                                      the boards and their open cards
   list [--board b] [--status s[,s]] [--assignee a|none] [--area a] [--project p] [--kind k] [--q text] [--all] [--json]
+  execution-decision <card> <approved|rejected> <head-sha> [--note text]
+  execution <card> <contract.json>             owner only: register immutable worker execution over HTTPS
+  node-command <card> <command> <request-key> --host <machine> --text <text>
+                                              owner only: queue a registered command for the card's persona on one machine
+  node-result <card> <item>                   owner only: an item's stored result and attempts (the item must be the card's)
+  node-registry-preview                       owner only: diff the server's private host registry against the active one
+  node-registry-apply <base|null> <revision>  owner only: apply the previewed registry (both revisions from the preview)
+  node-enrollment <machine> <new-file>        owner only: write a one-use enrollment code to a new private file (never printed)
   show <card> [--json]                        a card with its body, comments, dependencies, runs and events
   create "<title>" [--to <agent>] [--area a] [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N]
          [--after t_..,t_..] [--body "..."] [--contract file.json] [--ship-now] [--board b] [--json]
@@ -59,6 +67,13 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   boards: [],
   list: ['board', 'status', 'assignee', 'area', 'project', 'feature', 'kind', 'q', 'all', 'done-days', 'limit'],
   show: [],
+  execution: [],
+  'execution-decision': ['note'],
+  'node-command': ['host', 'text'],
+  'node-result': [],
+  'node-registry-preview': [],
+  'node-registry-apply': [],
+  'node-enrollment': [],
   create: ['to', 'area', 'project', 'feature', 'board', 'priority', 'type', 'needs', 'repo', 'ship-now', 'kind', 'after', 'body', 'contract'],
   comment: [],
   assign: ['area', 'project', 'feature', 'type', 'needs', 'repo', 'ship-now'],
@@ -117,11 +132,30 @@ export function formatDetail(d: CardDetail): string {
   return lines.join('\n');
 }
 
+export interface NodeCommandRequest { command: string; requestKey: string; targetMachine: string; payload: Record<string, unknown> }
+export interface NodeCommandQueued { id: string; state: string; approvalMode: string; type: string; subtype: string; idempotencyKey: string; cardId: string; persona: string; targetMachine: string }
+export interface NodeItemResult {
+  item: { id: string; cardId: string; type: string; subtype: string; state: string; targetMachine: string | null; approvalMode: string; idempotencyKey: string; createdAt: string };
+  result: unknown;
+  attempts: { id: string; generation: number; machineId: string; state: string; failurePhase: string | null; result: unknown; startedAt: string | null; finishedAt: string | null }[];
+}
+export interface NodeRegistryPreview { baseRevision: string | null; revision: string; changes: { section: string; id: string; kind: string }[] }
+
+/** Owner node controls need the server's registry and queue: the database door refuses them. */
+export const NODE_CONTROLS_NEED_HTTPS = 'Node controls require the owner HTTPS board connection (BOARD_URL and BOARD_TOKEN); do not use a laptop database connection';
+
 /** The verbs, whichever door. */
 export interface BoardClient {
   boards(): Promise<(Board & { open: number })[]>;
   list(f: CardFilter & { feature?: string }): Promise<Card[]>;
   show(id: string): Promise<CardDetail>;
+  execution(id: string, contract: unknown): Promise<{ digest: string; created: boolean }>;
+  executionDecision(id: string, decision: 'approved' | 'rejected', head: string, note: string): Promise<{ decision: 'approved' | 'rejected'; round: number }>;
+  nodeCommand(id: string, o: NodeCommandRequest): Promise<NodeCommandQueued>;
+  nodeResult(id: string, item: string): Promise<NodeItemResult>;
+  nodeRegistryPreview(): Promise<NodeRegistryPreview>;
+  nodeRegistryApply(baseRevision: string | null, revision: string): Promise<{ revision: string }>;
+  nodeEnrollment(machine: string): Promise<{ machine: string; code: string }>;
   create(c: Record<string, unknown>): Promise<{ card: Card; message: { id: number; channel_slug: string } | null }>;
   comment(id: string, body: string): Promise<void>;
   assign(id: string, assignee: string | null, o: { area?: string; project?: string; feature?: string; work?: string; needs?: string; repo?: string; shipNow?: boolean }): Promise<Card>;
@@ -153,6 +187,13 @@ export class HttpBoard implements BoardClient {
   }
   async boards() { return (await this.call<{ boards: (Board & { open: number })[] }>('GET', '/boards')).boards; }
   async list(f: CardFilter & { feature?: string }) { return (await this.call<{ cards: Card[] }>('GET', '/cards', { ...f, id: f.ids?.join(','), ids: undefined, done_days: f.doneDays, doneDays: undefined })).cards; }
+  execution(id: string, contract: unknown) { return this.call<{ digest: string; created: boolean }>('POST', `/cards/${id}/execution`, undefined, contract); }
+  executionDecision(id: string, decision: 'approved' | 'rejected', head: string, note: string) { return this.call<{ decision: 'approved' | 'rejected'; round: number }>('POST', `/cards/${encodeURIComponent(id)}/execution-decision`, undefined, { decision, head, note }); }
+  nodeCommand(id: string, o: NodeCommandRequest) { return this.call<NodeCommandQueued>('POST', `/cards/${encodeURIComponent(id)}/node-commands`, undefined, o); }
+  nodeResult(id: string, item: string) { return this.call<NodeItemResult>('GET', `/cards/${encodeURIComponent(id)}/node-items/${encodeURIComponent(item)}`); }
+  nodeRegistryPreview() { return this.call<NodeRegistryPreview>('POST', '/node-registry/preview'); }
+  nodeRegistryApply(baseRevision: string | null, revision: string) { return this.call<{ revision: string }>('POST', '/node-registry/apply', undefined, { baseRevision, revision }); }
+  nodeEnrollment(machine: string) { return this.call<{ machine: string; code: string }>('POST', '/node-enrollment', undefined, { machine }); }
   show(id: string) { return this.call<CardDetail>('GET', `/cards/${id}`); }
   create(c: Record<string, unknown>) { return this.call<{ card: Card; message: { id: number; channel_slug: string } | null }>('POST', '/cards', undefined, c); }
   async comment(id: string, body: string) { await this.call('POST', `/cards/${id}/comment`, undefined, { body }); }
@@ -217,6 +258,78 @@ export async function runVerb(cmd: string | undefined, pos: string[], opts: Opts
     case 'list': {
       const cards = await kb.list({ board: str(opts.board), status: str(opts.status), assignee: str(opts.assignee), area: str(opts.area), project: str(opts.project), feature: str(opts.feature), kind: str(opts.kind), q: str(opts.q), doneDays: opts.all === true ? 0 : num(opts['done-days'], 'done-days'), limit: num(opts.limit, 'limit') });
       out(json ? JSON.stringify(cards, null, 2) : cards.map(formatCard).join('\n') || 'no cards');
+      return 0;
+    }
+    case 'execution-decision': {
+      const usage = 'execution-decision <card> <approved|rejected> <head-sha> [--note text]';
+      need(pos.length === 3 && ['approved', 'rejected'].includes(pos[1]!) && /^[a-f0-9]{40}$/.test(pos[2]!), usage);
+      const note = str(opts.note) ?? '';
+      need(pos[1] !== 'rejected' || note.trim(), 'A rejection requires --note');
+      const result = await kb.executionDecision(pos[0]!, pos[1] as 'approved' | 'rejected', pos[2]!, note);
+      out(json ? JSON.stringify(result) : `Execution ${result.decision}, round ${result.round}`);
+      return 0;
+    }
+    case 'execution': {
+      need(pos.length === 2, 'execution <card> <contract.json>');
+      const contract: unknown = JSON.parse(readFileSync(pos[1]!, 'utf8'));
+      const result = await kb.execution(pos[0]!, contract);
+      out(json ? JSON.stringify(result) : `Execution contract ${result.created ? 'registered' : 'already registered'}: ${result.digest}`);
+      return 0;
+    }
+    case 'node-command': {
+      const usage = 'node-command <card> <command> <request-key> --host <machine> --text <text>';
+      need(pos.length === 3 && typeof opts.host === 'string' && typeof opts.text === 'string', usage);
+      const queued = await kb.nodeCommand(pos[0]!, { command: pos[1]!, requestKey: pos[2]!, targetMachine: opts.host as string, payload: { text: opts.text as string } });
+      out(json ? JSON.stringify(queued) : `${queued.id} [${queued.state}] ${queued.subtype} for ${queued.persona} on ${queued.targetMachine} (card ${queued.cardId}, key ${queued.idempotencyKey})`);
+      return 0;
+    }
+    case 'node-result': {
+      need(pos.length === 2, 'node-result <card> <item>');
+      const r = await kb.nodeResult(pos[0]!, pos[1]!);
+      out(json ? JSON.stringify(r, null, 2) : [
+        `${r.item.id} [${r.item.state}] ${r.item.type}/${r.item.subtype} card ${r.item.cardId}${r.item.targetMachine ? ` on ${r.item.targetMachine}` : ''}`,
+        ...r.attempts.map((a) => `- attempt ${a.generation} ${a.id} on ${a.machineId}: ${a.state}${a.failurePhase ? ` (${a.failurePhase})` : ''}`),
+        `result: ${JSON.stringify(r.result)}`,
+      ].join('\n'));
+      return 0;
+    }
+    case 'node-registry-preview': {
+      need(pos.length === 0, 'node-registry-preview');
+      const p = await kb.nodeRegistryPreview();
+      out(json ? JSON.stringify(p, null, 2) : [
+        `base ${p.baseRevision ?? 'null'}`,
+        `revision ${p.revision}`,
+        ...(p.changes.length ? p.changes.map((c) => `- ${c.kind} ${c.section}/${c.id}`) : ['no changes']),
+        `apply with: node-registry-apply ${p.baseRevision ?? 'null'} ${p.revision}`,
+      ].join('\n'));
+      return 0;
+    }
+    case 'node-registry-apply': {
+      const hex = /^[a-f0-9]{64}$/;
+      need(pos.length === 2 && (pos[0] === 'null' || hex.test(pos[0]!)) && hex.test(pos[1]!), 'node-registry-apply <base|null> <revision> (64-character revisions from node-registry-preview)');
+      const r = await kb.nodeRegistryApply(pos[0] === 'null' ? null : pos[0]!, pos[1]!);
+      out(json ? JSON.stringify(r) : `Registry active: ${r.revision}`);
+      return 0;
+    }
+    case 'node-enrollment': {
+      need(pos.length === 2, 'node-enrollment <machine> <new-private-output-file>');
+      // Create the file first (O_EXCL, owner-only), so a code is never issued that has nowhere safe to go.
+      let fd: number;
+      try {
+        fd = openSync(pos[1]!, 'wx', 0o600);
+      } catch (err) {
+        throw new OrgError(`cannot create ${pos[1]}: ${(err as NodeJS.ErrnoException).code === 'EEXIST' ? 'it already exists; name a new file' : (err as Error).message}`);
+      }
+      let written = false;
+      try {
+        const issued = await kb.nodeEnrollment(pos[0]!);
+        writeSync(fd, issued.code + '\n');
+        written = true;
+      } finally {
+        closeSync(fd);
+        if (!written) unlinkSync(pos[1]!);
+      }
+      out(json ? JSON.stringify({ machine: pos[0], file: pos[1] }) : `Enrollment code for ${pos[0]} written to ${pos[1]} (mode 0600, one use, expires in 10 minutes)`);
       return 0;
     }
     case 'show': {

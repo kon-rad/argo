@@ -29,6 +29,13 @@ class CLIHarness:
             else:
                 text = persona + "\n\n" + text
             return args + ["--oneshot", "--format", "stream-json", "--query-file", "/dev/stdin"], text
+        if self.runtime == "agy":
+            args, persona = args[:-2], args[-1]
+            if self.session:
+                args += ["--resume", self.session]
+            else:
+                text = persona + "\n\n" + text
+            return args + ["--print", "--output-format", "json"], text
         args[1] = "run"
         if self.session:
             args += ["--resume", self.session]
@@ -57,8 +64,10 @@ class CLIHarness:
                 result = json.loads(out)
             if result.get("is_error") or result.get("exit_code") or result.get("error"):
                 raise ValueError(f"{self.runtime} reported a turn error")
-            reply = result.get("result") if self.runtime == "claude" else result.get("text")
-            self.session = result.get("session_id") or result.get("sessionId")
+            reply = result.get("result") if self.runtime in ("claude", "agy") else result.get("text")
+            if reply is None and self.runtime == "agy":
+                reply = result.get("text") or result.get("response")
+            self.session = result.get("session_id") or result.get("sessionId") or result.get("conversation_id") or result.get("conversationId")
             if not isinstance(reply, str) or not self.session:
                 raise ValueError(f"{self.runtime} returned no usable reply or session ID")
             self.emit("delta", reply)

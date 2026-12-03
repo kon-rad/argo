@@ -21,11 +21,16 @@ if (existsSync(vaultEnv)) dotenv.config({ path: vaultEnv, quiet: true });
 const Schema = z.object({
   VAULT_ROOT: z.string().default(defaultVaultRoot),
   DATABASE_URL: z.string().default('postgres://localhost:5432/secondbrain'),
-  // Standalone review worker only; never passed to its model subprocess.
-  REVIEW_DB_URL: z.string().optional(),
   // Supplied to the separately launched host worker.
   SECONDBRAIN_HOST_STATE_DIR: z.string().optional(),
+  SECONDBRAIN_HOST_SESSION_FILE: z.string().optional(),
   SECONDBRAIN_HOST_TOKEN: z.string().optional(),
+  // Coding tickets: JSON map from a registry credential reference to a GitHub token. Read only by the coordinator.
+  SECONDBRAIN_HOST_GITHUB_CREDENTIALS: z.string().optional(),
+  // Opt in to polling coding tickets: the vault holding this host's registry, and the Codex executable (default `codex`).
+  SECONDBRAIN_HOST_CODING_VAULT: z.string().optional(),
+  SECONDBRAIN_HOST_CODEX: z.string().optional(),
+  SECONDBRAIN_HOST_CLAUDE: z.string().optional(),
   SECONDBRAIN_OWNER_SESSION_FILE: z.string().optional(),
   GH_TOKEN: z.string().optional(),
   // Structured settings path, absolute or relative to VAULT_ROOT.
@@ -225,6 +230,8 @@ const Schema = z.object({
   ORG_CODEX_HOST: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/).optional(),
   // Native Codex conversation directory; authentication remains owned by the CLI.
   CODEX_HOME: z.string().min(1).optional(),
+  // Native Antigravity CLI (`agy`) data directory; transcripts live under <AGY_HOME>/brain.
+  AGY_HOME: z.string().min(1).optional(),
   // Where zen-agent writes its traces (zen.json sessionsDir); usage-sync reads them. Default: <vault>/.zen/sessions.
   ZEN_SESSIONS_DIR: z.string().optional(),
   // The classify step (secondbrain classify): `none` falls every decision through to the old path.

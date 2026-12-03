@@ -2,14 +2,25 @@
 
 Use the optional `host-pilot` module to send a word-count request from the board server to an enrolled worker. The server stores requests and results in its database. The worker polls the server over HTTPS. Each request carries a string of up to 65,536 characters.
 
+For first setup, the Commands page and the agent workflow, start with [Hosts and commands](hosts-and-commands.md). For a fresh-owner walkthrough, a two-machine test matrix and the exact boundary
+between shipped and unmerged commands, follow the canonical
+[two-machine acceptance runbook](onboarding/12-host-commands.md). This page is
+the lower-level API and storage reference.
+
+Ready board tickets that a host runs (research with a versioned task contract) use the same machine credential and a separate lease protocol; see [Host task contracts](host-task-contracts.md).
+
 ## Configure the server
 
 After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
 
 ```sh
+secondbrain host-config setup sample-host count-words
+# or one definition at a time:
 secondbrain host-config machine sample-host
 secondbrain host-config command count-words --handler word-count
 ```
+
+`setup` is the repeatable form: it creates the command and an enabled machine that offers it, and reports `kept` for anything that already exists.
 
 Each command prints the path it created in the vault. Running it again reports that the definition already exists and preserves owner edits. For another machine, supply its own ID. A vault with the legacy aggregate machine roster must migrate it before using this generator.
 
@@ -129,3 +140,59 @@ may have started and the terminal receipt is missing, the run becomes
 matching terminal evidence. Inspect the effect at its destination before
 authorizing any fresh submission. Legacy workers retain their original lease
 format during rollout. Drain them before upgrading to durable recovery.
+
+## Agent grants and repository access
+
+The registry compiler reads two optional scheduling fields from each private
+agent roster file. The filename supplies the agent ID. `host_commands` is the
+list of command IDs the agent may request, and `github_identity` is the account
+identity required for repository work. Persona prose and other roster fields
+do not enter the applied registry revision. Unknown command IDs and malformed
+identities make preview fail closed.
+
+Repository definitions come from the private `repos/` directory. The filename
+supplies the repository ID, `url` uses the redacted `github.com/owner/repo`
+form, and `base` names the protected base branch (default `main`). A machine
+may map that ID to a local checkout and a logical credential reference:
+
+```yaml
+repositories:
+  - repo: sample-engine
+    checkout: /srv/sample-engine
+    githubIdentity: sample-builder
+    credentialRef: sample-builder-key
+    operations: [read, push, pull-request]
+```
+
+`operations` accepts only `read`, `push`, and `pull-request`. The identity must
+also be declared by an agent's `github_identity`; a repository ID must exist in
+`repos/`. `credentialRef` is a lookup key only. Keep the credential itself in
+the machine's protected credential store. The optional machine fields `tools`
+and `servers` are lists of logical capability IDs and grant no repository or
+command authority by themselves.
+
+Preview and apply the complete registry after any policy edit. Definition and
+list ordering are normalized, so reordering equivalent policy preserves its
+revision. Adding or removing a command grant, repository permission, identity
+mapping, or other effective policy changes the deterministic revision.
+
+## Use commands from a running ticket
+
+An agent needs a current board claim and permission for the command in its private agent YAML. With the agent’s configured `BOARD_URL` and `BOARD_TOKEN`, run:
+
+```sh
+secondbrain host-command authorize <ticket-id> <board-run-id> <new-private-session-file>
+export SECONDBRAIN_HOST_SESSION_FILE=<new-private-session-file>
+secondbrain host-command list
+secondbrain host-command describe count-words
+printf 'one two three\n' | secondbrain host-command submit count-words <stable-key>
+secondbrain host-command status <run-id>
+secondbrain host-command result <run-id>
+secondbrain host-command history
+```
+
+Use the numeric attempt ID from the active board claim. The exchange verifies the board credential, assignment, attempt and lease. Its token lasts up to fifteen minutes and expires earlier if the board lease ends. To renew an active session, exchange into another new private file. The CLI also accepts hosted sessions issued by the trusted ticket launcher. A fresh credential for the same agent and attempt can retrieve earlier results. Command access ends when the owner removes the permission or the claim ends. Keep session files outside the vault.
+
+Discovery reports the permitted command schema and the configured machines that meet its requirements. A worker is online for 45 seconds after an authenticated poll. A full worker is busy. If the requesting ticket itself occupies the only slot on every eligible host, submission returns HTTP 409 so the agent can report the capacity blocker. A worker that has already started can deliver its fenced receipt after a grant expires. Agent reads, including output downloads, still require a current grant and current command permission.
+
+The CLI and the Commands page use the same catalog. `GET /api/host-pilot/history` returns the 100 most recent matching runs. The owner can filter by `command`, `state`, `machine` or `ticket`. An agent sees runs for its active ticket attempt and permitted commands. Logs contain submission, start and completion events, with run and host identifiers kept separately from private input content.
