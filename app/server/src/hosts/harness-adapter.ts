@@ -402,6 +402,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       spawned.cleanup();
       closeBroker();
     };
+    // The broker secret must never reach a log, even if the runtime prints its proxy settings in an error.
+    const secret = broker ? new URL(broker.proxyUrl).password : '';
+    const log = (line: string) => ctx.onLog(secret ? redactLog(line).replaceAll(secret, '[redacted]') : redactLog(line));
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL');
@@ -432,7 +435,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       const lines = tail.split('\n');
       tail = lines.pop() ?? '';
       for (const line of lines) {
-        if (line.trim()) ctx.onLog(redactLog(line));
+        if (line.trim()) log(line);
         try {
           const event = JSON.parse(line);
           if (!session && event.type === 'system' && event.subtype === 'init' && typeof event.session_id === 'string') {
@@ -447,7 +450,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
     child.stderr!.on('data', (part: Buffer) => {
       for (const line of part.toString('utf8').split(/\r?\n/)) {
-        if (line.trim()) ctx.onLog(redactLog(line));
+        if (line.trim()) log(line);
       }
     });
 

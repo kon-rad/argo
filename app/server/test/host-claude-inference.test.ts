@@ -207,6 +207,7 @@ describe.runIf(process.platform === 'darwin')('Claude Code launch in sandboxed-i
       '[ "$CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" = "1" ] || exit 15',
       'printf "%s\\n" "$@" > "$PWD/inference-args.txt"',
       'echo "broker-port=${HTTPS_PROXY##*:}" >&2',
+      'echo "proxy error talking to $HTTPS_PROXY" >&2',
       `echo '${init('s9')}'`, `echo '${result('s9')}'`,
     ].join('\n'));
     const logs: string[] = [];
@@ -218,7 +219,8 @@ describe.runIf(process.platform === 'darwin')('Claude Code launch in sandboxed-i
     const settings = JSON.parse(args[args.indexOf('--settings') + 1]!);
     expect(settings.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false, network: { allowedDomains: [] } });
     expect(settings.sandbox.filesystem.denyRead).toEqual(expect.arrayContaining(['/vault']));
-    expect(logs.join('\n')).not.toMatch(/sb:[0-9a-f]{64}/);
+    expect(logs.join('\n')).not.toMatch(/[0-9a-f]{64}/);
+    expect(logs.some(line => line.includes('proxy error talking to') && line.includes('[redacted]'))).toBe(true);
     const port = portFrom(logs);
     expect(port).toBeGreaterThan(1023);
     await expect(refused(port)).resolves.toBe(true);
