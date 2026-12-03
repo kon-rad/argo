@@ -7,9 +7,9 @@ import { readHostRegistry } from './hosts/config.js';
 import { ReceiptJournal } from './hosts/receiptJournal.js';
 import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostCredentialRejected, runHostCommandOnce } from './hosts/worker.js';
-import { runTicketOnce } from './hosts/ticket-worker.js';
+import { HostCredentialRejected, type RunNodeWorkerOptions } from './hosts/worker.js';
 import { codingTicketOptions } from './hosts/ticket-poll.js';
+import { coreNodeOptions, runWorkerCycle } from './hosts/worker-cycle.js';
 
 /** The vault is the directory that holds this engine checkout (`<vault>/.secondbrain/...`); no setting needed. */
 function findVault(): string | undefined {
@@ -36,7 +36,14 @@ async function main() {
   // Coding tickets are on when this machine's file in the vault (`.agents/org/config/machines/<id>.yaml`) lists the
   // `coding` task kind. Its `executables` give the harness paths. No environment variables are needed.
   let tickets: ReturnType<typeof codingTicketOptions> | undefined;
+  // Core node commands (`/api/nodes/poll`, command items only) need this machine's id and its registry entry,
+  // so they run for an enrolled worker whose vault lists the machine.
+  let core: RunNodeWorkerOptions | undefined;
   const codingVault = enrollment ? findVault() : process.env.SECONDBRAIN_HOST_CODING_VAULT;
+  if (enrollment && codingVault) {
+    core = coreNodeOptions(codingVault, enrollment.machine, homedir());
+    if (!core) console.error('Machine ' + enrollment.machine + ' is not in the vault registry; core node commands are off');
+  }
   if (codingVault) {
     const machine = enrollment ? readHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
     if (!enrollment || machine?.taskKinds?.includes('coding')) {
@@ -52,8 +59,7 @@ async function main() {
   if (enrollment) console.log('Polling as ' + enrollment.machine);
   try {
     while (!drain.signal.aborted) {
-      let worked = await runHostCommandOnce(origin, token, fetch, { journal });
-      if (tickets && !drain.signal.aborted) worked = (await runTicketOnce(origin, token, tickets)) || worked;
+      const worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
       if (mode === '--once') break;
       if (!worked && !drain.signal.aborted) {
         await delay(5000, undefined, { signal: drain.signal }).catch(error => {

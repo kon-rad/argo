@@ -124,6 +124,8 @@ export interface RunNodeWorkerOptions {
   send?: typeof fetch;
   transportTimeoutMs?: number;
   includeProbes?: boolean;
+  /** Item types this worker can run. Sent with the poll so the server never reserves anything else. */
+  acceptedTypes?: readonly string[];
   onTicket?: (item: UnifiedWorkEnvelope, signal: AbortSignal) => Promise<{
     outcome: 'succeeded' | 'failed' | 'cancelled' | 'unknown';
     failurePhase?: 'authorization' | 'preflight' | 'hydration' | 'execution' | 'publication' | 'conflict' | 'unknown' | null;
@@ -188,6 +190,7 @@ export async function runNodeWorkerOnce(
   const pollRes = await postJson('/api/nodes/poll', {
     protocol: 'v1',
     ...(probes ? { probes } : {}),
+    ...(options.acceptedTypes ? { acceptedTypes: [...options.acceptedTypes] } : {}),
   });
   const pollBody = (await pollRes.json()) as { item: UnifiedWorkEnvelope | null };
   const item = pollBody.item;
