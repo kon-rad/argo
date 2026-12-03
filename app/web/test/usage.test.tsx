@@ -116,7 +116,7 @@ describe('Usage page', () => {
 
   it.each(['invalid', ''])('recovers from an invalid date bookmark %j', async (value) => {
     mockFetch();
-    renderUsage(`/usage?view=sessions&sessionFrom=${value}`);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={[`/usage?view=sessions&sessionFrom=${value}`]}><Usage /></MemoryRouter></QueryClientProvider>);
     const input = await screen.findByLabelText('Sessions from') as HTMLInputElement;
     expect(input.value).toBe('');
     expect(screen.getByRole('alert').textContent).toContain('Invalid bookmarked date range');
