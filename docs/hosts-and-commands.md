@@ -58,6 +58,30 @@ Point `SECONDBRAIN_HOST_SESSION_FILE` at the private session file first. The own
 
 Expected result for a file containing `one two three`: `{"count": 3}`, and for the staged 13-byte input an output manifest with a 64-hex `sha256` that matches the downloaded bytes.
 
+## Owner controls over HTTPS
+
+From an owner workstation, `cli-board` (or `exoc board`) drives the node queue through the board's HTTPS door with the owner's board credential (`BOARD_URL`, `BOARD_TOKEN`). No database connection is opened on the laptop.
+
+| Command | What it does |
+|---|---|
+| `node-command <card> <command> <request-key> --host <machine> --text <text>` | Queues one registered command for the card's assigned persona, pinned to one machine. The persona's grant, the command's `enabled` flag and its environment and credential grants are checked as for any enqueue. The same key, card, machine and text return the same item; anything different under the key is a conflict (409) |
+| `node-result <card> <item>` | The item's state, stored result and attempts. An item that does not belong to the card answers 404, the same as a missing item |
+| `node-registry-preview` | Reads the private host registry YAML on the server and diffs it against the active revision. Prints the `node-registry-apply` line to run |
+| `node-registry-apply <base\|null> <revision>` | Applies the previewed registry. Both revisions come from the preview; if the YAML or the active registry changed since, the server refuses (409) and you preview again |
+| `node-enrollment <machine> <new-file>` | Issues a one-use enrollment code (valid 10 minutes) for a registered machine and writes it to a new file created with mode 0600. The file must not exist. The code is never printed |
+
+The routes behind them are `POST /api/board/cards/:id/node-commands`, `GET /api/board/cards/:id/node-items/:item`, `POST /api/board/node-registry/preview`, `POST /api/board/node-registry/apply` and `POST /api/board/node-enrollment`. Each accepts only the owner: a signed-in session, the owner's own board token, or a machine credential for a machine marked `ownerWorkstation: true`. Persona tokens (`hca_`), other roster members' board tokens and ordinary machine credentials get 403, and an unauthenticated request gets 401, before any input is read. They add no general access to the node API.
+
+## The host worker loop
+
+An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enrolled`) runs three loops in turn on every pass:
+
+1. The legacy command lease (`/api/host-pilot/poll`), which first redelivers any receipt left from a restart.
+2. The core node queue (`/api/nodes/poll`), when the machine is listed in the vault's registry. It sends tool and credential readiness probes (`ok`, `ready`, `missing` and so on, never a value) and `acceptedTypes: ["command"]`, so the server reserves only command items for it. Ticket items stay queued for their own protocol. A failed core poll (an older server, a registry not yet applied) is logged and the other loops keep running; a rejected machine credential stops the worker.
+3. Coding tickets (`/api/host-pilot/tickets/poll`), when the machine's registry entry lists the `coding` task kind.
+
+`acceptedTypes` is optional on `/api/nodes/poll`; a caller that omits it is offered every item type, as before.
+
 ## Read the Commands page
 
 - **Commands and availability.** Per command: *Available* (an eligible host is online with a free slot), *Busy* (online, all slots in use), *Offline* (every eligible host stopped polling; requests queue) or *No host configured*. Online means the server saw a poll within 45 seconds. A free slot is advisory until the server grants a lease. The owner view also lists which agents hold a grant; an agent never sees other agents' grants or machines it may not use.
