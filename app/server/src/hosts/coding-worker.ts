@@ -4,6 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import type { HostRegistry } from '@secondbrain/contracts/hosts';
 import type { TicketLease } from '@secondbrain/contracts/tasks';
 import { z } from 'zod';
 import { codexPersona } from '../addons/dispatch/codex.js';
@@ -183,6 +184,33 @@ export async function checkCodingPublication(bare: string, head: string, body: s
 }
 
 /**
+ * The isolation a coding lease runs under, from this host's own registry (never from the lease): the contract's
+ * environment profile must be registered and offered by the claiming machine. A profile without `isolation` keeps the
+ * offline default, so no existing profile gains network. `sandboxed-inference` is opt-in, Claude Code only, macOS
+ * only. Every other mode is refused before launch.
+ */
+export function codingIsolation(
+  registry: HostRegistry,
+  lease: Pick<TicketLease, 'contract' | 'coding'>,
+  platform: NodeJS.Platform = process.platform,
+): SandboxIsolation {
+  const profileId = lease.contract.environment.profile;
+  const profile = registry.environmentProfiles?.find(entry => entry.id === profileId);
+  const machine = registry.machines.find(entry => entry.id === lease.coding?.machine);
+  if (!profile || !machine?.enabled || !machine.environments?.includes(profileId)) {
+    throw new Error('Coding environment profile is not registered for this machine');
+  }
+  const mode = profile.isolation ?? 'sandboxed-offline';
+  if (mode === 'sandboxed-offline') return mode;
+  if (mode === 'sandboxed-inference') {
+    if (lease.contract.harness.runtime !== 'claude-code') throw new Error('sandboxed-inference is only supported for claude-code');
+    if (platform !== 'darwin') throw new Error('sandboxed-inference is only supported on macOS');
+    return mode;
+  }
+  throw new Error('Coding does not support environment isolation ' + mode);
+}
+
+/**
  * The real coding runtime of an enrolled host: its own registry decides the grant, the GitHub token is read here, and
  * the launcher starts Codex or Claude Code, as the contract names, through the unified `HarnessAdapter` + OS sandbox.
  */
@@ -200,6 +228,12 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
       const runtime = lease.contract.harness.runtime;
       const model = lease.contract.harness.model;
       if (!model) return Promise.reject(new Error('The contract names no model; there is no default'));
+      let isolation: SandboxIsolation;
+      try {
+        isolation = codingIsolation(readHostRegistry(vaultRoot), lease);
+      } catch (error) {
+        return Promise.reject(error);
+      }
       let adapter: HarnessAdapter;
       try {
         adapter = getHarnessAdapter(runtime, { executable: runtime === 'claude-code' ? claudeExecutable : executable });
@@ -211,7 +245,7 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
         workspace,
         prompt: codingPrompt(lease, personaText),
         model,
-        isolation: 'sandboxed-offline',
+        isolation,
         protectedPaths: [vaultRoot, lease.coding?.checkout ?? '/', state],
         env: {},
         signal,

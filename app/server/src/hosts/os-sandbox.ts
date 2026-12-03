@@ -4,7 +4,21 @@ import { accessSync, constants, realpathSync, rmSync, writeFileSync } from 'node
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 
-export type SandboxIsolation = 'sandboxed-offline' | 'trusted-worktree';
+/**
+ * - `sandboxed-offline`: no network at all.
+ * - `sandboxed-inference`: no network except one outbound TCP connection target, the loopback port of the
+ *   coordinator's provider-only inference broker (`inference-broker.ts`). macOS only; Linux fails closed.
+ * - `trusted-worktree`: no network restriction (not used by the host coding runtime).
+ */
+export type SandboxIsolation = 'sandboxed-offline' | 'sandboxed-inference' | 'trusted-worktree';
+
+/** Accepts only a concrete TCP port number, so nothing else can be spliced into an SBPL rule. */
+export function assertBrokerPort(port: unknown): number {
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error('sandboxed-inference needs the broker loopback port');
+  }
+  return port;
+}
 
 export interface SandboxOptions {
   workspace: string;
@@ -21,6 +35,8 @@ export interface SandboxOptions {
   homeDir?: string;
   /** Whether to also deny `<workspace>/.git` (default: true). */
   denyWorkspaceGit?: boolean;
+  /** Loopback port of the inference broker; required for, and only used by, `sandboxed-inference`. */
+  brokerPort?: number;
 }
 
 export interface SandboxCommand {
@@ -101,13 +117,17 @@ function ancestorsOf(target: string): string[] {
  * - Re-allows `workspace` after external `deniedPaths` so workspaces nested under `~/.secondbrain/node/runs/<id>/workspace`
  *   remain accessible while sibling files (e.g. `node.json`, `credentials.json`, `mirrors/`) stay denied.
  * - Adds `(deny network*)` when `isolation === 'sandboxed-offline'`.
+ * - For `sandboxed-inference`, adds the same `(deny network*)` and then allows exactly one thing back: an outbound
+ *   connection to `localhost:<brokerPort>`. No bind, no inbound, no other port, no DNS, no Unix sockets.
  */
 export function buildSeatbeltProfile(opts: {
   workspace: string;
   isolation: SandboxIsolation;
   deniedPaths: readonly string[];
   denyWorkspaceGit?: boolean;
+  brokerPort?: number;
 }): string {
+  const brokerPort = opts.isolation === 'sandboxed-inference' ? assertBrokerPort(opts.brokerPort) : undefined;
   const workspacePaths = expandCanonicalPaths([opts.workspace]);
   const allDenied = expandCanonicalPaths(opts.deniedPaths);
 
@@ -182,6 +202,12 @@ export function buildSeatbeltProfile(opts: {
     lines.push('(deny network*)');
   }
 
+  if (brokerPort !== undefined) {
+    // Seatbelt's `remote ip` filter only takes `localhost` or `*` as the host; `localhost` is the loopback interface.
+    lines.push('(deny network*)');
+    lines.push(`(allow network-outbound (remote ip "localhost:${brokerPort}"))`);
+  }
+
   return lines.join('\n') + '\n';
 }
 
@@ -204,6 +230,7 @@ export function buildSandboxCommand(
       isolation: opts.isolation,
       deniedPaths,
       denyWorkspaceGit: opts.denyWorkspaceGit,
+      brokerPort: opts.brokerPort,
     });
     const dir = opts.profileDir ?? tmpdir();
     const profilePath = join(dir, `sb-seatbelt-${process.pid}-${randomBytes(6).toString('hex')}.sb`);
@@ -223,6 +250,11 @@ export function buildSandboxCommand(
   }
 
   if (platform === 'linux') {
+    if (opts.isolation === 'sandboxed-inference') {
+      // bwrap can only give a child all of the host network or none of it. Until a namespace bridge to the broker
+      // exists, inference mode is refused here rather than run with general egress.
+      throw new Error('sandboxed-inference is not supported on linux');
+    }
     const bwrapArgs: string[] = [
       '--die-with-parent',
       '--ro-bind', '/usr', '/usr',
