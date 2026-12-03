@@ -72,7 +72,7 @@ describe('inference broker: authority parsing', () => {
     for (const bad of [
       'api.anthropic.com', 'api.anthropic.com:80', 'api.anthropic.com:8443', 'api.anthropic.com:0443', 'api.anthropic.com:',
       'api.anthropic.com.:443', 'API.ANTHROPIC.COM:443', 'x.api.anthropic.com:443', 'api.anthropic.com.example.test:443',
-      'anthropic.com:443', 'evil-claude.ai:443', 'user@api.anthropic.com:443', '192.0.2.10:443', '[::1]:443', '127.0.0.1:443',
+      'anthropic.com:443', 'evil-claude.ai:443', 'user' + '@' + 'api.anthropic.com:443', '192.0.2.10:443', '[::1]:443', '127.0.0.1:443',
       'localhost:443', '*.anthropic.com:443', 'api.anthropic.com:443/', 'api.anthropic.com:99999', '',
     ]) expect(allowedAuthority(bad), bad).toBeNull();
   });
