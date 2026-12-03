@@ -225,6 +225,7 @@ Automatic review and shipping were retired in PR #264. This decision is an owner
 - An attempt whose process dies after the start receipt expires as `unknown` and needs the owner. A new claim over an `unknown` attempt is not blocked by the server; the coordinator refuses a branch that already exists.
 - If the start receipt is lost after the launch, nothing is published, but the preparing attempt expires and the card is requeued, so a second harness may begin.
 - The coding sandbox has no network, so a task that needs a package install cannot run in it.
+- A native Claude Code run needs its own model API. A profile with `isolation: sandboxed-inference` (opt-in, macOS and `claude-code` only) gives it provider-only transport through a coordinator-owned broker; see [Native coding with provider-only inference](native-coding-inference.md). The worker takes the mode from its local registry profile and refuses `trusted-worktree`, `coordinator-only` and `compiled-handler` for coding.
 
 ## Example: scoped vault-writing contract (defined, not executable)
 

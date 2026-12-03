@@ -77,6 +77,7 @@ nav:
       - Vault sync: sync.md
       - Modules: modules.md
       - Host task contracts: host-task-contracts.md
+      - Native coding inference: native-coding-inference.md
       - Skills: skills.md
       - Social metrics: social-metrics.md
       - Addons: addons.md
