@@ -100,6 +100,7 @@ export class TicketService {
       const why: string[] = [];
       if (!machine.enabled) why.push('host disabled');
       if (!machine.runtimes?.includes(row.contract.harness.runtime)) why.push(`missing runtime ${row.contract.harness.runtime}`);
+      if (row.contract.targetMachine && machine.id !== row.contract.targetMachine) why.push(`pinned to machine ${row.contract.targetMachine}`);
       if (!machine.taskKinds?.includes(row.contract.kind)) why.push(`does not serve kind ${row.contract.kind}`);
       if (!machine.environments?.includes(row.contract.environment.profile)) why.push(`lacks environment ${row.contract.environment.profile}`);
       for (const tool of row.contract.capabilities) if (!machine.tools?.includes(tool)) why.push(`lacks capability ${tool}`);
@@ -177,12 +178,13 @@ export class TicketService {
          FROM cards c JOIN hc_task_contracts t ON t.card_id=c.id JOIN org_agents_effective a ON a.name=c.assignee
          WHERE c.status='ready' AND a.retired_at IS NULL AND NOT a.paused AND board_dispatch_enabled(c.board_slug)
            AND t.contract->>'persona'=c.assignee AND a.runtime=t.contract->'harness'->>'runtime'
+           AND (t.contract->>'targetMachine' IS NULL OR t.contract->>'targetMachine'=$5)
            AND t.kind=ANY($1::text[]) AND t.contract->'harness'->>'runtime'=ANY($2::text[])
            AND t.contract->'environment'->>'profile'=ANY($3::text[]) AND (t.contract->'capabilities') <@ $4::jsonb
            AND NOT EXISTS (SELECT 1 FROM card_runs r WHERE r.card_id=c.id AND r.finished_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM card_deps d JOIN cards p ON p.id=d.depends_on WHERE d.card_id=c.id AND p.status NOT IN ('done','archived'))
          ORDER BY c.priority,c.created_at LIMIT 10`,
-        [host.taskKinds, host.runtimes, host.environments, JSON.stringify(host.tools ?? [])]);
+        [host.taskKinds, host.runtimes, host.environments, JSON.stringify(host.tools ?? []), machine]);
       for (const candidate of rows) {
         // Support is re-checked against the registry in force now. A contract that can never run fails here, before preparation.
         const contract = taskContract.parse(candidate.contract);

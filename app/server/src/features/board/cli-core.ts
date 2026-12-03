@@ -16,6 +16,7 @@ export const USAGE = `cli-board <command>
 
   boards                                      the boards and their open cards
   list [--board b] [--status s[,s]] [--assignee a|none] [--area a] [--project p] [--kind k] [--q text] [--all] [--json]
+  execution <card> <contract.json>             owner only: register immutable worker execution over HTTPS
   show <card> [--json]                        a card with its body, comments, dependencies, runs and events
   create "<title>" [--to <agent>] [--area a] [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N]
          [--after t_..,t_..] [--body "..."] [--contract file.json] [--ship-now] [--board b] [--json]
@@ -59,6 +60,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   boards: [],
   list: ['board', 'status', 'assignee', 'area', 'project', 'feature', 'kind', 'q', 'all', 'done-days', 'limit'],
   show: [],
+  execution: [],
   create: ['to', 'area', 'project', 'feature', 'board', 'priority', 'type', 'needs', 'repo', 'ship-now', 'kind', 'after', 'body', 'contract'],
   comment: [],
   assign: ['area', 'project', 'feature', 'type', 'needs', 'repo', 'ship-now'],
@@ -122,6 +124,7 @@ export interface BoardClient {
   boards(): Promise<(Board & { open: number })[]>;
   list(f: CardFilter & { feature?: string }): Promise<Card[]>;
   show(id: string): Promise<CardDetail>;
+  execution(id: string, contract: unknown): Promise<{ digest: string; created: boolean }>;
   create(c: Record<string, unknown>): Promise<{ card: Card; message: { id: number; channel_slug: string } | null }>;
   comment(id: string, body: string): Promise<void>;
   assign(id: string, assignee: string | null, o: { area?: string; project?: string; feature?: string; work?: string; needs?: string; repo?: string; shipNow?: boolean }): Promise<Card>;
@@ -153,6 +156,7 @@ export class HttpBoard implements BoardClient {
   }
   async boards() { return (await this.call<{ boards: (Board & { open: number })[] }>('GET', '/boards')).boards; }
   async list(f: CardFilter & { feature?: string }) { return (await this.call<{ cards: Card[] }>('GET', '/cards', { ...f, id: f.ids?.join(','), ids: undefined, done_days: f.doneDays, doneDays: undefined })).cards; }
+  execution(id: string, contract: unknown) { return this.call<{ digest: string; created: boolean }>('POST', `/cards/${id}/execution`, undefined, contract); }
   show(id: string) { return this.call<CardDetail>('GET', `/cards/${id}`); }
   create(c: Record<string, unknown>) { return this.call<{ card: Card; message: { id: number; channel_slug: string } | null }>('POST', '/cards', undefined, c); }
   async comment(id: string, body: string) { await this.call('POST', `/cards/${id}/comment`, undefined, { body }); }
@@ -217,6 +221,13 @@ export async function runVerb(cmd: string | undefined, pos: string[], opts: Opts
     case 'list': {
       const cards = await kb.list({ board: str(opts.board), status: str(opts.status), assignee: str(opts.assignee), area: str(opts.area), project: str(opts.project), feature: str(opts.feature), kind: str(opts.kind), q: str(opts.q), doneDays: opts.all === true ? 0 : num(opts['done-days'], 'done-days'), limit: num(opts.limit, 'limit') });
       out(json ? JSON.stringify(cards, null, 2) : cards.map(formatCard).join('\n') || 'no cards');
+      return 0;
+    }
+    case 'execution': {
+      need(pos.length === 2, 'execution <card> <contract.json>');
+      const contract: unknown = JSON.parse(readFileSync(pos[1]!, 'utf8'));
+      const result = await kb.execution(pos[0]!, contract);
+      out(json ? JSON.stringify(result) : `Execution contract ${result.created ? 'registered' : 'already registered'}: ${result.digest}`);
       return 0;
     }
     case 'show': {

@@ -25,6 +25,9 @@ export { formatCard, formatDetail, HttpBoard, rejectUnknownFlags, runVerb, USAGE
 /** The database door: the board functions as the caller named here. */
 export class DbBoard implements BoardClient {
   constructor(private readonly me: string, private readonly viewer: string | null) {}
+  async execution(_id: string, _contract: unknown): Promise<{ digest: string; created: boolean }> {
+    throw new OrgError('Execution registration requires the owner HTTPS board connection (BOARD_URL and BOARD_TOKEN); do not use a laptop database connection');
+  }
   boards() { return listBoards(this.viewer); }
   async list(f: CardFilter & { feature?: string }) {
     const { feature, ...rest } = f;
