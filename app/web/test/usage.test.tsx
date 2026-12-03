@@ -114,6 +114,24 @@ describe('Usage page', () => {
     expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
   });
 
+  it('shows every bookmarked machine and visibly clears search and errors on Reset', async () => {
+    mockFetch(() => ({ timezone: 'UTC' }));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/usage?view=sessions&s_host=mac,droplet&s_q=old&sessionFrom=2026-11-01T06:00:00.000Z&sessionTo=2026-11-01T08:00:00.000Z']}><Usage /><LocationProbe /></MemoryRouter></QueryClientProvider>);
+    const machine = await screen.findByRole('combobox', { name: 'Filter by machine' }) as HTMLSelectElement;
+    expect(machine.value).toBe('mac,droplet');
+    expect(machine.selectedOptions[0]!.textContent).toContain('mac, droplet');
+    const search = screen.getByLabelText('Search sessions') as HTMLInputElement;
+    expect(search.value).toBe('old');
+    fireEvent.change(screen.getByLabelText('Sessions from'), { target: { value: '2026-11-01T09:00' } });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(search.value).toBe('');
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.submit(search.closest('form')!);
+    await waitFor(() => expect(new URLSearchParams(screen.getByTestId('location').textContent!).has('s_q')).toBe(false));
+    expect(machine.value).toBe('');
+  });
+
   it('paginates 50 rows, carries timezone range bookmarks, and resets session filters', async () => {
     sessionsBody = { total: 101, sessions: Array.from({ length: 50 }, (_, i) => row({ id: i + 1, external_id: `row-${i + 1}` })) };
     mockFetch(() => ({ timezone: 'Asia/Tokyo', modules: [] }));

@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { query, withTransaction } from '../src/db.js';
+import { sessionQuery } from '../src/usage/sessionQuery.js';
 import { sha256 } from '../src/archive/clean.js';
 import * as archive from '../src/archive/store.js';
 import type { ParsedMessage, SessionInput } from '../src/archive/types.js';
@@ -347,4 +348,13 @@ it('preserves a retry that reuses the invocation id after another recorded call'
   expect(d.status).toBe(200);
   expect(d.body.session).toMatchObject({ errors: 2, tool_calls: 2 });
   expect(d.body.steps.filter((s: { step: string }) => s.step === 'tool_result')).toHaveLength(2);
+});
+
+
+it('keeps the session JIT policy local after successful and failed reads', async () => {
+  const before = (await query('SHOW jit')).rows[0].jit;
+  expect((await sessionQuery("SELECT current_setting('jit') AS jit")).rows[0].jit).toBe('off');
+  expect((await query('SHOW jit')).rows[0].jit).toBe(before);
+  await expect(sessionQuery('SELECT 1 / 0')).rejects.toThrow();
+  expect((await query('SHOW jit')).rows[0].jit).toBe(before);
 });

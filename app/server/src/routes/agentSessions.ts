@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
+import { sessionQuery } from '../usage/sessionQuery.js';
 import { redactor } from '../archive/redact.js';
 import { sessionTitle } from '../archive/sessionTitle.js';
 import { expandSteps, hermesResponse, type StepPart } from '../archive/steps.js';
@@ -131,7 +132,7 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
   if (q.q) add(`(a.external_id ILIKE '%' || $? || '%' OR a.title ILIKE '%' || $? || '%' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.session_id IN (${famOf})
     AND m.tsv @@ plainto_tsquery('simple', $?)))`, q.q);
 
-  const { rows } = await query<Record<string, unknown> & { total?: string }>(
+  const { rows } = await sessionQuery<Record<string, unknown> & { total?: string }>(
     `WITH page AS (
        SELECT a.*, count(*) OVER () AS total FROM archive_sessions a
        WHERE ${where.join(' AND ')}
@@ -307,7 +308,7 @@ export function agentSessionsRouter(): Router {
     const to = q.to ? new Date(q.to) : new Date();
     const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86400_000);
     const range = `coalesce(a.started_at, a.first_seen_at) < $2 AND coalesce(a.ended_at, a.started_at, a.updated_at) >= $1`;
-    const { rows } = await query<{ dimension: string; value: string; n: string }>(
+    const { rows } = await sessionQuery<{ dimension: string; value: string; n: string }>(
       `SELECT 'harness' AS dimension, a.harness AS value, count(*) n FROM archive_sessions a WHERE ${range} GROUP BY 2
        UNION ALL SELECT 'host', a.host, count(*) FROM archive_sessions a WHERE ${range} GROUP BY 2
        UNION ALL SELECT 'profile', coalesce(a.profile, 'none'), count(*) FROM archive_sessions a WHERE ${range} GROUP BY 2

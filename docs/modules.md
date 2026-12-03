@@ -503,3 +503,7 @@ secondbrain usage-backfill --provenance --sessions=101,102 --apply
 The replay writes only task associations. It never creates wakes or rewrites messages,
 token calls, counters or token identities. Unknown persona evidence stays unknown even
 if that name joins the roster later. Existing bot labels remain supported.
+
+### Sessions query latency
+
+Session lists, detail headers and filter facets disable PostgreSQL JIT only within their read transaction. Provenance expressions can trigger several seconds of compilation for a small result page; other queries retain the database default. The setting resets on commit or rollback, with no server-wide configuration change.
