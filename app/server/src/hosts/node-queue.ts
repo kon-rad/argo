@@ -236,7 +236,8 @@ interface NodeJobRow {
 }
 
 function isPool(db: Pool | PoolClient | QueryableDb): db is Pool {
-  return typeof (db as Pool).connect === 'function';
+  // A checked-out PoolClient also has connect(); calling it again throws. Only a pool has no release().
+  return typeof (db as Pool).connect === 'function' && typeof (db as PoolClient).release !== 'function';
 }
 
 async function withTx<T>(
