@@ -247,3 +247,15 @@ Adding an executable kind is a code change reviewed with its tests: a catalogue 
 ## Not covered
 
 No contract field can carry a secret, a command line or a path outside the vault. A real research launcher, vault writing, multi-harness support, UI and CLI wrappers for registering contracts or deciding on a pull request are not part of this change.
+
+## Register from an owner workstation
+
+Use the owner's board HTTPS credential instead of calling the service against a laptop database role:
+
+```sh
+exoc board execution <card-id> /tmp/task-contract.json
+```
+
+The command posts the task contract to `POST /api/board/cards/:id/execution`. The server accepts only the owner identity (browser session, owner board token, or owner workstation credential). Persona tokens cannot register contracts. Repeating the same contract returns its original digest; a different contract is refused. The separate board `--contract` option is descriptive card metadata and does not register an execution contract.
+
+Set optional `targetMachine` in the task contract to pin execution to one registered machine. Registration checks that the target can serve the contract, and other machines cannot claim it. Omit it for normal routing across eligible machines. Keep the card blocked while registering, then move it to ready after verification.

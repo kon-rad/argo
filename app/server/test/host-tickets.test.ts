@@ -379,3 +379,24 @@ describe('cancellation', () => {
     expect((await f.attempts(id))[0]).toMatchObject({ state: 'cancelled', pid: null });
   });
 });
+
+describe('explicit machine targeting', () => {
+  it('only the pinned machine can claim, even when another machine has identical capabilities', async () => {
+    const f = await fixture();
+    const registry = f.registry();
+    registry.machines.push({ ...registry.machines[0]!, id: 'other-worker' });
+    const svc = new TicketService(pool, registry);
+    const id = await f.card();
+    await svc.registerContract(id, f.contract({ targetMachine: f.machine }), 'owner');
+    expect(await svc.claim('other-worker')).toBeNull();
+    expect((await svc.explain(id)).machines.find(m => m.id === 'other-worker')?.reasons.join()).toMatch(/pinned to machine/);
+    expect((await svc.claim(f.machine))?.card).toBe(id);
+  });
+  it('rejects an unavailable target rather than routing to a different machine', async () => {
+    const f = await fixture();
+    const id = await f.card();
+    await expect(f.service().registerContract(id, f.contract({ targetMachine: 'unknown-worker' }), 'owner'))
+      .rejects.toMatchObject({ status: 422 });
+    expect(await f.attempts(id)).toHaveLength(0);
+  });
+});

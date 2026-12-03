@@ -62,6 +62,8 @@ export const taskContract = z.strictObject({
   kindVersion: z.number().int().positive(),
   /** The agent identity and persona content. The card's assignee must be this agent. */
   persona: id,
+  /** Optional machine pin. Other machines must never claim this contract. */
+  targetMachine: id.optional(),
   /** The runtime that executes the persona. Never substituted silently. */
   harness: z.strictObject({ runtime: z.enum(RUNTIMES), model: z.string().min(1).max(100).optional() }),
   /** Tool ids the host must declare. Advertising a capability grants no permission. */
@@ -202,7 +204,7 @@ export function registryProblems(contract: TaskContract, registry: RegistryShape
     try { resolveCodingPolicy(registry, { machine: machine.id ?? '', persona: contract.persona, repo: contract.repository ?? '', card: 'probe', attempt: 'probe' }); return true; }
     catch { return false; }
   };
-  const served = registry.machines.some(machine => machine.enabled && machine.runtimes?.includes(contract.harness.runtime) &&
+  const served = registry.machines.some(machine => (!contract.targetMachine || machine.id === contract.targetMachine) && machine.enabled && machine.runtimes?.includes(contract.harness.runtime) &&
     machine.taskKinds?.includes(contract.kind) && machine.environments?.includes(profile.id) &&
     contract.capabilities.every(tool => machine.tools?.includes(tool)) && grants(machine));
   return served ? [] : ['no enabled machine offers this runtime, kind, environment and capability set'];

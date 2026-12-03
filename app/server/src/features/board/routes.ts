@@ -14,6 +14,9 @@ import { config } from '../../config.js';
 import { pool } from '../../db.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
 import type { HostRegistry } from '@secondbrain/contracts/hosts';
+import { taskContract } from '@secondbrain/contracts/tasks';
+import { TicketService } from '../../hosts/tickets.js';
+import { HostServiceError } from '../../hosts/service.js';
 import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef, type Agent } from '../../org.js';
 import { log } from '../../logger.js';
 import { HttpError, intParam, parseOr400, wrap } from '../../routes/http.js';
@@ -98,6 +101,7 @@ async function boardErrors<T>(fnc: () => Promise<T>): Promise<T> {
   try {
     return await fnc();
   } catch (err) {
+    if (err instanceof HostServiceError) throw new HttpError(err.status, err.message);
     if (err instanceof BoardError) throw new HttpError(err.status, err.message);
     if (err instanceof OrgError) throw new HttpError(/^unknown agent|^no card|^no area|^no project/.test(err.message) ? 404 : /can't|only the owner|doesn't have|not a bot|takes vault work|is worked by/.test(err.message) ? 403 : 400, err.message);
     throw err;
@@ -218,6 +222,26 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
     noStore(res);
     const response = await boardErrors(() => getCard(id, caller(res).viewer)) as unknown as BoardCardDetail;
     res.json(response);
+  }));
+
+  // Register through the authenticated server, never a laptop's read-restricted DB role.
+  // A persona token cannot promote itself into worker execution authority.
+  router.post('/cards/:id/execution', wrap(async (req, res) => {
+    const c = caller(res);
+    if (c.name !== owner || c.principal?.kind === 'agent')
+      throw new HttpError(403, 'Only the owner can register an execution contract');
+    const id = parseOr400(Id, req.params['id']);
+    const contract = parseOr400(taskContract, req.body);
+    const register = (registry: HostRegistry, client?: import('pg').PoolClient) =>
+      new TicketService(pool, registry, client).registerContract(id, contract, c.name);
+    const result = await boardErrors(async () => {
+      if (registryStore) return registryStore.withActive(register);
+      const registry = await getRegistry();
+      if (!registry) throw new HttpError(503, 'Host registry has not been applied');
+      return register(registry);
+    });
+    noStore(res);
+    res.json(result);
   }));
 
   // Create and assign go through the org's verbs: the repo rule and the team mention live there.
