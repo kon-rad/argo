@@ -1,3 +1,8 @@
+import express from 'express';
+import request from 'supertest';
+import { boardRouter } from '../src/features/board/routes.js';
+import { errorHandlerFor } from '../src/routes/http.js';
+import { remoteMain } from '../src/features/board/cli-remote.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { HostRegistry } from '@secondbrain/contracts/hosts';
@@ -319,5 +324,55 @@ describe('independent rejection and correction rounds', () => {
     const again = (await f.service().claim(f.machine))!;
     expect(again).toMatchObject({ generation: 2 });
     expect(again.priorHead).toBeUndefined();
+  });
+});
+
+describe('owner HTTPS execution decisions', () => {
+  const appFor = (registry: HostRegistry) => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/board', boardRouter({ owner: 'owner', getRegistry: () => registry }));
+    app.use(errorHandlerFor(true));
+    return app;
+  };
+  it('finishes the exact reviewed attempt once without inventing a merge receipt', async () => {
+    const f = await fixture(), id = await f.ready();
+    const lease = (await f.service().claim(f.machine))!;
+    const built = await f.build(lease); await built.finish();
+    const app = appFor(f.registry());
+    const body = { decision: 'approved', head: built.evidence.head, note: 'Bounded smoke accepted; PR remains unmerged' };
+    await request(app).post('/api/board/cards/' + id + '/execution-decision').send(body).expect(200);
+    expect((await f.state(id)).status).toBe('done');
+    const rows = (await pool.query('SELECT decided_by,head,merge_receipt FROM hc_coding_decisions WHERE card_id=$1', [id])).rows;
+    expect(rows).toEqual([{ decided_by: 'owner', head: built.evidence.head, merge_receipt: null }]);
+    await request(app).post('/api/board/cards/' + id + '/execution-decision').send(body).expect(409);
+    expect((await pool.query('SELECT 1 FROM hc_coding_decisions WHERE card_id=$1', [id])).rowCount).toBe(1);
+  });
+  it('rejects stale heads and empty rejection notes without changing the review state', async () => {
+    const f = await fixture(), id = await f.ready();
+    const lease = (await f.service().claim(f.machine))!;
+    const built = await f.build(lease); await built.finish();
+    const app = appFor(f.registry());
+    await request(app).post('/api/board/cards/' + id + '/execution-decision')
+      .send({ decision: 'approved', head: 'b'.repeat(40) }).expect(409);
+    await request(app).post('/api/board/cards/' + id + '/execution-decision')
+      .send({ decision: 'rejected', head: built.evidence.head }).expect(400);
+    expect((await f.state(id)).status).toBe('review');
+    expect((await pool.query('SELECT 1 FROM hc_coding_decisions WHERE card_id=$1', [id])).rowCount).toBe(0);
+  });
+  it('uses the authenticated HTTPS client and validates decision arguments before sending', async () => {
+    const calls: { url: string; body: unknown }[] = [], out: string[] = [];
+    const send: typeof fetch = async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ decision: 'approved', round: 0 }), { status: 200 });
+    };
+    const env = { BOARD_URL: 'https://example.test', BOARD_TOKEN: 'owner-fixture' };
+    const head = 'a'.repeat(40);
+    expect(await remoteMain(['execution-decision', 't_abcdef12', 'approved', head, '--note', 'Smoke checked', '--json'], x => out.push(x), env, send)).toBe(0);
+    expect(calls).toEqual([{ url: 'https://example.test/api/board/cards/t_abcdef12/execution-decision', body: { decision: 'approved', head, note: 'Smoke checked' } }]);
+    expect(JSON.parse(out[0]!)).toEqual({ decision: 'approved', round: 0 });
+    await expect(remoteMain(['execution-decision', 't_abcdef12', 'approved', 'bad-head'], () => {}, env, send)).rejects.toThrow();
+    await expect(remoteMain(['execution-decision', 't_abcdef12', 'rejected', head], () => {}, env, send)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
   });
 });

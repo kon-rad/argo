@@ -175,6 +175,7 @@ describe('owner node routes refuse every other identity', () => {
     ['post', '/node-registry/preview', {}],
     ['post', '/node-registry/apply', { baseRevision: null, revision: 'c'.repeat(64) }],
     ['post', '/node-enrollment', { machine: 'worker-a' }],
+    ['post', `/cards/${CARD}/execution-decision`, { decision: 'approved', head: 'a'.repeat(40) }],
   ];
   const send = (method: string, path: string, body: object, auth?: string) => {
     const req = method === 'get' ? request(app()).get('/api/board' + path) : request(app()).post('/api/board' + path).send(body);

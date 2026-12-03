@@ -260,3 +260,13 @@ exoc board execution <card-id> /tmp/task-contract.json
 The command posts the task contract to `POST /api/board/cards/:id/execution`. The server accepts only the owner identity (browser session, owner board token, or owner workstation credential). Persona tokens cannot register contracts. Repeating the same contract returns its original digest; a different contract is refused. The separate board `--contract` option is descriptive card metadata and does not register an execution contract.
 
 Set optional `targetMachine` in the task contract to pin execution to one registered machine. Registration checks that the target can serve the contract, and other machines cannot claim it. Omit it for normal routing across eligible machines. Keep the card blocked while registering, then move it to ready after verification.
+
+### Finish an owner-reviewed coding smoke ticket
+
+```sh
+exoc board execution-decision <card> approved <exact-pr-head> --note "Smoke checked; PR left unmerged"
+```
+
+This uses the owner HTTPS identity and the same decision service as the browser. It checks the finished attempt's exact head, refuses duplicate or stale decisions, and records the authenticated owner as the decider. An approval can finish a smoke ticket without claiming a merge. A rejection requires a note. Persona and ordinary host credentials cannot use the route.
+
+Native Claude coding requests the two-field report through `--json-schema` and reads the successful result's `structured_output`. Markdown fences are not parsed as a coding report. Existing unstructured harness callers retain their text result, and authentication or runtime errors remain failures.

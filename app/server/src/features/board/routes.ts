@@ -15,7 +15,7 @@ import { pool } from '../../db.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
 import type { HostRegistry } from '@secondbrain/contracts/hosts';
 import { taskContract } from '@secondbrain/contracts/tasks';
-import { TicketService } from '../../hosts/tickets.js';
+import { TicketService, codingDecisionInput } from '../../hosts/tickets.js';
 import { HostService, HostServiceError } from '../../hosts/service.js';
 import { NodeQueueService } from '../../hosts/node-queue.js';
 import { readHostRegistry } from '../../hosts/config.js';
@@ -274,6 +274,16 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
     const contract = parseOr400(taskContract, req.body);
     const result = await withRegistry((registry, client) =>
       new TicketService(pool, registry, client).registerContract(id, contract, c.name));
+    noStore(res);
+    res.json(result);
+  }));
+
+  router.post('/cards/:id/execution-decision', wrap(async (req, res) => {
+    const c = requireOwner(res, 'decide a coding execution');
+    const id = parseOr400(Id, req.params['id']);
+    const input = parseOr400(codingDecisionInput, req.body);
+    const result = await withRegistry((registry, client) =>
+      new TicketService(pool, registry, client).decide(id, input, c.name));
     noStore(res);
     res.json(result);
   }));

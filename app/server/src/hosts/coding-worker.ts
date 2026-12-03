@@ -66,6 +66,13 @@ export async function profileCredential(ref: string, login: string): Promise<str
 }
 
 export const builderReport = z.strictObject({ summary: z.string().trim().min(1).max(2000), tests: z.string().trim().min(1).max(4000) });
+export const BUILDER_REPORT_SCHEMA = {
+  type: 'object',
+  properties: { summary: { type: 'string' }, tests: { type: 'string' } },
+  required: ['summary', 'tests'],
+  additionalProperties: false,
+};
+
 
 export function codingPrompt(lease: TicketLease, persona: string | null): string {
   const lines = [persona ?? '', lease.title, lease.body ?? ''];
@@ -124,7 +131,7 @@ export function codexCodingLauncher(options: CodexLaunchOptions) {
 export function claudeCodingArgs(lease: TicketLease, workspace: string, protectedPaths: string[], persona: string | null): string[] {
   const model = lease.contract.harness.model;
   if (!model) throw new Error('The contract names no model; there is no default');
-  return ['-p', codingPrompt(lease, persona), '--model', model, '--output-format', 'stream-json', '--verbose',
+  return ['-p', codingPrompt(lease, persona), '--model', model, '--output-format', 'stream-json', '--verbose', '--json-schema', JSON.stringify(BUILDER_REPORT_SCHEMA),
     // No user, project or local settings: the only configuration is the one below.
     '--setting-sources', '', '--settings', JSON.stringify(claudeCodingSettings(workspace, protectedPaths)),
     '--permission-mode', 'dontAsk', '--strict-mcp-config', '--allowedTools', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash'];
@@ -140,6 +147,7 @@ export function claudeCodingLauncher(options: CodexLaunchOptions) {
       workspace,
       prompt: codingPrompt(lease, options.persona),
       model,
+      outputSchema: BUILDER_REPORT_SCHEMA,
       isolation: options.isolation ?? 'sandboxed-offline',
       protectedPaths: options.protectedPaths,
       env: options.env ?? {},
@@ -245,6 +253,7 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
         workspace,
         prompt: codingPrompt(lease, personaText),
         model,
+        ...(runtime === 'claude-code' ? { outputSchema: BUILDER_REPORT_SCHEMA } : {}),
         isolation,
         protectedPaths: [vaultRoot, lease.coding?.checkout ?? '/', state],
         env: {},
