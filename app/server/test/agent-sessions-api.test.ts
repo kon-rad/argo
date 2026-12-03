@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { query, withTransaction } from '../src/db.js';
+import { sessionQuery } from '../src/usage/sessionQuery.js';
 import { sha256 } from '../src/archive/clean.js';
 import * as archive from '../src/archive/store.js';
 import type { ParsedMessage, SessionInput } from '../src/archive/types.js';
@@ -65,6 +66,33 @@ const list = (q: Record<string, string> = {}) => request(app).get('/api/usage/ag
   .query({ from: '2026-10-18T00:00:00Z', to: '2026-10-19T00:00:00Z', ...q });
 
 describe('agent sessions api', () => {
+  it('shows recorded Codex latest-call context without inferring it from session totals', async () => {
+    await withTransaction(async (tx) => {
+      await archive.upsertSession(tx, sess({ source: 'codex', externalId: 'codex-context',
+        startedAt: new Date('2026-10-18T12:00:00Z'), meta: {
+          context_tokens: 123, context_window: 200000, context_at: '2026-10-18T12:01:00.000Z',
+        } }));
+      await archive.upsertSession(tx, sess({ source: 'codex', externalId: 'codex-no-context',
+        startedAt: new Date('2026-10-18T12:00:00Z'), inputTokens: 9000, meta: {} }));
+    });
+    const rows = (await list()).body.sessions;
+    expect(rows.find((s: { external_id: string }) => s.external_id === 'codex-context')).toMatchObject({
+      context_tokens: 123, context_window: 200000, context_at: '2026-10-18T12:01:00.000Z',
+    });
+    expect(rows.find((s: { external_id: string }) => s.external_id === 'codex-no-context')).toMatchObject({
+      context_tokens: null, context_window: null,
+    });
+  });
+  it('defaults the session list to 50 rows while retaining the full result total', async () => {
+    await withTransaction(async (tx) => {
+      for (let i = 0; i < 51; i++) await archive.upsertSession(tx, sess({ externalId: `page-${i}`, startedAt: new Date(`2026-10-18T10:${String(i % 60).padStart(2, '0')}:00Z`) }));
+    });
+    const defaultPage = await list();
+    expect(defaultPage.body.sessions).toHaveLength(50);
+    expect(defaultPage.body.total).toBe(53);
+    expect((await list({ limit: '51' })).body.sessions).toHaveLength(51);
+  });
+
   it('exports a harness-neutral restart transcript without old system or thinking text', async () => {
     const claude = await request(app).get('/api/usage/agent-sessions/mac/s1/portable').query({ source: 'claude-code' });
     expect(claude.status).toBe(200);
@@ -320,4 +348,13 @@ it('preserves a retry that reuses the invocation id after another recorded call'
   expect(d.status).toBe(200);
   expect(d.body.session).toMatchObject({ errors: 2, tool_calls: 2 });
   expect(d.body.steps.filter((s: { step: string }) => s.step === 'tool_result')).toHaveLength(2);
+});
+
+
+it('keeps the session JIT policy local after successful and failed reads', async () => {
+  const before = (await query('SHOW jit')).rows[0].jit;
+  expect((await sessionQuery("SELECT current_setting('jit') AS jit")).rows[0].jit).toBe('off');
+  expect((await query('SHOW jit')).rows[0].jit).toBe(before);
+  await expect(sessionQuery('SELECT 1 / 0')).rejects.toThrow();
+  expect((await query('SHOW jit')).rows[0].jit).toBe(before);
 });

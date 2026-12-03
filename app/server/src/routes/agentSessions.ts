@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { query } from '../db.js';
+import { sessionQuery } from '../usage/sessionQuery.js';
 import { redactor } from '../archive/redact.js';
 import { sessionTitle } from '../archive/sessionTitle.js';
 import { expandSteps, hermesResponse, type StepPart } from '../archive/steps.js';
@@ -24,7 +25,7 @@ const listQuery = z.object({
   from: iso.optional(), to: iso.optional(),
   harness: csv, host: csv, profile: csv, provider: csv, tool: csv, channel: csv, type: csv, persona: csv,
   q: z.string().trim().max(200).optional(), errors: flag, subagents: flag, cron: flag,
-  offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(100),
+  offset: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 export type ListQuery = z.infer<typeof listQuery>;
 
@@ -131,7 +132,7 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
   if (q.q) add(`(a.external_id ILIKE '%' || $? || '%' OR a.title ILIKE '%' || $? || '%' OR EXISTS (SELECT 1 FROM archive_messages m WHERE m.session_id IN (${famOf})
     AND m.tsv @@ plainto_tsquery('simple', $?)))`, q.q);
 
-  const { rows } = await query<Record<string, unknown> & { total?: string }>(
+  const { rows } = await sessionQuery<Record<string, unknown> & { total?: string }>(
     `WITH page AS (
        SELECT a.*, count(*) OVER () AS total FROM archive_sessions a
        WHERE ${where.join(' AND ')}
@@ -178,7 +179,10 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
             (SELECT array_agg(t ORDER BY seq) FROM (SELECT left(m.content_text, 2000) AS t, m.seq FROM archive_messages m
                WHERE m.session_id = p.id AND m.role = 'user' AND m.step IN ('prompt', 'meta') AND m.content_text <> ''
                ORDER BY m.seq LIMIT 8) f) AS opening,
-            lc.tokens AS context_tokens, lc.ts AS context_at, ${CAPACITY('p')} AS context_window,
+            CASE WHEN p.harness = 'codex' AND p.meta ->> 'context_tokens' ~ '^[0-9]{1,9}$'
+              THEN (p.meta ->> 'context_tokens')::bigint ELSE lc.tokens END AS context_tokens,
+            CASE WHEN p.harness = 'codex' THEN p.meta ->> 'context_at' ELSE lc.ts::text END AS context_at,
+            ${CAPACITY('p')} AS context_window,
             p.started_at, p.ended_at, p.total,
             st.steps, st.tool_calls, st.errors, st.unknown_outcomes, st.subagents,
             (SELECT count(*)::int ${RUNS_OF('p')} AND r.is_error) AS run_failures,
@@ -200,6 +204,8 @@ async function listSessions(q: ListQuery, only: Only | null = null): Promise<{ r
     for (const k of ['calls', 'input', 'cache_write', 'cache_read', 'output', 'reasoning']) r[k] = Number(r[k] ?? 0);
     // Context: null when nothing recorded it. A number only from the latest call or a recorded window, never from totals.
     for (const k of ['context_tokens', 'context_window']) r[k] = r[k] == null ? null : Number(r[k]);
+    const contextAt = r.context_at == null ? NaN : Date.parse(String(r.context_at));
+    r.context_at = Number.isNaN(contextAt) ? null : new Date(contextAt).toISOString();
     const named = sessionTitle({ taskTitle: r.task_title as string | null, title: r.title as string | null, prompts: r.opening as string[] | null });
     r.display_title = named?.text ?? null;
     r.title_source = named?.source ?? null;
@@ -302,7 +308,7 @@ export function agentSessionsRouter(): Router {
     const to = q.to ? new Date(q.to) : new Date();
     const from = q.from ? new Date(q.from) : new Date(to.getTime() - 7 * 86400_000);
     const range = `coalesce(a.started_at, a.first_seen_at) < $2 AND coalesce(a.ended_at, a.started_at, a.updated_at) >= $1`;
-    const { rows } = await query<{ dimension: string; value: string; n: string }>(
+    const { rows } = await sessionQuery<{ dimension: string; value: string; n: string }>(
       `SELECT 'harness' AS dimension, a.harness AS value, count(*) n FROM archive_sessions a WHERE ${range} GROUP BY 2
        UNION ALL SELECT 'host', a.host, count(*) FROM archive_sessions a WHERE ${range} GROUP BY 2
        UNION ALL SELECT 'profile', coalesce(a.profile, 'none'), count(*) FROM archive_sessions a WHERE ${range} GROUP BY 2
