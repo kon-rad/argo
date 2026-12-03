@@ -114,6 +114,16 @@ describe('Usage page', () => {
     expect(screen.getAllByText('not recorded').length).toBeGreaterThan(0);
   });
 
+  it.each(['invalid', ''])('recovers from an invalid date bookmark %j', async (value) => {
+    mockFetch();
+    renderUsage(`/usage?view=sessions&sessionFrom=${value}`);
+    const input = await screen.findByLabelText('Sessions from') as HTMLInputElement;
+    expect(input.value).toBe('');
+    expect(screen.getByRole('alert').textContent).toContain('Invalid bookmarked date range');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
   it('shows every bookmarked machine and visibly clears search and errors on Reset', async () => {
     mockFetch(() => ({ timezone: 'UTC' }));
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/usage?view=sessions&s_host=mac,droplet&s_q=old&sessionFrom=2026-11-01T06:00:00.000Z&sessionTo=2026-11-01T08:00:00.000Z']}><Usage /><LocationProbe /></MemoryRouter></QueryClientProvider>);

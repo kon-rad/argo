@@ -86,6 +86,7 @@ export default function AgentSessions({ from, to, tz }: { from: string; to: stri
   const [offset, setOffset] = useState(0);
   const [q, setQ] = useState(filters.q ?? '');
   const [rangeError, setRangeError] = useState('');
+  const invalidRange = !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to));
   const key = JSON.stringify(filters);
   const list = useQuery({ queryKey: ['agent-sessions', from, to, key, offset], queryFn: () => api.agentSessions(from, to, filters, offset) });
   const facets = useQuery({ queryKey: ['agent-session-facets', from, to], queryFn: () => api.agentSessionFacets(from, to) });
@@ -134,7 +135,7 @@ export default function AgentSessions({ from, to, tz }: { from: string; to: stri
       <div className="my-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <label className="flex items-center gap-1">From <input aria-label="Sessions from" type="datetime-local" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-1 py-0.5" value={localDateTime(sp.get('sessionFrom') ?? from, tz)} onChange={(e) => dateTime('sessionFrom', e.target.value)} /></label>
         <label className="flex items-center gap-1">To <input aria-label="Sessions to" type="datetime-local" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-1 py-0.5" value={localDateTime(sp.get('sessionTo') ?? to, tz)} onChange={(e) => dateTime('sessionTo', e.target.value)} /></label>
-        {rangeError && <span role="alert" className="text-red-600">{rangeError}</span>}
+        {(rangeError || invalidRange) && <span role="alert" className="text-red-600">{rangeError || 'Invalid bookmarked date range. Choose valid dates or reset filters.'}</span>}
         <form onSubmit={(e) => { e.preventDefault(); update((n) => { if (q.trim()) n.set('s_q', q.trim()); else n.delete('s_q'); }); }}>
           <input aria-label="Search sessions" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-0.5" placeholder="search text or session ID"
             value={q} onChange={(e) => setQ(e.target.value)} />

@@ -43,6 +43,7 @@ export function bucketEnd(startIso: string, bucket: 'hour' | 'day', tz: string):
 
 /** Convert an instant to the wall-clock value used by datetime-local controls. */
 export function localDateTime(iso: string, tz: string): string {
+  if (!Number.isFinite(Date.parse(iso))) return '';
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
