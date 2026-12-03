@@ -41,6 +41,8 @@ const unifiedPollBody = z.strictObject({
   probes: hostProbePayload.optional(),
   maxPayloadBytes: z.number().int().positive().optional(),
   waitMs: z.number().int().min(0).transform(v => Math.min(v, 25_000)).optional(),
+  // A worker that only has a handler for some item types names them; others stay queued, untouched.
+  acceptedTypes: z.array(z.string().min(1).max(64)).min(1).max(16).optional(),
 });
 const pollWaitQuery = z.coerce.number().int().min(0).transform(v => Math.min(v, 25_000));
 const preflightQuerySchema = z.strictObject({
@@ -152,6 +154,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       const item = await new NodeQueueService(pool).pollWithWait(machine, policy, {
         probes: input.probes,
         maxPayloadBytes: input.maxPayloadBytes,
+        ...(input.acceptedTypes ? { acceptedTypes: input.acceptedTypes } : {}),
         waitMs,
         signal: ac.signal,
       });
@@ -170,6 +173,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
           body.protocol === 'v1' ||
           'probes' in body ||
           'maxPayloadBytes' in body ||
+          'acceptedTypes' in body ||
           'waitMs' in body ||
           req.query.waitMs !== undefined
         ) {

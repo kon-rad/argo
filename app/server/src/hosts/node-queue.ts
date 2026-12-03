@@ -39,6 +39,11 @@ export const MAX_POLL_WAIT_MS = 25_000;
 export interface PollNextOptions {
   probes?: HostProbePayload;
   maxPayloadBytes?: number;
+  /**
+   * When set, only queued items of these types are considered. The filter runs in the candidate query,
+   * so items of other types are never locked, reserved or rejected by this poll. Absent means every type.
+   */
+  acceptedTypes?: readonly string[];
 }
 
 export interface PollWithWaitOptions extends PollNextOptions {
@@ -53,7 +58,7 @@ function normalizePollOptions(
   input?: HostProbePayload | PollNextOptions,
 ): PollNextOptions {
   if (!input) return {};
-  if ('probes' in input || 'maxPayloadBytes' in input) {
+  if ('probes' in input || 'maxPayloadBytes' in input || 'acceptedTypes' in input) {
     return input as PollNextOptions;
   }
   if ('tools' in input || 'credentials' in input) {
@@ -231,7 +236,8 @@ interface NodeJobRow {
 }
 
 function isPool(db: Pool | PoolClient | QueryableDb): db is Pool {
-  return typeof (db as Pool).connect === 'function';
+  // A checked-out PoolClient also has connect(); calling it again throws. Only a pool has no release().
+  return typeof (db as Pool).connect === 'function' && typeof (db as PoolClient).release !== 'function';
 }
 
 async function withTx<T>(
@@ -1099,7 +1105,8 @@ export class NodeQueueService {
           row.type === input.type &&
           row.subtype === input.subtype &&
           JSON.stringify(row.payload) === payloadJson &&
-          (row.target_machine ?? null) === (input.targetMachine ?? null);
+          (row.target_machine ?? null) === (input.targetMachine ?? null) &&
+          (row.card_id ?? null) === (input.cardId ?? null);
         if (!same) {
           throw new HostServiceError(409, 'Idempotency key already exists with a different payload');
         }
@@ -1333,7 +1340,10 @@ export class NodeQueueService {
     registry: HostRegistry,
     opts?: HostProbePayload | PollNextOptions,
   ): Promise<UnifiedWorkEnvelope | null> {
-    const { probes, maxPayloadBytes: reqMaxPayloadBytes } = normalizePollOptions(opts);
+    const { probes, maxPayloadBytes: reqMaxPayloadBytes, acceptedTypes } = normalizePollOptions(opts);
+    if (acceptedTypes !== undefined && acceptedTypes.length === 0) {
+      throw new HostServiceError(400, 'acceptedTypes must list at least one item type');
+    }
     const machine = registry.machines.find(m => m.id === machineId && m.enabled);
     if (!machine) throw new HostServiceError(403, 'Machine is disabled or unknown');
     const registryRevision = registrySnapshot(registry).revision;
@@ -1373,9 +1383,10 @@ export class NodeQueueService {
              SELECT 1 FROM node_attempts a
              WHERE a.item_id = j.id AND a.state = 'unknown'
            )
+           AND ($3::text[] IS NULL OR j.type = ANY($3::text[]))
          ORDER BY j.created_at ASC, j.id ASC
          FOR UPDATE OF j SKIP LOCKED`,
-        [this.workspaceId, machineId],
+        [this.workspaceId, machineId, acceptedTypes ? [...acceptedTypes] : null],
       );
 
       const hasVaultWriteCandidates = candidatesRes.rows.some(job => extractVaultWriteRoots(job).length > 0);
@@ -1507,6 +1518,7 @@ export class NodeQueueService {
     const first = await this.pollNext(machineId, registry, {
       probes: opts?.probes,
       maxPayloadBytes: opts?.maxPayloadBytes,
+      ...(opts?.acceptedTypes ? { acceptedTypes: opts.acceptedTypes } : {}),
     });
     if (first || waitMs <= 0 || signal?.aborted) {
       return first;
@@ -1547,6 +1559,7 @@ export class NodeQueueService {
 
       const claimed = await this.pollNext(machineId, registry, {
         maxPayloadBytes: opts?.maxPayloadBytes,
+        ...(opts?.acceptedTypes ? { acceptedTypes: opts.acceptedTypes } : {}),
       });
       if (claimed) return claimed;
     }

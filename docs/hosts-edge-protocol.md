@@ -127,6 +127,8 @@ Response when no matching job arrives within `waitMs` (`200 OK`):
 
 The device can enter deep sleep immediately when `item` is `null`.
 
+A node that can run only some item types adds `"acceptedTypes": ["command"]` (1 to 16 type names). The server applies it in the candidate query, before any row is locked or reserved, so other items stay queued for a worker that can handle them. An empty list is refused with 400. Without the field every type is offered.
+
 Response when a matching job is claimed (`200 OK`):
 
 ```json
