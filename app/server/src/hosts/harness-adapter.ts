@@ -29,6 +29,8 @@ export interface HarnessLaunchContext {
   workspace: string;
   prompt: string;
   model: string;
+  /** Trusted caller's native output schema; coding reports use this instead of parsing Markdown. */
+  outputSchema?: Record<string, unknown>;
   isolation: SandboxIsolation;
   protectedPaths: string[];
   env: NodeJS.ProcessEnv;
@@ -232,7 +234,10 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
     }
     if (event.type === 'result') {
       ok = event.subtype === 'success' && event.is_error === false && event.session_id === sessionId;
-      text = typeof event.result === 'string' ? event.result : '';
+      const structured = event.structured_output;
+      text = structured !== null && typeof structured === 'object' && !Array.isArray(structured)
+        ? JSON.stringify(structured)
+        : typeof event.result === 'string' ? event.result : '';
     }
   }
   return { state: ok ? 'done' : 'error', sessionId, text };
@@ -375,6 +380,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       '--model', ctx.model,
       '--output-format', 'stream-json',
       '--verbose',
+      ...(ctx.outputSchema ? ['--json-schema', JSON.stringify(ctx.outputSchema)] : []),
     ];
     if (ctx.isolation === 'trusted-worktree') {
       args.push('--dangerously-skip-permissions');

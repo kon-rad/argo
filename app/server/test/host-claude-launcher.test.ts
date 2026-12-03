@@ -83,3 +83,18 @@ describe('runtime binary resolution', () => {
     expect(() => resolveExecutable('no-such-tool', '/nonexistent', dir)).toThrow('Cannot find no-such-tool');
   });
 });
+
+it('uses native structured output instead of a fenced report and keeps auth errors failed', () => {
+  const structured = { summary: 'Changed the fixture', tests: 'Fixture verified' };
+  const text = [init('schema-session'), result('schema-session', {
+    result: 'fenced or explanatory text is not the data contract', structured_output: structured,
+  })].join('\n');
+  expect(parseClaudeResult(text)).toEqual({ state: 'done', sessionId: 'schema-session', text: JSON.stringify(structured) });
+  expect(parseClaudeResult([init('schema-session'), result('schema-session', {
+    is_error: true, structured_output: structured,
+  })].join('\n')).state).toBe('error');
+  const args = claudeCodingArgs(lease(), '/w/ws', [], null);
+  expect(JSON.parse(args[args.indexOf('--json-schema') + 1]!)).toMatchObject({
+    type: 'object', required: ['summary', 'tests'], additionalProperties: false,
+  });
+});

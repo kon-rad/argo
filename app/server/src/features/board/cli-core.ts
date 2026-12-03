@@ -16,6 +16,7 @@ export const USAGE = `cli-board <command>
 
   boards                                      the boards and their open cards
   list [--board b] [--status s[,s]] [--assignee a|none] [--area a] [--project p] [--kind k] [--q text] [--all] [--json]
+  execution-decision <card> <approved|rejected> <head-sha> [--note text]
   execution <card> <contract.json>             owner only: register immutable worker execution over HTTPS
   node-command <card> <command> <request-key> --host <machine> --text <text>
                                               owner only: queue a registered command for the card's persona on one machine
@@ -67,6 +68,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   list: ['board', 'status', 'assignee', 'area', 'project', 'feature', 'kind', 'q', 'all', 'done-days', 'limit'],
   show: [],
   execution: [],
+  'execution-decision': ['note'],
   'node-command': ['host', 'text'],
   'node-result': [],
   'node-registry-preview': [],
@@ -148,6 +150,7 @@ export interface BoardClient {
   list(f: CardFilter & { feature?: string }): Promise<Card[]>;
   show(id: string): Promise<CardDetail>;
   execution(id: string, contract: unknown): Promise<{ digest: string; created: boolean }>;
+  executionDecision(id: string, decision: 'approved' | 'rejected', head: string, note: string): Promise<{ decision: 'approved' | 'rejected'; round: number }>;
   nodeCommand(id: string, o: NodeCommandRequest): Promise<NodeCommandQueued>;
   nodeResult(id: string, item: string): Promise<NodeItemResult>;
   nodeRegistryPreview(): Promise<NodeRegistryPreview>;
@@ -185,6 +188,7 @@ export class HttpBoard implements BoardClient {
   async boards() { return (await this.call<{ boards: (Board & { open: number })[] }>('GET', '/boards')).boards; }
   async list(f: CardFilter & { feature?: string }) { return (await this.call<{ cards: Card[] }>('GET', '/cards', { ...f, id: f.ids?.join(','), ids: undefined, done_days: f.doneDays, doneDays: undefined })).cards; }
   execution(id: string, contract: unknown) { return this.call<{ digest: string; created: boolean }>('POST', `/cards/${id}/execution`, undefined, contract); }
+  executionDecision(id: string, decision: 'approved' | 'rejected', head: string, note: string) { return this.call<{ decision: 'approved' | 'rejected'; round: number }>('POST', `/cards/${encodeURIComponent(id)}/execution-decision`, undefined, { decision, head, note }); }
   nodeCommand(id: string, o: NodeCommandRequest) { return this.call<NodeCommandQueued>('POST', `/cards/${encodeURIComponent(id)}/node-commands`, undefined, o); }
   nodeResult(id: string, item: string) { return this.call<NodeItemResult>('GET', `/cards/${encodeURIComponent(id)}/node-items/${encodeURIComponent(item)}`); }
   nodeRegistryPreview() { return this.call<NodeRegistryPreview>('POST', '/node-registry/preview'); }
@@ -254,6 +258,15 @@ export async function runVerb(cmd: string | undefined, pos: string[], opts: Opts
     case 'list': {
       const cards = await kb.list({ board: str(opts.board), status: str(opts.status), assignee: str(opts.assignee), area: str(opts.area), project: str(opts.project), feature: str(opts.feature), kind: str(opts.kind), q: str(opts.q), doneDays: opts.all === true ? 0 : num(opts['done-days'], 'done-days'), limit: num(opts.limit, 'limit') });
       out(json ? JSON.stringify(cards, null, 2) : cards.map(formatCard).join('\n') || 'no cards');
+      return 0;
+    }
+    case 'execution-decision': {
+      const usage = 'execution-decision <card> <approved|rejected> <head-sha> [--note text]';
+      need(pos.length === 3 && ['approved', 'rejected'].includes(pos[1]!) && /^[a-f0-9]{40}$/.test(pos[2]!), usage);
+      const note = str(opts.note) ?? '';
+      need(pos[1] !== 'rejected' || note.trim(), 'A rejection requires --note');
+      const result = await kb.executionDecision(pos[0]!, pos[1] as 'approved' | 'rejected', pos[2]!, note);
+      out(json ? JSON.stringify(result) : `Execution ${result.decision}, round ${result.round}`);
       return 0;
     }
     case 'execution': {

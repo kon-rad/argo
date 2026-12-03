@@ -28,6 +28,7 @@ export class DbBoard implements BoardClient {
   async execution(_id: string, _contract: unknown): Promise<{ digest: string; created: boolean }> {
     throw new OrgError('Execution registration requires the owner HTTPS board connection (BOARD_URL and BOARD_TOKEN); do not use a laptop database connection');
   }
+  executionDecision(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
   nodeCommand(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
   nodeResult(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
   nodeRegistryPreview(): Promise<never> { return Promise.reject(new OrgError(NODE_CONTROLS_NEED_HTTPS)); }
