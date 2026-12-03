@@ -91,7 +91,8 @@ const environmentSetupStep = z.strictObject({
 // An environment profile names what a task needs from a host: tools, isolation, and credential references. Never values.
 export const environmentProfile = z.strictObject({
   id,
-  isolation: z.enum(['sandboxed-offline', 'trusted-worktree', 'coordinator-only', 'compiled-handler']).optional(),
+  // `sandboxed-inference` is opt-in: offline sandbox plus provider-only model transport (docs/native-coding-inference.md).
+  isolation: z.enum(['sandboxed-offline', 'sandboxed-inference', 'trusted-worktree', 'coordinator-only', 'compiled-handler']).optional(),
   tools: ids.optional(),
   credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
   pathPrepend: z.array(z.string().regex(/^\/[^\x00-\x1f\x7f]+$/)).optional(),

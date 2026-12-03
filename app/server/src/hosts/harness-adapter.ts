@@ -1,11 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { redactLog } from '@secondbrain/contracts/hosts';
 import { parseCodexResult, subscriptionEnv } from '../addons/dispatch/codex.js';
 import { childEnv } from '../subprocess.js';
+import { startInferenceBroker, type InferenceBroker } from './inference-broker.js';
 import { isSandboxAvailable, spawnSandboxed, type SandboxIsolation } from './os-sandbox.js';
 
 const execFileAsync = promisify(execFile);
@@ -43,7 +44,7 @@ export interface HarnessLaunchContext {
   origin?: string;
   /** Additional allowed env entries (`KEY` or `KEY=VALUE`) from the environment profile. */
   allowedEnv?: readonly string[];
-  /** Wrap launch in OS sandbox (`sandbox-exec` / `bwrap`) when available (default: true). */
+  /** Wrap launch in OS sandbox (`sandbox-exec` / `bwrap`) when available (default: true). `sandboxed-inference` requires it. */
   useOsSandbox?: boolean;
 }
 
@@ -63,7 +64,52 @@ export const CLAUDE_CREDENTIALS = [
   'CLAUDE_CODE_USE_BEDROCK',
   'CLAUDE_CODE_USE_VERTEX',
   'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+  'CLAUDE_CODE_USE_FOUNDRY',
+  'CLAUDE_CONFIG_DIR',
+  'ANTHROPIC_CUSTOM_HEADERS',
+  'ANTHROPIC_BEDROCK_BASE_URL',
+  'ANTHROPIC_VERTEX_BASE_URL',
+  'ANTHROPIC_FOUNDRY_API_KEY',
+  'ANTHROPIC_FOUNDRY_BASE_URL',
 ] as const;
+
+/**
+ * Inherited transport overrides a native runtime must never see: proxies, proxy bypass lists and TLS trust changes.
+ * In `sandboxed-inference` the coordinator sets HTTPS_PROXY/HTTP_PROXY itself, to its own broker, after this strip.
+ */
+export const TRANSPORT_OVERRIDES = [
+  'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY', 'FTP_PROXY',
+  'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'ftp_proxy',
+  'NODE_TLS_REJECT_UNAUTHORIZED', 'NODE_EXTRA_CA_CERTS',
+] as const;
+
+/** Claude Code switches that turn off traffic a coding run does not need (updates, telemetry, error reports). */
+export const CLAUDE_QUIET_ENV: Readonly<Record<string, string>> = Object.freeze({
+  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+  DISABLE_AUTOUPDATER: '1',
+  DISABLE_TELEMETRY: '1',
+  DISABLE_ERROR_REPORTING: '1',
+  DISABLE_BUG_COMMAND: '1',
+});
+
+/** The built-in tools a native coding run may have at all. Plugins and new generic tools are not in the inventory. */
+export const CLAUDE_CODING_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash'] as const;
+
+/**
+ * Non-secret login identity of the host account, read from the OS (not from inherited variables). Claude Code
+ * locates the logged-in subscription by account name, so a run without USER/LOGNAME reports `loggedIn: false`.
+ */
+export function hostIdentityEnv(read: () => { username: string } = () => userInfo()): { USER?: string; LOGNAME?: string } {
+  let name: string;
+  try {
+    name = read().username;
+  } catch {
+    return {};
+  }
+  if (typeof name !== 'string' || !/^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$/.test(name)) return {};
+  return { USER: name, LOGNAME: name };
+}
 
 const TRUSTED_PATH = '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin';
 
@@ -138,7 +184,8 @@ export function codingSandbox(workspace: string, protectedPaths: string[]): stri
 }
 
 /**
- * Claude Code settings for sandboxed-offline coding runs.
+ * Claude Code settings for sandboxed coding runs (`sandboxed-offline` and `sandboxed-inference`). The native sandbox
+ * keeps tool network empty in both: the inference broker serves the runtime's own provider transport only.
  */
 export function claudeCodingSettings(workspace: string, protectedPaths: string[]) {
   const root = resolve(workspace);
@@ -191,6 +238,49 @@ export function parseClaudeResult(stdout: string): ClaudeResult {
   return { state: ok ? 'done' : 'error', sessionId, text };
 }
 
+/**
+ * The environment of a native Claude Code run. Order matters: profile `allowedEnv` and agent variables first, then
+ * credentials and transport overrides are stripped (so a profile cannot re-add them), then the host identity and,
+ * for `sandboxed-inference`, the broker URL and the quiet switches are set last.
+ */
+export function nativeClaudeEnv(
+  ctx: Pick<HarnessLaunchContext, 'env' | 'allowedEnv' | 'agentToken' | 'origin' | 'isolation'>,
+  executableDir: string,
+  home: string,
+  proxyUrl?: string,
+  identity: { USER?: string; LOGNAME?: string } = hostIdentityEnv(),
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...ctx.env,
+    PATH: executableDir + ':' + (ctx.env.PATH ?? TRUSTED_PATH),
+    HOME: home,
+    LANG: 'C.UTF-8',
+  };
+  applyAllowedAndAgentEnv(env, ctx.env, ctx);
+  for (const key of CLAUDE_CREDENTIALS) delete env[key];
+  for (const key of TRANSPORT_OVERRIDES) delete env[key];
+  delete env.USER;
+  delete env.LOGNAME;
+  Object.assign(env, identity);
+  if (ctx.isolation === 'sandboxed-inference') {
+    if (!proxyUrl) throw new Error('sandboxed-inference needs a broker');
+    env.HTTPS_PROXY = proxyUrl;
+    env.HTTP_PROXY = proxyUrl;
+    Object.assign(env, CLAUDE_QUIET_ENV);
+  }
+  return env;
+}
+
+/** Refuses `sandboxed-inference` anywhere the outer sandbox cannot pin egress to the broker port. */
+export function assertInferenceSupported(
+  ctx: Pick<HarnessLaunchContext, 'useOsSandbox'>,
+  platform: NodeJS.Platform = process.platform,
+  available: (p: NodeJS.Platform) => boolean = isSandboxAvailable,
+): void {
+  if (platform !== 'darwin') throw new Error('sandboxed-inference is only supported on macOS');
+  if (ctx.useOsSandbox === false || !available(platform)) throw new Error('sandboxed-inference requires the macOS sandbox');
+}
+
 async function probeBinary(binary: string, env: NodeJS.ProcessEnv = process.env): Promise<HarnessProbeResult> {
   const home = env.HOME ?? homedir();
   const searchPath = env.PATH ?? '';
@@ -222,12 +312,15 @@ function spawnHarnessProcess(
   env: NodeJS.ProcessEnv,
   ctx: HarnessLaunchContext,
   deniedPaths: string[],
+  brokerPort?: number,
 ): { child: ChildProcess; cleanup: () => void } {
   const shouldSandbox = ctx.useOsSandbox !== false && isSandboxAvailable();
+  if (ctx.isolation === 'sandboxed-inference' && !shouldSandbox) throw new Error('sandboxed-inference requires the OS sandbox');
   if (shouldSandbox) {
     const { child, cleanup } = spawnSandboxed(executable, args, {
       workspace: ctx.workspace,
       isolation: ctx.isolation,
+      brokerPort,
       deniedPaths,
       env,
       cwd: ctx.workspace,
@@ -261,15 +354,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     if (!ctx.model) throw new Error('The contract names no model; there is no default');
     const home = ctx.env.HOME ?? homedir();
     const executable = resolveExecutable(ctx.executable ?? this.defaultExecutable, home, ctx.env.PATH ?? process.env.PATH ?? '');
+    const inference = ctx.isolation === 'sandboxed-inference';
+    if (inference) assertInferenceSupported(ctx);
+    if (ctx.signal.aborted) throw new Error('Launch aborted');
 
-    const env: NodeJS.ProcessEnv = {
-      ...ctx.env,
-      PATH: dirname(executable) + ':' + (ctx.env.PATH ?? TRUSTED_PATH),
-      HOME: home,
-      LANG: 'C.UTF-8',
-    };
-    for (const key of CLAUDE_CREDENTIALS) delete env[key];
-    applyAllowedAndAgentEnv(env, ctx.env, ctx);
+    // The broker belongs to this launch: started here, closed when the child ends, errors, is aborted or never starts.
+    const broker: InferenceBroker | null = inference ? await startInferenceBroker({ signal: ctx.signal }) : null;
+    const closeBroker = () => { void broker?.close(); };
+    let env: NodeJS.ProcessEnv;
+    try {
+      env = nativeClaudeEnv(ctx, dirname(executable), home, broker?.proxyUrl);
+    } catch (error) {
+      closeBroker();
+      throw error;
+    }
 
     const denied = [home, ...ctx.protectedPaths];
     const args: string[] = [
@@ -286,11 +384,24 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         '--settings', JSON.stringify(claudeCodingSettings(ctx.workspace, denied)),
         '--permission-mode', 'dontAsk',
         '--strict-mcp-config',
-        '--allowedTools', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash',
+        // Inference mode also fixes the tool inventory itself, so a plugin or a new generic tool has nothing to add.
+        ...(inference ? ['--tools', CLAUDE_CODING_TOOLS.join(',')] : []),
+        '--allowedTools', ...CLAUDE_CODING_TOOLS,
       );
     }
 
-    const { child, cleanup } = spawnHarnessProcess(executable, args, env, ctx, ctx.protectedPaths);
+    let spawned: { child: ChildProcess; cleanup: () => void };
+    try {
+      spawned = spawnHarnessProcess(executable, args, env, ctx, ctx.protectedPaths, broker?.port);
+    } catch (error) {
+      closeBroker();
+      throw error;
+    }
+    const { child } = spawned;
+    const cleanup = () => {
+      spawned.cleanup();
+      closeBroker();
+    };
     const kill = () => {
       try {
         if (child.pid) process.kill(-child.pid, 'SIGKILL');
@@ -362,6 +473,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     ]);
     if (!first || !child.pid) {
       kill();
+      closeBroker();
       throw new Error('Claude Code did not report a native session');
     }
 
@@ -398,6 +510,8 @@ export class CodexAdapter implements HarnessAdapter {
 
   async launch(ctx: HarnessLaunchContext): Promise<LaunchedHarness> {
     if (!ctx.model) throw new Error('The contract names no model; there is no default');
+    // Codex has no provider-only transport here; never run it with the network rules of another mode.
+    if (ctx.isolation === 'sandboxed-inference') throw new Error('sandboxed-inference is only supported for claude-code');
     const home = ctx.env.HOME ?? homedir();
     const executable = ctx.executable ?? this.defaultExecutable;
 
