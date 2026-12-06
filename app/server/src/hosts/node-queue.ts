@@ -6,6 +6,7 @@ import {
   hostProbePayload,
   nodeAttemptOutcome,
   nodeFailurePhase,
+  isAdvisory,
   normalizeAgentCommand,
   redactLog,
   type CapabilityMatrixResponse,
@@ -768,10 +769,14 @@ export function buildCapabilityMatrix(
       });
     }
 
-    // 3. Vault task kinds (research / vault-write)
-    const vaultTasks: { taskKind: 'research' | 'vault-write'; roots: string[] }[] = [];
-    if (vaultReadRoots.length > 0) vaultTasks.push({ taskKind: 'research', roots: vaultReadRoots });
-    if (vaultWriteRoots.length > 0) vaultTasks.push({ taskKind: 'vault-write', roots: vaultWriteRoots });
+    // 3. The vault task kind. Its scope is the agent's roots; an advisory registry removes them, so every root is in scope.
+    const vaultTasks: { taskKind: 'vault'; roots: string[] }[] = [];
+    const vaultRoots = [
+      ...(vaultReadRoots.length ? ['read ' + vaultReadRoots.join(', ')] : []),
+      ...(vaultWriteRoots.length ? ['write ' + vaultWriteRoots.join(', ')] : []),
+    ];
+    if (vaultRoots.length > 0) vaultTasks.push({ taskKind: 'vault', roots: [vaultRoots.join('; ')] });
+    else if (isAdvisory(registry)) vaultTasks.push({ taskKind: 'vault', roots: ['any vault root'] });
 
     for (const vt of vaultTasks) {
       const envId = environments[0] ?? null;

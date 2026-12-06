@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { codexPersona } from '../addons/dispatch/codex.js';
 import { commandBytes } from '../subprocess.js';
 import { codingPolicy, githubPublisher, selectedCredential } from './coding.js';
-import { readHostRegistry } from './config.js';
+import { readEffectiveHostRegistry } from './config.js';
 import {
   ClaudeCodeAdapter,
   CodexAdapter,
@@ -227,7 +227,7 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
   return {
     coding: {
       stateRoot: join(state, 'coding'),
-      policy: lease => codingPolicy(readHostRegistry(vaultRoot), { machine: lease.coding?.machine ?? '', persona: lease.coding?.persona ?? '',
+      policy: lease => codingPolicy(readEffectiveHostRegistry(vaultRoot), { machine: lease.coding?.machine ?? '', persona: lease.coding?.persona ?? '',
         repo: lease.coding?.repo ?? '', card: lease.card, attempt: lease.attempt }),
       publisher: async policy => githubPublisher(policy, await profileCredential(policy.credentialRef, policy.login)),
       checkPublication: checkCodingPublication,
@@ -238,7 +238,7 @@ export function hostCodingRuntime(vaultRoot: string, home: string, executable = 
       if (!model) return Promise.reject(new Error('The contract names no model; there is no default'));
       let isolation: SandboxIsolation;
       try {
-        isolation = codingIsolation(readHostRegistry(vaultRoot), lease);
+        isolation = codingIsolation(readEffectiveHostRegistry(vaultRoot), lease);
       } catch (error) {
         return Promise.reject(error);
       }

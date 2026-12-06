@@ -27,13 +27,13 @@ async function fixture(contractOver: Record<string, unknown> = {}) {
   await pool.query("INSERT INTO org_agents(name,runtime,role,org_version) VALUES($1,'codex','fixture','test')", [agent]);
   const registry = {
     commands: [], environmentProfiles: [{ id: profile, tools: ['sh'] }],
-    machines: [{ id: machine, enabled: true, slots: 1, commands: [], tools: ['sh'], runtimes: ['codex'], taskKinds: ['research'], environments: [profile] }],
+    machines: [{ id: machine, enabled: true, slots: 1, commands: [], tools: ['sh'], runtimes: ['codex'], taskKinds: ['vault'], environments: [profile] }],
   } as HostRegistry;
   const service = new TicketService(pool, registry);
   const id = 't_' + randomUUID().replace(/-/g, '').slice(0, 12);
   await pool.query("INSERT INTO cards(id,board_slug,title,status,assignee,created_by,work_type) VALUES($1,'exo','Research','ready',$2,$2,'research')", [id, agent]);
   await service.registerContract(id, {
-    version: 1, kind: 'research', kindVersion: 1, persona: agent, harness: { runtime: 'codex' }, capabilities: ['sh'],
+    version: 1, kind: 'vault', kindVersion: 1, persona: agent, harness: { runtime: 'codex' }, capabilities: ['sh'],
     workspace: { type: 'temp-readonly' }, environment: { profile }, credentialRefs: [], vault: { read: ['Areas/example'], write: [] },
     limits: { minutes: 30 }, ...contractOver,
   }, 'owner');

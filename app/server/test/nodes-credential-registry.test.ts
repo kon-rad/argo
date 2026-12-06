@@ -552,7 +552,7 @@ describe('buildCapabilityMatrix credentials catalog and disabled status', () => 
     const repoEntry = persona.entries.find(e => e.kind === 'repo' && e.id === 'web-app');
     assert.equal(repoEntry?.eligibleHosts[0]?.probeStatus, 'disabled');
 
-    const taskEntry = persona.entries.find(e => e.kind === 'task' && e.id === 'research');
+    const taskEntry = persona.entries.find(e => e.kind === 'task' && e.id === 'vault');
     assert.equal(taskEntry?.eligibleHosts[0]?.probeStatus, 'disabled');
   });
 });

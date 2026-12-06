@@ -27,7 +27,10 @@ type KindEntry = {
   status: 'executable' | 'defined';
   harnesses: readonly Runtime[];
   workspaces: readonly WorkspaceType[];
-  /** How a run may touch the vault. `read`: a temporary copy of the granted read roots, nothing written back. */
+  /**
+   * How a run may touch the vault. `read`: a temporary copy of the granted read roots, nothing written back.
+   * `read-write`: the workspace decides. `temp-readonly` reads and writes nothing; `scoped-vault` names a write root.
+   */
   vault: 'none' | 'read' | 'read-write';
 };
 
@@ -36,12 +39,23 @@ type KindEntry = {
  * preparation.
  */
 export const TASK_KINDS = {
-  research: { version: 1, workTypes: ['research'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['temp-readonly'], vault: 'read' },
   coding: { version: 1, workTypes: ['coding'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['git-worktree'], vault: 'none' },
-  'vault-write': { version: 1, workTypes: ['writing', 'ops'], status: 'executable', harnesses: ['codex', 'claude-code'], workspaces: ['scoped-vault'], vault: 'read-write' },
+  vault: {
+    version: 1, workTypes: ['research', 'design', 'media', 'writing', 'sales', 'education', 'ops'], status: 'executable',
+    harnesses: ['codex', 'claude-code'], workspaces: ['temp-readonly', 'scoped-vault'], vault: 'read-write',
+  },
 } as const satisfies Record<string, KindEntry>;
+/**
+ * Kinds from before the catalogue had two rows. A stored registry or contract that still names one is read as
+ * `vault`; nothing new is written with the old name.
+ */
+export const LEGACY_TASK_KINDS: Readonly<Record<string, TaskKind>> = { research: 'vault', 'vault-write': 'vault' };
+export const normalizeTaskKind = (value: unknown): unknown =>
+  typeof value === 'string' && Object.hasOwn(LEGACY_TASK_KINDS, value) ? LEGACY_TASK_KINDS[value] : value;
 export type TaskKind = keyof typeof TASK_KINDS;
 export const TASK_KIND_IDS = Object.keys(TASK_KINDS) as [TaskKind, ...TaskKind[]];
+/** A task kind as written in a registry or a contract: a current id, or a legacy name read as `vault`. */
+export const taskKindId = z.preprocess(normalizeTaskKind, z.enum(TASK_KIND_IDS));
 
 /**
  * A path inside the vault, relative, normalised, without traversal. It names a file or a directory root.
@@ -58,7 +72,7 @@ export const credentialRef = z.string().regex(/^[a-z][a-z0-9._-]{0,63}$/)
 
 export const taskContract = z.strictObject({
   version: z.literal(CONTRACT_VERSION),
-  kind: z.enum(TASK_KIND_IDS),
+  kind: taskKindId,
   kindVersion: z.number().int().positive(),
   /** The agent identity and persona content. The card's assignee must be this agent. */
   persona: id,
@@ -90,7 +104,11 @@ export function contractProblems(contract: TaskContract): string[] {
   const { read, write } = contract.vault;
   if (kind.vault === 'none' && (read.length || write.length)) problems.push(`kind ${contract.kind} takes no vault access`);
   if (kind.vault === 'read' && write.length) problems.push(`kind ${contract.kind} may not write the vault`);
-  if (kind.vault === 'read-write' && !write.length) problems.push(`kind ${contract.kind} needs at least one write root`);
+  if (kind.vault === 'read-write') {
+    if (!read.length && !write.length) problems.push(`kind ${contract.kind} names at least one vault root`);
+    if (contract.workspace.type === 'temp-readonly' && write.length) problems.push('a temp-readonly workspace may not write the vault');
+    if (contract.workspace.type === 'scoped-vault' && !write.length) problems.push('a scoped-vault workspace needs at least one write root');
+  }
   if (contract.kind === 'coding' && !contract.repository) problems.push('kind coding names a registry repository');
   if (contract.kind !== 'coding' && contract.repository) problems.push(`kind ${contract.kind} takes no repository`);
   return problems;

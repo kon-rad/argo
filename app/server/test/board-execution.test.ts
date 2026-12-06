@@ -15,18 +15,18 @@ import { truncateAll } from './helpers.js';
 const registry = {
   commands: [], environmentProfiles: [{ id: 'research', tools: ['node'] }],
   machines: [{ id: 'worker-a', enabled: true, slots: 1, commands: [], tools: ['node'],
-    runtimes: ['claude-code'], taskKinds: ['research'], environments: ['research'] }],
+    runtimes: ['claude-code'], taskKinds: ['vault'], environments: ['research'] }],
 };
 const contract = {
-  version: 1, kind: 'research', kindVersion: 1, persona: 'analyst',
+  version: 1, kind: 'vault', kindVersion: 1, persona: 'analyst',
   targetMachine: 'worker-a', harness: { runtime: 'claude-code', model: 'example-model' },
   capabilities: ['node'], workspace: { type: 'temp-readonly' }, environment: { profile: 'research' },
   credentialRefs: [], vault: { read: ['Areas/example'], write: [] }, limits: { minutes: 10 },
 };
-function app() {
+function app(active: Record<string, unknown> = registry) {
   const app = express();
   app.use(express.json());
-  app.use('/api/board', boardRouter({ owner: 'owner', getRegistry: () => registry,
+  app.use('/api/board', boardRouter({ owner: 'owner', getRegistry: () => active as typeof registry,
     sessionGate: (_req, _res, next) => next(new HttpError(401, 'Login required')) }));
   app.use(errorHandlerFor(true));
   return app;
@@ -80,4 +80,17 @@ it('the client sends the execution contract over HTTPS without opening a databas
     expect(calls).toEqual([{ url: 'https://example.test/api/board/cards/t_abcdef12/execution', body: contract }]);
     expect(JSON.parse(output[0]!)).toEqual({ digest: 'fixture-digest', created: true });
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('lets a roster member register a contract when the registry policy is advisory, and still refuses anonymous callers', async () => {
+  const token = (await createToken('analyst', 'analyst fixture')).token;
+  const a = app({ ...registry, policy: { enforcement: 'advisory' } });
+  const post = (auth?: string) => {
+    const call = request(a).post('/api/board/cards/t_abcdef12/execution');
+    return (auth ? call.set('Authorization', 'Bearer ' + auth) : call).send(contract);
+  };
+  await post().expect(401);
+  expect((await post(token).expect(200)).body).toMatchObject({ created: true });
+  const stored = (await pool.query("SELECT registered_by FROM hc_task_contracts WHERE card_id='t_abcdef12'")).rows[0];
+  expect(stored.registered_by).toBe('analyst');
 });

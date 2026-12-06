@@ -18,10 +18,10 @@ async function fixture(options: { runtime?: string; machine?: Record<string, unk
   const registry = (over: Record<string, unknown> = {}): HostRegistry => ({
     commands: [], environmentProfiles: [{ id: profile, tools: ['codex-cli', 'web'] }],
     machines: [{ id: machine, enabled: true, slots: 2, commands: [], tools: ['codex-cli', 'web'], runtimes: ['codex'],
-      taskKinds: ['research'], environments: [profile], ...options.machine, ...over }],
+      taskKinds: ['vault'], environments: [profile], ...options.machine, ...over }],
   } as HostRegistry);
   const contract = (over: Record<string, unknown> = {}) => ({
-    version: 1, kind: 'research', kindVersion: 1, persona: agent, harness: { runtime: 'codex' }, capabilities: ['codex-cli'],
+    version: 1, kind: 'vault', kindVersion: 1, persona: agent, harness: { runtime: 'codex' }, capabilities: ['codex-cli'],
     workspace: { type: 'temp-readonly' }, environment: { profile }, credentialRefs: ['notes-read'],
     vault: { read: ['Areas/example'], write: [] }, limits: { minutes: 30 }, ...over,
   });
@@ -52,7 +52,8 @@ describe('registering a contract', () => {
       await expect(service.registerContract(id, f.contract(over), 'owner')).rejects.toMatchObject({ status, message: expect.stringMatching(message) });
     };
     await refused({ harness: { runtime: 'hermes' } }, 422, /does not run on hermes/);
-    await refused({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: [] } }, 422, /needs at least one write root/);
+    await refused({ workspace: { type: 'scoped-vault' }, vault: { read: [], write: [] } }, 422, /names at least one vault root/);
+    await refused({ workspace: { type: 'scoped-vault' } }, 422, /needs at least one write root/);
     await refused({ vault: { read: [], write: ['Areas/example'] } }, 422, /may not write/);
     await refused({ environment: { profile: 'unknown' } }, 422, /not in the registry/);
     await refused({ persona: 'someone-else' }, 422, /not assigned/);
@@ -70,8 +71,9 @@ describe('registering a contract', () => {
   it('keeps board kind and work type separate and checks the work type fits', async () => {
     const f = await fixture();
     const id = await f.card('todo');
-    await pool.query("UPDATE cards SET kind='build',work_type='design' WHERE id=$1", [id]);
-    await expect(f.service().registerContract(id, f.contract(), 'owner')).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/work type design/) });
+    // A vault ticket takes every work type except coding; a coding card never becomes a vault ticket.
+    await pool.query("UPDATE cards SET kind='build',work_type='coding' WHERE id=$1", [id]);
+    await expect(f.service().registerContract(id, f.contract(), 'owner')).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/work type coding/) });
     await pool.query("UPDATE cards SET work_type='research' WHERE id=$1", [id]);
     await expect(f.service().registerContract(id, f.contract(), 'owner')).resolves.toMatchObject({ created: true });
     expect((await pool.query('SELECT kind FROM cards WHERE id=$1', [id])).rows[0].kind).toBe('build');
@@ -94,7 +96,7 @@ describe('claiming a ready research ticket', () => {
     await f.service().registerContract(id, f.contract(), 'owner');
     const service = f.service();
     const lease = (await service.claim(f.machine))!;
-    expect(lease).toMatchObject({ card: id, generation: 1, contract: { kind: 'research', harness: { runtime: 'codex' } } });
+    expect(lease).toMatchObject({ card: id, generation: 1, contract: { kind: 'vault', harness: { runtime: 'codex' } } });
     const [reserved] = await f.attempts(id);
     // Reservation is not launch: the card runs, the attempt has no pid or session yet.
     expect(reserved).toMatchObject({ state: 'reserved', pid: null, native_session: null, reported_host: null, machine: f.machine });
@@ -134,7 +136,7 @@ describe('claiming a ready research ticket', () => {
     expect((await f.service({ enabled: false }).explain(id)).machines[0]!.reasons).toContain('host disabled');
     // Missing runtime, kind, environment or capability: nothing is leased.
     for (const [over, reason] of [
-      [{ runtimes: ['claude-code'], taskKinds: [] }, /missing runtime codex/], [{ taskKinds: ['coding'] }, /does not serve kind research/],
+      [{ runtimes: ['claude-code'], taskKinds: [] }, /missing runtime codex/], [{ taskKinds: ['coding'] }, /does not serve kind vault/],
       [{ environments: [] }, /lacks environment/], [{ tools: [] }, /lacks capability codex-cli/],
     ] as [Record<string, unknown>, RegExp][]) {
       expect(await f.service(over).claim(f.machine)).toBeNull();
@@ -146,9 +148,9 @@ describe('claiming a ready research ticket', () => {
   });
 
   it('blocks a contract that stopped being supported before anything is prepared', async () => {
-    const f = await fixture({ machine: { taskKinds: ['research', 'vault-write'] } });
+    const f = await fixture({ machine: { taskKinds: ['vault'] } });
     const id = await f.card();
-    // Seeded directly: registration would refuse it, but an older registry revision could have accepted it.
+    // Seeded directly, under a legacy kind name: registration would refuse it, but an older registry revision could have accepted it.
     const stale = f.contract({ harness: { runtime: 'hermes' } });
     await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'research',1,$2::jsonb,$3,'owner')",
       [id, JSON.stringify(stale), sha('stale')]);
@@ -241,7 +243,7 @@ describe('immutable attempt contract and duplicate delivery', () => {
     for (const change of ["contract='{}'::jsonb", "machine='elsewhere'", 'generation=9', "registry_revision='x'", "card_id='t_000000'"])
       await expect(pool.query(`UPDATE hc_ticket_attempts SET ${change} WHERE id=$1`, [lease.attempt])).rejects.toThrow();
     // The attempt keeps the contract it was leased with even if the card's registered contract is gone from view.
-    expect((await f.attempts(id))[0]!.contract).toMatchObject({ version: 1, kind: 'research', environment: { profile: f.profile } });
+    expect((await f.attempts(id))[0]!.contract).toMatchObject({ version: 1, kind: 'vault', environment: { profile: f.profile } });
     await expect(pool.query('DELETE FROM hc_task_contracts WHERE card_id=$1', [id])).rejects.toThrow(/has attempts/);
   });
 

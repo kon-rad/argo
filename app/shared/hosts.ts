@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { credentialRef, RUNTIMES, TASK_KINDS, vaultPath } from './tasks.js';
+import { credentialRef, RUNTIMES, TASK_KIND_IDS, TASK_KINDS, taskKindId, vaultPath } from './tasks.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const unique = (values: string[]) => new Set(values).size === values.length;
@@ -148,7 +148,8 @@ export const machineDefinition = z.strictObject({
   ownerWorkstation: z.boolean().optional(),
   // Ticket execution. Absent means the machine serves no worker-owned tickets.
   runtimes: z.array(z.enum(RUNTIMES)).refine(unique, 'duplicate runtime').optional(),
-  taskKinds: z.array(z.enum(Object.keys(TASK_KINDS) as [string, ...string[]])).refine(unique, 'duplicate task kind').optional(),
+  // A legacy kind name is read as `vault`, so two old names may collapse into one entry.
+  taskKinds: z.array(taskKindId).transform(kinds => [...new Set(kinds)]).optional(),
   environments: ids.optional(),
   // Logical Tier-3 credential refs physically provisioned on this machine (never secret values).
   credentialRefs: z.array(credentialRef).refine(unique, 'duplicate credential reference').optional(),
@@ -164,6 +165,8 @@ export const hostRegistry = z.strictObject({
   agents: z.array(agentGrant).optional(), repositories: z.array(repositoryDefinition).optional(),
   environmentProfiles: z.array(environmentProfile).optional(),
   credentials: z.array(credentialDefinition).optional(),
+  // `advisory`: agent grants and machine lists recommend, they do not refuse (see effectiveRegistry). Absent means enforced.
+  policy: z.strictObject({ enforcement: z.enum(['enforced', 'advisory']) }).optional(),
 }).superRefine((registry, ctx) => {
   const credentials = registry.credentials ?? [];
   if (!unique(credentials.map(cred => cred.id))) ctx.addIssue({ code: 'custom', message: 'duplicate credential' });
@@ -234,6 +237,51 @@ export const commandResult = z.discriminatedUnion('outcome', [
   z.strictObject({ attempt: id, generation: z.number().int().positive(), outcome: z.literal('failed'), reason: z.string().min(1).max(512) }),
 ]);
 export type HostRegistry = z.infer<typeof hostRegistry>;
+
+export const isAdvisory = (registry: Pick<HostRegistry, 'policy'>) => registry.policy?.enforcement === 'advisory';
+
+/**
+ * The registry the server and the workers act on. Enforced (the default) returns the input unchanged.
+ *
+ * Advisory turns the two allow-lists into recommendations and keeps every fact:
+ * - An agent may ask for any registered command, environment, credential reference, repository and vault root. A command
+ *   it was not granted keeps the strictest approval any agent holds for it, so owner approval is never dropped.
+ * - An enabled machine serves every command and environment profile whose tools and credential references it declares,
+ *   and every task kind one of its runtimes can run.
+ * What a machine has (tools, runtimes, credential references, checkouts, RAM, slots) and every `enabled: false` still
+ * decide. Authentication, pinned executables, sandboxes, vault path checks and readiness probes are untouched.
+ */
+export function effectiveRegistry(registry: HostRegistry): HostRegistry {
+  if (!isAdvisory(registry)) return registry;
+  const profiles = registry.environmentProfiles ?? [];
+  const merge = (declared: readonly string[] | undefined, more: readonly string[]) => [...new Set([...(declared ?? []), ...more])];
+  const machines = registry.machines.map(machine => {
+    if (!machine.enabled) return machine;
+    const provisioned = new Set([...(machine.credentialRefs ?? []), ...(machine.repositories ?? []).map(row => row.credentialRef)]);
+    const has = (tools: readonly string[] = [], refs: readonly string[] = []) =>
+      tools.every(tool => machine.tools?.includes(tool)) && refs.every(ref => provisioned.has(ref));
+    const environments = merge(machine.environments, profiles.filter(profile => has(profile.tools, profile.credentialRefs)).map(profile => profile.id));
+    const commands = merge(machine.commands, registry.commands.filter(command =>
+      (!command.environment || environments.includes(command.environment)) && has([], command.requiredCredentialRefs) &&
+      (machine.ramGiB ?? 0) >= (command.minRamGiB ?? 0)).map(command => command.id));
+    const taskKinds = merge(machine.taskKinds, TASK_KIND_IDS.filter(kind =>
+      machine.runtimes?.some(runtime => (TASK_KINDS[kind].harnesses as readonly string[]).includes(runtime))));
+    return { ...machine, commands, environments, taskKinds: taskKinds as typeof TASK_KIND_IDS[number][] };
+  });
+  const ownerRequired = new Set((registry.agents ?? []).flatMap(agent => agent.commands.map(normalizeAgentCommand))
+    .filter(grant => grant.approval === 'owner-required').map(grant => grant.id));
+  // One account for every checkout: an agent without its own identity builds under it.
+  const accounts = new Map(registry.machines.flatMap(machine => machine.repositories ?? []).map(row => [row.githubIdentity.toLowerCase(), row.githubIdentity]));
+  const sharedAccount = accounts.size === 1 ? [...accounts.values()][0] : undefined;
+  const agents = registry.agents?.map(agent => {
+    const { repos: _repos, environments: _environments, credentialRefs: _refs, vaultReadRoots: _read, vaultWriteRoots: _write, ...kept } = agent;
+    const own = new Map(agent.commands.map(entry => [normalizeAgentCommand(entry).id, normalizeAgentCommand(entry)]));
+    const commands = registry.commands.map(command =>
+      own.get(command.id) ?? { id: command.id, approval: ownerRequired.has(command.id) ? 'owner-required' as const : 'auto' as const });
+    return { ...kept, ...(kept.githubIdentity || !sharedAccount ? {} : { githubIdentity: sharedAccount }), commands };
+  });
+  return { ...registry, machines, ...(agents ? { agents } : {}) };
+}
 export type CommandLease = z.infer<typeof commandLease>;
 export type CommandResult = z.infer<typeof commandResult>;
 

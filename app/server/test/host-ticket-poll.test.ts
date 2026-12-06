@@ -13,7 +13,7 @@ describe('codingTicketOptions', () => {
     const home = mkdtempSync(join(tmpdir(), 'host-poll-'));
     dirs.push(home);
     const options = codingTicketOptions(join(home, 'vault'), home, '/nonexistent/codex');
-    const lease = { contract: { kind: 'research', persona: 'example' } } as unknown as TicketLease;
+    const lease = { contract: { kind: 'vault', persona: 'example' } } as unknown as TicketLease;
     await expect(options.launcher(lease, home, new AbortController().signal)).rejects.toThrow('coding tickets only');
     expect(options.coding.stateRoot.startsWith(home)).toBe(true);
   });

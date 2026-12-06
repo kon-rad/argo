@@ -32,6 +32,32 @@ You need a built engine, a vault, and a running board server with `host-pilot` i
 
 To add a second host or command, run `setup` again with new IDs, or `secondbrain host-config machine <id>` / `command <id> --handler word-count`, then apply again. Existing files are never overwritten.
 
+## Policy: enforced or advisory
+
+By default the registry is **enforced**: an agent runs only the commands in its `host_commands`, inside the environments, credential references, repositories and vault roots it was granted, and a machine serves only the commands, environment profiles and task kinds its YAML lists.
+
+A vault where every agent and every machine belongs to one trusted owner can switch those two allow-lists to recommendations. Create `.agents/org/config/host-policy.yaml`:
+
+```yaml
+enforcement: advisory
+```
+
+Preview and apply the registry; the preview shows the change as `policy / enforcement`. Restart each host worker so it reads the file. Delete the file (or write `enforcement: enforced`) and apply again to go back.
+
+| | Enforced (default) | Advisory |
+|---|---|---|
+| Which agent may ask for a command | Only agents that list it in `host_commands` | Every agent in the roster |
+| Approval | The mode on the agent's grant | The agent's own grant if it has one; otherwise `owner-required` when any agent holds that command as `owner-required`, else `auto` |
+| Agent `environments`, `credentialRefs`, `repos`, `vaultReadRoots`, `vaultWriteRoots` | Limits | Ignored: the lists stay in the YAML as the recommended scope |
+| Which machine serves a command or profile | Only machines that list it | Every enabled machine whose declared `tools` and credential references cover it |
+| Which machine serves a task kind | Only machines that list it in `taskKinds` | Every enabled machine with a runtime the kind supports |
+| Who registers a task contract for a card | The owner | Any authenticated board caller |
+| An agent with no `github_identity` | Cannot run a coding ticket | Builds under the one account, when every machine checkout uses the same account |
+
+Advisory never changes a fact or a safety check. What a machine has still decides: `enabled`, `slots`, `ramGiB`, `tools`, `runtimes`, `credentialRefs`, `repositories` (a machine without the checkout cannot build) and its readiness probes. A disabled command, credential or repository stays off. Machine enrolment, ticket-bound grants, pinned executable digests, sandboxes, vault path and secret-file checks, fencing and the owner decision on a coding pull request are the same in both modes.
+
+Use advisory only when you would give every agent every credential the machines hold: any agent can then ask for a deploy or a post, and only the approval mode and the machine's facts stand in the way.
+
 ## Write a ticket that uses a command
 
 Give the agent an outcome it can check, not a procedure:
