@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, read
 import { join, resolve } from 'node:path';
 import yaml from 'js-yaml';
 import { z } from 'zod';
-import { hostRegistry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { effectiveRegistry, hostRegistry, type HostRegistry } from '@secondbrain/contracts/hosts';
 
 const routingMetadata = z.strictObject({
   role: z.string().optional(),
@@ -29,7 +29,7 @@ const AGENT_POLICY_KEYS = [
   'host_scopes',
 ] as const;
 
-function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos' | 'environments'): unknown[] {
+function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 'repos' | 'environments', everyAgent = false): unknown[] {
   const path = directory(config, kind);
   if (!path) return [];
   return readdirSync(path).filter(name => name.endsWith('.yaml')).sort().map(name => {
@@ -42,7 +42,8 @@ function definitions(config: string, kind: 'machines' | 'commands' | 'agents' | 
       const data = z.record(z.string(), z.unknown()).parse(parsed);
       const id = name.slice(0, -5);
       if (kind === 'agents') {
-        if (!AGENT_POLICY_KEYS.some(key => key in data)) return null;
+        // Enforced: an agent without a policy key holds no grant and stays out. Advisory: every roster agent may ask.
+        if (!everyAgent && !AGENT_POLICY_KEYS.some(key => key in data)) return null;
         const repos = Array.isArray(data.repos)
           ? data.repos.map(entry => (typeof entry === 'string'
               ? { repo: entry, operations: ['read', 'push', 'pull-request'] }
@@ -103,13 +104,33 @@ function readCredentialsFile(config: string): unknown[] | undefined {
   }
 }
 
+/** `host-policy.yaml`: `enforcement: enforced | advisory`. Absent means enforced. */
+function readPolicyFile(config: string): unknown {
+  const filename = join(config, 'host-policy.yaml');
+  if (!lstatSync(filename, { throwIfNoEntry: false })) return undefined;
+  const fd = openSync(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > 4096) throw new Error('Invalid source');
+    return z.record(z.string(), z.unknown()).parse(yaml.safeLoad(readFileSync(fd, 'utf8')));
+  } catch {
+    throw new Error('Invalid host registry definition in host-policy.yaml');
+  } finally { closeSync(fd); }
+}
+
+/** The registry a worker acts on: the YAML as written, with an advisory policy applied. */
+export const readEffectiveHostRegistry = (vaultRoot: string): HostRegistry => effectiveRegistry(readHostRegistry(vaultRoot));
+
+/** The registry as written in the vault. The owner previews and applies this; execution uses the effective one. */
 export function readHostRegistry(vaultRoot: string): HostRegistry {
   let config: string | null = resolve(vaultRoot);
   for (const part of ['.agents', 'org', 'config']) {
     config = directory(config, part);
     if (!config) return { commands: [], machines: [] };
   }
-  const agents = definitions(config, 'agents').filter(row => row !== null);
+  const policy = readPolicyFile(config);
+  const advisory = (policy as { enforcement?: unknown } | undefined)?.enforcement === 'advisory';
+  const agents = definitions(config, 'agents', advisory).filter(row => row !== null);
   const repositories = definitions(config, 'repos');
   const environmentProfiles = definitions(config, 'environments');
   const credentials = readCredentialsFile(config);
@@ -119,6 +140,7 @@ export function readHostRegistry(vaultRoot: string): HostRegistry {
     ...(repositories.length ? { repositories } : {}),
     ...(credentials !== undefined ? { credentials } : {}),
     commands: definitions(config, 'commands'), machines: definitions(config, 'machines'),
+    ...(policy !== undefined ? { policy } : {}),
   });
   if (!result.success) throw new Error('Invalid host registry fields or command reference');
   return result.data;

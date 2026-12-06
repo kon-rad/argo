@@ -639,9 +639,9 @@ describe('buildCapabilityMatrix', () => {
     assert.ok(repoEntry);
     assert.equal(repoEntry.eligibleHosts[0]!.probeStatus, 'ready');
 
-    const vaultWriteEntry = writer.entries.find(e => e.kind === 'task' && e.id === 'vault-write');
+    const vaultWriteEntry = writer.entries.find(e => e.kind === 'task' && e.id === 'vault');
     assert.ok(vaultWriteEntry);
-    assert.equal(vaultWriteEntry.scope, 'Areas/notes/drafts');
+    assert.match(vaultWriteEntry.scope ?? '', /write Areas\/notes\/drafts$/);
     assert.equal(vaultWriteEntry.eligibleHosts[0]!.probeStatus, 'ready');
   });
 });

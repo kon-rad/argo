@@ -4,7 +4,7 @@ import { contractProblems, registryProblems, taskContract, TASK_KINDS, vaultPath
 import { registrySnapshot } from '../src/hosts/revisions.js';
 
 const contract = (over: Record<string, unknown> = {}) => ({
-  version: 1, kind: 'research', kindVersion: 1, persona: 'analyst',
+  version: 1, kind: 'vault', kindVersion: 1, persona: 'analyst',
   harness: { runtime: 'codex' }, capabilities: ['codex-cli'], workspace: { type: 'temp-readonly' },
   environment: { profile: 'research-basic' }, credentialRefs: ['notes-read'],
   vault: { read: ['Areas/example'], write: [] }, limits: { minutes: 30 }, ...over,
@@ -13,7 +13,7 @@ const parsed = (over?: Record<string, unknown>) => taskContract.parse(contract(o
 const registry = (machine: Record<string, unknown> = {}) => ({
   commands: [], environmentProfiles: [{ id: 'research-basic', tools: ['codex-cli'] }],
   machines: [{ id: 'worker-a', enabled: true, slots: 1, commands: [], tools: ['codex-cli'], runtimes: ['codex'],
-    taskKinds: ['research'], environments: ['research-basic'], ...machine }],
+    taskKinds: ['vault'], environments: ['research-basic'], ...machine }],
 });
 
 describe('task contract schema', () => {
@@ -63,15 +63,25 @@ describe('supported combinations', () => {
     expect(contractProblems({ ...coding, repository: 'engine', harness: { runtime: 'hermes' } }).join()).toMatch(/does not run on hermes/);
   });
 
-  it('accepts vault-write when a write root is provided and refuses it without one', () => {
-    const writing = parsed({ kind: 'vault-write', harness: { runtime: 'claude-code' }, workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
+  it('lets a vault ticket write only through a scoped-vault workspace with a write root', () => {
+    const writing = parsed({ harness: { runtime: 'claude-code' }, workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } });
     expect(contractProblems(writing)).toEqual([]);
-    const emptyWrite = parsed({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: [] } });
-    expect(contractProblems(emptyWrite).join()).toMatch(/needs at least one write root/);
+    expect(contractProblems(parsed({ workspace: { type: 'scoped-vault' } })).join()).toMatch(/needs at least one write root/);
+    expect(contractProblems(parsed({ vault: { read: [], write: [] } })).join()).toMatch(/names at least one vault root/);
+    expect(contractProblems(parsed({ vault: { read: [], write: ['Areas/example'] } })).join()).toMatch(/may not write the vault/);
   });
 
-  it('research, coding, and vault-write kinds are executable today', () => {
-    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['research', 'coding', 'vault-write']);
+  it('has exactly two kinds, coding and vault, both executable', () => {
+    expect(Object.entries(TASK_KINDS).filter(([, kind]) => kind.status === 'executable').map(([name]) => name)).toEqual(['coding', 'vault']);
+  });
+
+  it('reads the legacy research and vault-write names as vault, in contracts and in machine lists', () => {
+    expect(parsed({ kind: 'research' }).kind).toBe('vault');
+    expect(parsed({ kind: 'vault-write', workspace: { type: 'scoped-vault' }, vault: { read: [], write: ['Areas/example'] } }).kind).toBe('vault');
+    expect(taskContract.safeParse(contract({ kind: 'teleport' })).success).toBe(false);
+    const old = hostRegistry.parse(registry({ taskKinds: ['coding', 'research', 'vault-write'] }));
+    expect(old.machines[0]!.taskKinds).toEqual(['coding', 'vault']);
+    expect(registrySnapshot(old).revision).toBe(registrySnapshot(hostRegistry.parse(registry({ taskKinds: ['vault', 'coding'] }))).revision);
   });
 });
 
@@ -104,6 +114,6 @@ describe('registry validation', () => {
     const before = registrySnapshot(hostRegistry.parse(registry())).revision;
     const reordered = registry({ runtimes: ['codex'] });
     expect(registrySnapshot(hostRegistry.parse(reordered)).revision).toBe(before);
-    expect(registrySnapshot(hostRegistry.parse(registry({ environments: ['research-basic'], taskKinds: ['research', 'coding'], runtimes: ['codex'] }))).revision).not.toBe(before);
+    expect(registrySnapshot(hostRegistry.parse(registry({ environments: ['research-basic'], taskKinds: ['vault', 'coding'], runtimes: ['codex'] }))).revision).not.toBe(before);
   });
 });

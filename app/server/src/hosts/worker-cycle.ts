@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { HostRegistry } from '@secondbrain/contracts/hosts';
-import { readHostRegistry } from './config.js';
+import { readEffectiveHostRegistry } from './config.js';
 import { CredentialResolver } from './credentials.js';
 import type { ReceiptJournal } from './receiptJournal.js';
 import { runTicketOnce } from './ticket-worker.js';
@@ -18,7 +18,7 @@ export const CORE_ACCEPTED_TYPES = ['command'] as const;
  * legacy loops only and says so once.
  */
 export function coreNodeOptions(vaultRoot: string, machineId: string, home: string,
-  read: (vault: string) => HostRegistry = readHostRegistry): RunNodeWorkerOptions | undefined {
+  read: (vault: string) => HostRegistry = readEffectiveHostRegistry): RunNodeWorkerOptions | undefined {
   const registry = read(vaultRoot);
   if (!registry.machines.some(m => m.id === machineId)) return undefined;
   return {

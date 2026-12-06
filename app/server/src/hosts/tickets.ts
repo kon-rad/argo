@@ -4,7 +4,7 @@ import type { HostRegistry } from '@secondbrain/contracts/hosts';
 import { z } from 'zod';
 import {
   codingEvidence, contractProblems, registryProblems, resolveCodingPolicy, taskContract, ticketAuthorize, ticketFence, ticketLease,
-  ticketResult, ticketStart, TASK_KINDS, type CodingPolicy, type TaskContract, type TicketLease,
+  ticketResult, ticketStart, LEGACY_TASK_KINDS, TASK_KINDS, type CodingPolicy, type TaskContract, type TicketLease,
 } from '@secondbrain/contracts/tasks';
 import { samePolicy } from './coding.js';
 import { revokeAttemptTokens } from '../auth/principal.js';
@@ -92,6 +92,8 @@ export class TicketService {
        FROM cards c JOIN hc_task_contracts t ON t.card_id=c.id LEFT JOIN org_agents_effective a ON a.name=c.assignee WHERE c.id=$1`, [card]);
     const row = rows[0];
     if (!row) throw new HostServiceError(404, 'No task contract for this card');
+    // A contract registered under a legacy kind name is explained as the kind it runs as.
+    row.contract = taskContract.parse(row.contract);
     const reasons: string[] = [];
     if (row.status !== 'ready') reasons.push(`card is ${row.status}, not ready`);
     if (row.open) reasons.push(`${row.open} unfinished dependenc${row.open === 1 ? 'y' : 'ies'}`);
@@ -166,6 +168,8 @@ export class TicketService {
     if (!host.taskKinds?.length || !host.runtimes?.length || !host.environments?.length) return null;
     await this.sweep();
     const { revision } = registrySnapshot(this.registry);
+    // A contract row registered before the catalogue had two kinds keeps its old name; it is claimed as the kind it maps to.
+    const kinds = [...host.taskKinds, ...Object.entries(LEGACY_TASK_KINDS).filter(([, now]) => host.taskKinds!.includes(now)).map(([was]) => was)];
     return this.run(async db => {
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['hc_requests', machine]);
       const active = await db.query<{ count: number }>(
@@ -184,7 +188,7 @@ export class TicketService {
            AND NOT EXISTS (SELECT 1 FROM card_runs r WHERE r.card_id=c.id AND r.finished_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM card_deps d JOIN cards p ON p.id=d.depends_on WHERE d.card_id=c.id AND p.status NOT IN ('done','archived'))
          ORDER BY c.priority,c.created_at LIMIT 10`,
-        [host.taskKinds, host.runtimes, host.environments, JSON.stringify(host.tools ?? []), machine]);
+        [kinds, host.runtimes, host.environments, JSON.stringify(host.tools ?? []), machine]);
       for (const candidate of rows) {
         // Support is re-checked against the registry in force now. A contract that can never run fails here, before preparation.
         const contract = taskContract.parse(candidate.contract);

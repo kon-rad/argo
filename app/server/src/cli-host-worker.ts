@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { readHostRegistry } from './hosts/config.js';
+import { readEffectiveHostRegistry } from './hosts/config.js';
 import { ReceiptJournal } from './hosts/receiptJournal.js';
 import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -45,7 +45,7 @@ async function main() {
     if (!core) console.error('Machine ' + enrollment.machine + ' is not in the vault registry; core node commands are off');
   }
   if (codingVault) {
-    const machine = enrollment ? readHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
+    const machine = enrollment ? readEffectiveHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
     if (!enrollment || machine?.taskKinds?.includes('coding')) {
       tickets = codingTicketOptions(codingVault, homedir(),
         machine?.executables?.codex ?? process.env.SECONDBRAIN_HOST_CODEX ?? 'codex',

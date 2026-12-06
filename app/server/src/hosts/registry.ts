@@ -1,11 +1,12 @@
 import { registrySnapshot } from './revisions.js';
-import { hostRegistry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { effectiveRegistry, hostRegistry, type HostRegistry } from '@secondbrain/contracts/hosts';
 import type { Pool, PoolClient } from 'pg';
 import { HostServiceError } from './service.js';
 
 type Snapshot = { revision: string; registry: HostRegistry };
+type ListSection = Exclude<keyof HostRegistry, 'policy'>;
 type Section = keyof HostRegistry;
-type Definition = NonNullable<HostRegistry[Section]>[number];
+type Definition = NonNullable<HostRegistry[ListSection]>[number] | NonNullable<HostRegistry['policy']>;
 type Change = {
   section: Section;
   id: string;
@@ -35,6 +36,11 @@ function diff(before: HostRegistry | undefined, after: HostRegistry): Change[] {
       changes.push({ section, id, kind, before: oldRecord, after: newRecord });
     }
   }
+  // The policy is one record, not a list: switching between enforced and advisory must show in the preview.
+  const oldPolicy = before?.policy ?? null;
+  const newPolicy = after.policy ?? null;
+  if (JSON.stringify(oldPolicy) !== JSON.stringify(newPolicy))
+    changes.push({ section: 'policy', id: 'enforcement', kind: !oldPolicy ? 'added' : !newPolicy ? 'removed' : 'changed', before: oldPolicy, after: newPolicy });
   return changes;
 }
 
@@ -92,7 +98,8 @@ export class HostRegistryStore {
       if (!revision) throw new HostServiceError(503, 'Host registry has not been applied');
       const snapshot = await db.query<{registry: HostRegistry}>(
         'SELECT registry FROM hc_registry_snapshots WHERE revision = $1', [revision]);
-      return run(hostRegistry.parse(snapshot.rows[0]!.registry), db);
+      // Callers act on the effective registry; `active` and `preview` keep the registry as the owner wrote it.
+      return run(effectiveRegistry(hostRegistry.parse(snapshot.rows[0]!.registry)), db);
     });
   }
 }

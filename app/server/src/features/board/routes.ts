@@ -13,7 +13,7 @@ import {
 import { config } from '../../config.js';
 import { pool } from '../../db.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
-import type { HostRegistry } from '@secondbrain/contracts/hosts';
+import { isAdvisory, type HostRegistry } from '@secondbrain/contracts/hosts';
 import { taskContract } from '@secondbrain/contracts/tasks';
 import { TicketService, codingDecisionInput } from '../../hosts/tickets.js';
 import { HostService, HostServiceError } from '../../hosts/service.js';
@@ -267,9 +267,10 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   }));
 
   // Register through the authenticated server, never a laptop's read-restricted DB role.
-  // A persona token cannot promote itself into worker execution authority.
+  // Enforced: a persona token cannot promote itself into worker execution authority. Advisory: any authenticated
+  // board caller may hand a card to the host workers; the contract checks and the registry facts still apply.
   router.post('/cards/:id/execution', wrap(async (req, res) => {
-    const c = requireOwner(res, 'register an execution contract');
+    const c = (await withRegistry(async registry => isAdvisory(registry))) ? caller(res) : requireOwner(res, 'register an execution contract');
     const id = parseOr400(Id, req.params['id']);
     const contract = parseOr400(taskContract, req.body);
     const result = await withRegistry((registry, client) =>

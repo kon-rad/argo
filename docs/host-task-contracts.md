@@ -1,6 +1,6 @@
 # Host task contracts
 
-Status: **pilot** - ready research and coding tickets run on an enrolled host through a versioned task contract; coding ends in an independent decision, and vault-writing contracts are specified here but no worker executes them yet.
+Status: **pilot** - there are two task kinds, `coding` and `vault`. A ready coding ticket runs on an enrolled host through a versioned task contract and ends in an independent decision. A `vault` ticket (reading or writing notes) has a contract, a claim protocol and tested workspace primitives, but the worker poll loop launches coding tickets only.
 
 This page is the contract for a **worker-owned ticket**: a board card that an enrolled host claims, runs in a prepared workspace and completes with a verified artifact. It belongs to the optional `host-pilot` module and extends the [host command pilot](host-command-pilot.md): same machine credential and approved HTTPS transport, a separate lease and receipt protocol. It is not generic peer pairing; a host talks only to the board server that enrolled it.
 
@@ -9,12 +9,12 @@ This page is the contract for a **worker-owned ticket**: a board card that an en
 | Capability | State |
 |---|---|
 | Task contract schema, supported-combination catalogue, registry validation | Shipped |
-| Research tickets: claim, temporary read-only workspace, receipts, verified artifact | Shipped, tested with an injected launcher |
+| Vault tickets, read-only (`temp-readonly`): claim, temporary read-only workspace, receipts, verified artifact | Shipped, tested with an injected launcher. The worker poll loop does not launch them |
 | One dispatch owner, dependency gate, duplicate-delivery, cancellation and late-completion fencing | Shipped |
 | Scoped vault read/write primitive with traversal, symlink and conflict defences | Shipped as a library (`hosts/vault-scope.ts`), used by research for **read** |
-| A launcher that starts a real Codex session for research | **Not shipped.** The worker takes a `TicketLauncher`; wire your own |
+| A launcher that starts a real harness session for a vault ticket | **Not shipped.** The worker takes a `TicketLauncher`; wire your own |
 | Coding tickets (isolated worktree, tests, branch, pull request, independent decision, correction rounds) | Shipped, tested with a temporary repository, a mocked publisher and an injected launcher. A Codex coding launcher and runtime factory exist (`hosts/coding-worker.ts`); the worker poll loop does not call them yet, and no live run has been recorded |
-| Vault-writing tickets | Defined only. Refused at registration. Claim-time write-root conflict checks arrive with the first executable write kind |
+| Vault tickets that write (`scoped-vault`) | Contract accepted and claimable. The write primitives are tested as a library (`hosts/vault-worker.ts`); no worker launches them yet. Claim-time write-root conflict checks arrive with that launcher |
 | Multiple harnesses | Not shown. Only `codex` is listed as a harness for the one executable kind |
 
 The research workspace is a temporary, read-only **copy** of the granted read roots. It shows that a harness can read approved notes and return a report. It does not show that any harness can safely write to a vault.
@@ -25,7 +25,7 @@ The research workspace is a temporary, read-only **copy** of the granted read ro
 |---|---|
 | Board `cards.kind` | A board field (`work`, `spec`, `build`, ...). Not used by this contract |
 | Board `cards.work_type` | A board field (`research`, `coding`, ...). Used only to refuse a card whose type cannot fit the task kind. A card with no work type is accepted |
-| **Task kind** | The versioned execution contract named in `kind` (`research`, `coding`, `vault-write`) with its `kindVersion` |
+| **Task kind** | The versioned execution contract named in `kind` (`coding` or `vault`) with its `kindVersion`. The earlier names `research` and `vault-write` are read as `vault` wherever a stored registry or contract still has them |
 | Persona | The agent identity and its instructions. The card's assignee must equal `persona` |
 | Harness | The runtime that executes the persona (`codex`, ...). Never substituted silently |
 | Capability | A tool id the host must declare. Advertising one grants no permission |
@@ -39,7 +39,7 @@ A contract is registered once per card by the owner and never changes. Registeri
 ```json
 {
   "version": 1,
-  "kind": "research",
+  "kind": "vault",
   "kindVersion": 1,
   "persona": "example-analyst",
   "harness": { "runtime": "codex" },
@@ -62,9 +62,10 @@ The catalogue lives in `app/shared/tasks.ts` and is the single source for the se
 
 | Kind (v1) | Status | Harnesses | Workspace | Vault | Board work types |
 |---|---|---|---|---|---|
-| `research` | executable | `codex` | `temp-readonly` | read roots only, no write | `research` |
-| `coding` | executable | `codex` | `git-worktree` | none | `coding` |
-| `vault-write` | defined | `codex` | `scoped-vault` | read and write roots | `writing`, `ops` |
+| `coding` | executable | `codex`, `claude-code` | `git-worktree` | none | `coding` |
+| `vault` | executable | `codex`, `claude-code` | `temp-readonly` (read roots only, nothing written back) or `scoped-vault` (at least one write root) | at least one root | every type except `coding` |
+
+Whether an agent may use a root, an environment or a credential reference, and whether a machine must list the kind, depends on the registry policy: see [Policy: enforced or advisory](hosts-and-commands.md#policy-enforced-or-advisory).
 
 A contract outside its row fails with a reason **before any workspace is prepared**: at registration (HTTP 422), again at claim time against the registry in force then (the card is blocked with the reason), and again at launch. No attempt or workspace exists for a refused contract.
 
@@ -87,7 +88,7 @@ slots: 1
 commands: []
 tools: [codex-cli]
 runtimes: [codex]
-taskKinds: [research]
+taskKinds: [vault]
 environments: [research-basic]
 ```
 
@@ -136,7 +137,7 @@ The claim writes the immutable attempt: the contract as resolved at that moment,
 - **Cancellation:** the owner cancels the open attempt; the card is blocked. The next heartbeat tells the worker to stop and anything it reports afterwards is fenced.
 - **Authority change:** if the host is disabled or no longer fits between reservation and launch, start answers 412, the attempt fails in `preparation`, zero processes start, and the card returns to `ready`.
 
-## Worker preparation (research)
+## Worker preparation (vault, read-only)
 
 `runTicketOnce` in `app/server/src/hosts/ticket-worker.ts` (a `coding` ticket takes the path described under Coding tickets instead):
 
@@ -227,11 +228,11 @@ Automatic review and shipping were retired in PR #264. This decision is an owner
 - The coding sandbox has no network, so a task that needs a package install cannot run in it.
 - A native Claude Code run needs its own model API. A profile with `isolation: sandboxed-inference` (opt-in, macOS and `claude-code` only) gives it provider-only transport through a coordinator-owned broker; see [Native coding with provider-only inference](native-coding-inference.md). The worker takes the mode from its local registry profile and refuses `trusted-worktree`, `coordinator-only` and `compiled-handler` for coding.
 
-## Example: scoped vault-writing contract (defined, not executable)
+## Example: a vault contract that writes
 
 ```json
 {
-  "version": 1, "kind": "vault-write", "kindVersion": 1, "persona": "example-editor",
+  "version": 1, "kind": "vault", "kindVersion": 1, "persona": "example-editor",
   "harness": { "runtime": "codex" }, "capabilities": ["codex-cli"],
   "workspace": { "type": "scoped-vault" }, "environment": { "profile": "research-basic" },
   "credentialRefs": [], "vault": { "read": ["Areas/example-topic"], "write": ["Areas/example-topic/drafts"] },
@@ -239,7 +240,7 @@ Automatic review and shipping were retired in PR #264. This decision is an owner
 }
 ```
 
-Registration answers 422 for the same reason. The enforcement primitives for it (write roots, digest-checked replacement, conflict) exist and are tested; the executable kind that uses them does not.
+Registration accepts it when a machine can serve it. The enforcement primitives for it (write roots, digest-checked replacement, conflict) exist and are tested; the worker loop that launches it does not.
 
 ## Registering a kind or retiring one
 
