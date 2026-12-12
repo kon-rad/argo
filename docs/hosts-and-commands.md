@@ -124,6 +124,8 @@ An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enro
 | Failed, *staging or preflight* | Input digest or size mismatch, changed executable | The failing check is in the reason; fix the input and resubmit |
 | Outcome unknown | The worker lost contact after launch | Decide with the owner; do not resubmit blindly |
 
+A passing preflight only means the host was ready to start; it is not a completed attempt, so check the attempt's own status and output before treating the work as done.
+
 ## Drain and revoke
 
 `secondbrain host drain` lets the active run finish and stops claiming. To retire a machine, drain, then revoke its credential (`secondbrain host revoke`); a revoked worker is refused on its next call.
