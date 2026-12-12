@@ -118,11 +118,13 @@ An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enro
 
 | You see | Likely cause | Do this |
 |---|---|---|
-| Queued, *Waiting: every eligible host is offline* | The worker is stopped or revoked | `secondbrain host status` and `host logs` on the machine |
+| Queued, *Waiting: every eligible host is offline* | The worker is stopped or revoked, or its enrollment is no longer valid | `secondbrain host status` and `host logs` on the machine |
 | Queued, *No host configured* | No enabled machine lists the command | Add it to the machine YAML, apply |
 | Failed, *permission* | The grant was removed before a host claimed the request | Re-grant in the agent YAML, apply, resubmit with a new key |
 | Failed, *staging or preflight* | Input digest or size mismatch, changed executable | The failing check is in the reason; fix the input and resubmit |
 | Outcome unknown | The worker lost contact after launch | Decide with the owner; do not resubmit blindly |
+
+Reaching a host and being enrolled are separate checks: a machine can be reachable on the network while its worker still lacks a valid enrollment, so confirm both before assuming either is the cause.
 
 ## Drain and revoke
 
