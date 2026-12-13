@@ -28,6 +28,15 @@ You need a built engine, a vault, and a running board server with `host-pilot` i
 
 4. Pair the machine. On the host run `secondbrain host pair <origin> sample-host`; it prints a code like `ABCD-EFGH` and a link. Open the link in your signed-in browser (`/pair`), check the code matches the terminal, and approve. The host collects its credential itself, so no cookie or code is copied. Then `secondbrain host install` and `secondbrain host start`. The older route still works: issue a one-use code (`POST /enrollment-codes {"machine":"sample-host"}`) and `secondbrain host enroll <origin>` with the code on stdin.
 
+   **Pairing without a browser (self-hosted).** If you can open a shell on the server (directly, over SSH or over Tailscale SSH), that shell is the authorization and the web page is not needed. Both commands below run on the server and use its database credentials:
+
+   - One line from the new machine, with no code shown on screen: `ssh <server> secondbrain host issue-code sample-host | secondbrain host enroll <origin>`. The code works once and expires in 10 minutes.
+   - For a machine that can only show a code (`host pair` on an edge device): on the server run `secondbrain host approve ABCD-EFGH`. It prints the machine that is asking and waits for `y`. Pass `--yes` only after you have compared the code yourself.
+
+   Both refuse to run inside an agent run (`ORG_AGENT` or `SECONDBRAIN_AGENT_TOKEN` set). That guard prevents accidents; the real boundary is that agent accounts on the server must not be able to read its database credentials. A hosted installation has no server shell, so it keeps approving at `/pair`.
+
+   **Client credential.** `secondbrain host-command` reads an agent token from `SECONDBRAIN_AGENT_TOKEN` first, then `~/.secondbrain/node/node.json`, then the worker's own enrollment written by `host pair` or `host enroll`. The server accepts an agent token or the owner's session for commands. A machine's paired identity alone is accepted for polling and reporting, and `host-command` says so when the server refuses it.
+
 5. Open **Commands** in the Work menu (or `/commands`). Once the worker has polled, `count-words` shows **Available** and `sample-host` shows online with its last-seen time. That is your proof the first poll worked.
 
 To add a second host or command, run `setup` again with new IDs, or `secondbrain host-config machine <id>` / `command <id> --handler word-count`, then apply again. Existing files are never overwritten.

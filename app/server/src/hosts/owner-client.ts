@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -49,13 +49,34 @@ function readNodeFile(home: string): { path: string; origin?: string; token: str
     const parsed = nodeCredentialFile.parse(raw);
     return { path, origin: parsed.origin, token: parsed.token };
   }
-  return null;
+  return readWorkerEnrollment(home);
 }
+
+/**
+ * A machine paired with `secondbrain host pair` or `host enroll` already holds its identity in the worker's
+ * enrollment file. Use it as the client credential so a paired machine needs no second file.
+ */
+function readWorkerEnrollment(home: string): { path: string; origin?: string; token: string } | null {
+  const path = join(home, '.config', 'secondbrain', 'host-worker', 'enrollment.json');
+  if (!existsSync(path)) return null;
+  const stat = statSync(path);
+  if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) || stat.size > 8192) {
+    throw new Error('Host enrollment file requires private owner permissions (0600): ' + path);
+  }
+  const parsed = nodeCredentialFile.safeParse(JSON.parse(readFileSync(path, 'utf8')) as unknown);
+  if (!parsed.success) throw new Error('Host enrollment file is not a usable client credential: ' + path);
+  return { path, origin: parsed.data.origin, token: parsed.data.token };
+}
+
+export const missingCredentialMessage =
+  'No client credential on this machine. Pair it once with `secondbrain host pair <origin> <machine>` ' +
+  '(the paired identity is then used automatically), or set SECONDBRAIN_AGENT_TOKEN and SECONDBRAIN_ORIGIN for an agent run.';
 
 /**
  * Resolves Lane-1 CLI credentials in strict priority order:
  *   1. `SECONDBRAIN_AGENT_TOKEN` (`hca_...`) from environment
  *   2. `~/.secondbrain/node/node.json` (`sbn_...`), falling back to legacy `~/.secondbrain/node.json` and `~/.secondbrain/host.json`
+ *   3. The host worker's own enrollment, `~/.config/secondbrain/host-worker/enrollment.json`, written by `host pair` and `host enroll`
  * Origin is resolved from `EXOC_ORIGIN` or `SECONDBRAIN_ORIGIN`, falling back to the node credential file's `origin`.
  */
 export function resolveCliCredentials(opts: { env?: NodeJS.ProcessEnv; homeDir?: string } = {}): ResolvedCliCredentials | null {
@@ -186,6 +207,12 @@ export async function runOwnerCommand(args: string[], session: z.infer<typeof co
   const response = await send(server.origin + '/api/nodes/' + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30_000), headers, body,
   });
+  if (response.status === 401 && 'token' in credentials && !credentials.token.startsWith('hca_')) {
+    // The command routes accept an agent token (hca_) or the owner's signed-in session. A machine's own paired
+    // identity is accepted for polling and reporting only, so say that instead of a bare 401.
+    throw new Error('Host command ' + action + ' returned HTTP 401: this machine is paired, but the server does not accept a ' +
+      'host identity for commands. Use an agent token (SECONDBRAIN_AGENT_TOKEN) from a card run, or the owner session.');
+  }
   if (!response.ok) throw new Error('Host command ' + action + ' returned HTTP ' + response.status);
   const data = await response.json();
   if (action === 'catalog' && catalogPersona && data && typeof data === 'object' && Array.isArray((data as { commands?: unknown }).commands)) {
