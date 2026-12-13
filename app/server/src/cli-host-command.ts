@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { open, writeFile } from 'node:fs/promises';
-import { agentSession, commandSession, parseCatalogArgs, parsePreflightArgs, resolveCliCredentials, runOwnerCommand, usage, validatedOrigin } from './hosts/owner-client.js';
+import { agentSession, commandSession, parseCatalogArgs, parsePreflightArgs, resolveCliCredentials, runOwnerCommand, usage, validatedOrigin, missingCredentialMessage } from './hosts/owner-client.js';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -40,7 +40,7 @@ async function main() {
     } finally { await file.close(); }
   } else {
     const resolved = resolveCliCredentials();
-    if (!resolved) throw new Error('Set SECONDBRAIN_AGENT_TOKEN, pair this node (~/.secondbrain/node/node.json), or set SECONDBRAIN_HOST_SESSION_FILE');
+    if (!resolved) throw new Error(missingCredentialMessage);
     session = commandSession.parse({ origin: resolved.origin, token: resolved.token });
   }
 

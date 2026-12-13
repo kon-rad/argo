@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { createInterface } from 'node:readline/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { machineDefinition } from '@secondbrain/contracts/hosts';
@@ -8,7 +9,7 @@ import { enrollWorker, pairWorker, readEnrollment, serviceDefinition, workerLabe
 import { workerOrigin } from './hosts/worker.js';
 import { WorkspaceManager } from './hosts/workspace-manager.js';
 
-const usage = 'Usage: secondbrain host pair <origin> <machine> | enroll <origin> | install | start | status | logs | drain | stop | revoke <origin> <machine> | workspaces [--state-root <dir>] [--json] | gc [--state-root <dir>] [--failed-hours <n>] [--log-days <n>] [--json]';
+const usage = 'Usage: secondbrain host pair <origin> <machine> | enroll <origin> | issue-code <machine> | approve <code> [--yes] | install | start | status | logs | drain | stop | revoke <origin> <machine> | workspaces [--state-root <dir>] [--json] | gc [--state-root <dir>] [--failed-hours <n>] [--log-days <n>] [--json]';
 async function secretFromStdin(max: number) {
   if (process.stdin.isTTY) throw new Error('Provide the credential through a private stdin pipe');
   let value = '';
@@ -84,9 +85,39 @@ async function main() {
     const paired = await pairWorker(home, origin, machine, info => {
       console.log('Pairing code: ' + info.userCode);
       console.log('Open ' + info.approveUrl + ' while signed in, check the code matches, and approve.');
+      console.log('No browser? On the server run: secondbrain host approve ' + info.userCode);
       console.log('Waiting up to ' + Math.round(info.expiresIn / 60) + ' minutes...');
     });
     console.log('Paired ' + paired + '. Next: secondbrain host install, then secondbrain host start.');
+    return;
+  }
+  // Server-side pairing without a browser: these two talk to the server's own database, so they run on the server
+  // (directly or over ssh). `origin` here holds the first argument: a machine id or a pairing code.
+  if ((action === 'issue-code' && origin && !machine) || (action === 'approve' && origin && (!machine || machine === '--yes') && !extra.length)) {
+    const { assertOwnerShell, issueEnrollmentCode, approvePairing } = await import('./hosts/local-admin.js');
+    assertOwnerShell();
+    const [{ pool }, { HostRegistryStore }, { HostService }] = await Promise.all([
+      import('./db.js'), import('./hosts/registry.js'), import('./hosts/service.js'),
+    ]);
+    const store = new HostRegistryStore(pool);
+    const withService = <T>(run: (service: InstanceType<typeof HostService>) => Promise<T>) =>
+      store.withActive((registry, db) => run(new HostService(pool, registry, db)));
+    try {
+      if (action === 'issue-code') {
+        machineDefinition.shape.id.parse(origin);
+        console.log(await issueEnrollmentCode(withService, origin));
+        return;
+      }
+      const result = await approvePairing(withService, origin, async name => {
+        if (machine === '--yes') return true;
+        if (!process.stdin.isTTY) throw new Error('Run approve in a terminal, or pass --yes after checking the code');
+        const rl = createInterface({ input: process.stdin, output: process.stderr });
+        try { return /^y(es)?$/i.test((await rl.question('Machine ' + name + ' is asking to join. Approve? [y/N] ')).trim()); }
+        finally { rl.close(); }
+      });
+      console.log(result.approved ? 'Approved ' + result.machine + '. Its terminal finishes pairing within a few seconds.' : 'Not approved.');
+      if (!result.approved) process.exitCode = 1;
+    } finally { await pool.end(); }
     return;
   }
   if (action === 'enroll' && origin && !machine) {
