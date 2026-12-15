@@ -148,7 +148,9 @@ describe('claiming a ready research ticket', () => {
   });
 
   it('blocks a contract that stopped being supported before anything is prepared', async () => {
-    const f = await fixture({ machine: { taskKinds: ['vault'] } });
+    // The persisted persona and machine must still match the legacy contract for
+    // the worker to reach the current support catalogue check.
+    const f = await fixture({ runtime: 'hermes', machine: { runtimes: ['hermes'] } });
     const id = await f.card();
     // Seeded directly, under a legacy kind name: registration would refuse it, but an older registry revision could have accepted it.
     const stale = f.contract({ harness: { runtime: 'hermes' } });
