@@ -197,7 +197,7 @@ needs_build() {
   return 1
 }
 
-ensure_build() {
+ensure_server_build() {
   # Both consumers import compiled contracts. A failed consumer build must
   # still retry on the next run, so compare its output with shared/dist too.
   local shared="$APP_ROOT/shared" src base rebuilt=0
@@ -216,7 +216,13 @@ ensure_build() {
     say "building server…"
     npm -w server run build >/dev/null || die "server build failed"
   fi
-  if [[ "$rebuilt" == 1 ]] || needs_build "$APP_ROOT/web/dist/index.html" "$APP_ROOT/web/src" "$APP_ROOT/web/index.html" "$shared/dist"; then
+}
+
+ensure_build() {
+  ensure_server_build
+  # A CLI build may already have rebuilt the shared contracts. Comparing the
+  # web artifact to those outputs preserves invalidation across invocations.
+  if needs_build "$APP_ROOT/web/dist/index.html" "$APP_ROOT/web/src" "$APP_ROOT/web/index.html" "$APP_ROOT/shared/dist"; then
     say "building web…"
     npm -w web run build >/dev/null || die "web build failed"
   fi
@@ -322,7 +328,7 @@ cmd_dev() {
 
 cmd_scan() {
   refuse_if_remote scan
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   if healthy; then
     # Through the API so the running server's queue enforces one scan at a
     # time; a second scanner writing the same tables is the one thing the
@@ -337,7 +343,7 @@ cmd_scan() {
 
 cmd_embed() {
   refuse_if_remote embed
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   if healthy; then
     # Same reasoning as cmd_scan: through the API so the serial queue owns it.
     node --no-warnings "$APP_ROOT/server/dist/cli-embed.js" --api "$URL" || die "embed failed"
@@ -351,7 +357,7 @@ cmd_embed() {
 cmd_auth_setup() {
   # Needs only node and the built server — no Postgres, no running server — so
   # it can be run on a local install and the output pasted into the server's env file.
-  ensure_node; ensure_deps; ensure_build
+  ensure_node; ensure_deps; ensure_server_build
   node "$APP_ROOT/server/dist/cli-auth.js"
 }
 
@@ -378,30 +384,30 @@ cmd_archive_steps() {
   # One-off passes over archive rows stored before the agent-sessions migration:
   # fill step columns; with --redact, rewrite stored rows that hold keys this machine knows.
   # No local Postgres: SECONDBRAIN_DB_URL points at the server.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-archive-steps.js" "$@"
 }
 cmd_telegram() {
   # Connect a Telegram bot to an agent, check it, change its allowlist, remove it (docs/onboarding/11-telegram.md).
   # The token is read from stdin or typed hidden, never passed on the command line.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-telegram.js" "$@"
 }
 cmd_timezone() {
   # The vault's current time zone (secondbrain.json "timezone"), used by every time the web app shows (docs/timezone.md).
   # show | set <Area/City> | clear. An agent runs `secondbrain timezone set Asia/Singapore` when the owner travels.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-timezone.js" "$@"
 }
 cmd_summarize() {
   # One summary per finished agent session (agent_summaries). Server only: it reads the archive.
   # --digest [HOURS] prints the stand-up's markdown instead. Providers and fallbacks: docs/summaries.md.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-summarize.js" "$@"
 }
 cmd_summarize_eval() {
   # Grade summaries: --golden [DIR] (real provider chain), --references (no model), --sample N (stored ones); --judge, --min, --out.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-summarize-eval.js" "$@"
 }
 cmd_archive() {
@@ -415,45 +421,45 @@ cmd_inventory() {
   # Gear rows in inventory_items (agent write helper). No Postgres start or
   # migrations here: SECONDBRAIN_DB_URL points at the
   # server, where this connects as sb_agent and can't migrate anything.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-inventory.js" "$@")
 }
 
 cmd_backlinks() {
   # Related-links block in every note (dry run unless --write). Files only, no database.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-backlinks.js" "$@"
 }
 
 cmd_garden() {
   # The nightly vault gardener (docs/garden.md). Shadow by default; --write
   # updates shelf notes and the catalog, --apply also moves with git mv.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-garden.js" "$@")
 }
 
 cmd_warehouse() {
   # The warehouse addon (docs/warehouse.md): vault migrations into schema data,
   # connector runs, status. Needs the master database, so it runs where the app's DB is.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-warehouse.js" "$@")
 }
 
 cmd_map_build() {
   # Brain map layout (map_* tables). Refused in client mode, like scan.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-map.js" "$@"
 }
 
 cmd_metrics() {
   # Brain map numbers: collect (daily timer on the server), set, list.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-metrics.js" "$@"
 }
 
 cmd_features() {
   # The feature manifests (server/src/features/<name>/manifest.ts): list | units | wrappers | agent-clis | help.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   if [[ "${1:-}" == addon ]]; then
     (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-features.js" "$@")
   else
@@ -465,7 +471,7 @@ cmd_doctor() {
   # Health checks (docs/configuration.md): Node, Postgres, pgvector, migrations, modules,
   # the vault files, the settings file, the sync state, each core feature's tables.
   # --deep adds the server-only checks (failed timers, last backup); --json prints them.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-doctor.js" "$@"
 }
 
@@ -473,7 +479,7 @@ cmd_config() {
   # Config consolidation (proposal section 4): plan | apply | upgrade. plan and a bare upgrade
   # print the env file and units the server block implies without writing; apply writes them,
   # and only when server.generate is true in secondbrain.json.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   node --no-warnings "$APP_ROOT/server/dist/cli-config.js" "$@"
 }
 
@@ -481,7 +487,7 @@ cmd_feature() {
   # Any command a feature manifest owns (board, org, projects, usage-sync, summarize, ...) runs through
   # cli-features, which hands the entry its own argv. Identity and the database come from the env, as
   # before; `secondbrain start` is what applies migrations on a laptop with a local database.
-  ensure_deps; ensure_build
+  ensure_deps; ensure_server_build
   local rc=0
   (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-features.js" run "$@") || rc=$?
   if [[ $rc -eq 64 ]]; then warn "unknown command: $1"; cmd_help; exit 1; fi
