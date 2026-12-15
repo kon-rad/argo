@@ -50,17 +50,19 @@ Usage:
   zovo board <verb>              Find, create, assign, claim or finish tasks
   zovo host <verb>               Pair a machine or inspect and run registered jobs
   zovo usage <verb>              Push or inspect usage
+
+Add-ons:
   zovo addon list [--json]       Discover installed add-ons and their state
   zovo addon <id> <verb>         Run a command from an enabled add-on
 USAGE
   local catalog="$APP_ROOT/server/dist/cli-features.js"
-  if [[ -f "$catalog" ]] && command -v node >/dev/null 2>&1; then
+  if [[ $# -gt 0 && -f "$catalog" ]] && command -v node >/dev/null 2>&1; then
     node --no-warnings "$catalog" addon help
   fi
 }
 
 usage() {
-  if [[ "$mode" == exoc ]]; then exoc_usage; else zovo_usage; fi
+  if [[ "$mode" == exoc ]]; then exoc_usage; else zovo_usage "$@"; fi
 }
 
 invalid() {
@@ -92,7 +94,7 @@ node_dispatch() {
 
 cmd="${1:-help}"
 case "$cmd" in
-  help|-h|--help) usage ;;
+  help|-h|--help) usage "$@" ;;
   node)
     [[ "$mode" == exoc ]] || invalid 'use zovo host <verb>'
     node_dispatch "${@:2}"
