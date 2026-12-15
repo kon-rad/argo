@@ -73,7 +73,7 @@ describe('bot powers', () => {
       .rejects.toThrow(/lena doesn't have the code capability.*rune, sable/);
     const r = await createTask(owner, { assignee: 'rune', title: 'Fix the dispatcher', area: 'argo-exo', type: 'coding' });
     expect(r.link).toMatchObject({ needs: 'code', ship_now: false });
-    await expect(assignTask(owner, { taskId: 't_abcdef', assignee: 'juno', area: 'argo-exo', needs: 'm1' })).rejects.toThrow(/echo/);
+    await expect(assignTask(owner, { taskId: r.task_id, assignee: 'juno', area: 'argo-exo', needs: 'm1' })).rejects.toThrow(/echo/);
   });
 
   it('a card note names the bot without waking it a second time', async () => {
