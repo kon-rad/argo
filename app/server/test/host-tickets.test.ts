@@ -148,17 +148,16 @@ describe('claiming a ready research ticket', () => {
   });
 
   it('blocks a contract that stopped being supported before anything is prepared', async () => {
-    // The persisted persona and machine must still match the legacy contract for
-    // the worker to reach the current support catalogue check.
-    const f = await fixture({ runtime: 'hermes', machine: { runtimes: ['hermes'] } });
+    // Match a current machine and persona so the worker reaches version validation.
+    const f = await fixture();
     const id = await f.card();
     // Seeded directly, under a legacy kind name: registration would refuse it, but an older registry revision could have accepted it.
-    const stale = f.contract({ harness: { runtime: 'hermes' } });
-    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'research',1,$2::jsonb,$3,'owner')",
+    const stale = f.contract({ kindVersion: 2 });
+    await pool.query("INSERT INTO hc_task_contracts(card_id,kind,kind_version,contract,contract_digest,registered_by) VALUES($1,'research',2,$2::jsonb,$3,'owner')",
       [id, JSON.stringify(stale), sha('stale')]);
     expect(await f.service().claim(f.machine)).toBeNull();
     expect(await f.state(id)).toMatchObject({ status: 'blocked', block_kind: 'tool-error', result: null });
-    expect((await pool.query('SELECT block_reason FROM cards WHERE id=$1', [id])).rows[0].block_reason).toMatch(/no longer supported.*does not run on hermes/);
+    expect((await pool.query('SELECT block_reason FROM cards WHERE id=$1', [id])).rows[0].block_reason).toMatch(/no longer supported.*at version 1, not 2/);
     expect(await f.attempts(id)).toEqual([]);
   });
 
