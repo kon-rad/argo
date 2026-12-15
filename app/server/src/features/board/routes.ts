@@ -19,7 +19,8 @@ import { TicketService, codingDecisionInput } from '../../hosts/tickets.js';
 import { HostService, HostServiceError } from '../../hosts/service.js';
 import { NodeQueueService } from '../../hosts/node-queue.js';
 import { readHostRegistry } from '../../hosts/config.js';
-import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef, type Agent } from '../../org.js';
+import { getAgent, OrgError, redoTask, trackerRef, type Agent } from '../../org.js';
+import { assignBoardTask, createBoardTask } from './mutations.js';
 import { log } from '../../logger.js';
 import { HttpError, intParam, parseOr400, wrap } from '../../routes/http.js';
 import type { HubOptions } from '../../routes/hub.js';
@@ -367,11 +368,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
     checkAgentBoardScope(req, 'create');
     const b = parseOr400(NewCardBody, req.body);
     const me = await agentOf(caller(res));
-    const ref = await boardErrors(() => trackerRef(b, oldSpelling));
-    const r = await boardErrors(() => createTask(me, {
-      assignee: b.assignee ?? null, title: b.title, body: b.body, contract: b.contract, ...ref, board: b.board, priority: b.priority,
-      type: b.work, needs: b.needs, repo: b.repo, shipNow: b.ship_now, kind: b.kind, deps: b.deps, run: 'app',
-    }));
+    const r = await boardErrors(() => createBoardTask(me, b, 'app', oldSpelling));
     res.status(201).json({ card: r.card, message: r.message });
   }));
 
@@ -385,8 +382,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
       res.json(response);
       return;
     }
-    const ref = await boardErrors(() => trackerRef(b, oldSpelling));
-    const r = await boardErrors(() => assignTask(me, { taskId: id, assignee: b.assignee!, ...ref, type: b.work, needs: b.needs, repo: b.repo, shipNow: b.ship_now, run: 'app' }));
+    const r = await boardErrors(() => assignBoardTask(me, id, b.assignee!, b, 'app', oldSpelling));
     res.json({ card: r.card, message: r.message });
   }));
 

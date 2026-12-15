@@ -558,6 +558,48 @@ describe('cli-board parity: --repo/--ship-now on assign, redo, unknown flags', (
     }
   });
 
+  it('records the same create and assign events over the direct CLI and HTTP routes', async () => {
+    const app = createApp({ modules: ALL_MODULES, board: { owner: 'owner' } });
+    const parent = await createCard('owner', { title: 'Prerequisite', board: 'exo' });
+    const created = await run([
+      'create', 'Parity fixture', '--area', 'secondbrain-app', '--project', 'board',
+      '--after', parent.id, '--body', 'Example work', '--json',
+    ]);
+    const cliId = JSON.parse(created.lines[0]!).card.id as string;
+    const api = await request(app).post('/api/board/cards').send({
+      title: 'Parity fixture', area: 'secondbrain-app', project: 'board',
+      body: 'Example work', deps: [parent.id],
+    }).expect(201);
+    const apiId = api.body.card.id as string;
+
+    const assigned = await run(['assign', cliId, 'lena', '--repo', 'reports', '--ship-now']);
+    expect(assigned.code).toBe(0);
+    await request(app).post(`/api/board/cards/${apiId}/assign`).send({
+      assignee: 'lena', repo: 'reports', ship_now: true,
+    }).expect(200);
+
+    const direct = await getCard(cliId);
+    const overHttp = await getCard(apiId);
+    const inspect = ({ card, comments, depends_on, events }: typeof direct) => ({
+      fields: {
+        author: card.created_by, assignee: card.assignee, area: card.area_slug,
+        project: card.project_slug, repo: card.repo, ship: card.ship_now,
+      },
+      prerequisites: depends_on.map(({ id }) => id),
+      events: events.map(({ kind, actor, payload }) => ({
+        kind, actor,
+        payload: kind === 'commented' ? {
+          ...payload, comment: comments.findIndex(({ id }) => id === payload?.comment),
+        } : payload,
+      })),
+      comments: comments.map(({ author, body }) => ({ author, body: body.replaceAll(card.id, '<card>') })),
+    });
+    expect(inspect(direct)).toEqual(inspect(overHttp));
+    expect(direct.events.filter(({ kind }) => kind === 'created')).toHaveLength(1);
+    expect(direct.events.filter(({ kind }) => kind === 'assigned')).toHaveLength(1);
+    expect(direct.depends_on.map(({ id }) => id)).toEqual([parent.id]);
+  });
+
   it('an unknown flag is a hard error, not a silent drop', async () => {
     const made = await run(['create', 'Flag card', '--to', 'rune']);
     const id = /card (t_[0-9a-f]+)/.exec(made.lines[0]!)![1]!;
