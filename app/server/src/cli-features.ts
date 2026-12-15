@@ -144,9 +144,9 @@ async function addon(argv: string[]): Promise<void> {
       const caller = addonCaller(active.manifest, async () => {
         // An explicit attempt token must never fall back to database or owner's configured board credentials.
         let client = null;
-        if (process.env.SECONDBRAIN_AGENT_TOKEN !== undefined) {
+        if (config.envHas('SECONDBRAIN_AGENT_TOKEN')) {
           try {
-            const creds = process.env.SECONDBRAIN_AGENT_TOKEN.trim() ? resolveCliCredentials() : null;
+            const creds = config.env.SECONDBRAIN_AGENT_TOKEN?.trim() ? resolveCliCredentials() : null;
             if (creds?.kind === 'agent') client = new HttpBoard(creds.origin, creds.token);
           } catch {
             // The credential error below deliberately avoids exposing any supplied token or config.

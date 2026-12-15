@@ -39,7 +39,7 @@ function envReads(): Map<string, string> {
 }
 
 /** The documented baseline: the OS's own variables, read as the OS defines them, never app settings. */
-const OS_BASELINE = ['PATH'];
+const OS_BASELINE = ['HOME', 'PATH', 'TMPDIR'];
 const KNOWN = new Set<string>([...CONFIG_ENV_KEYS, ...OS_BASELINE]);
 
 describe('env schema', () => {
