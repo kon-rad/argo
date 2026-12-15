@@ -1,21 +1,34 @@
 @import "tailwindcss";
 @source "../../node_modules/@secondbrain/hiring-desk/dist/web/Desk.js";
 
-/* Dense and quiet: this is a reading tool for a 16 GB vault of plain text,
-   so the chrome stays out of the way and the prose gets the contrast. */
+/* Keep utility classes and shared tokens on the same theme as native controls. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) { @slot; }
+  }
+}
 @theme {
   --font-sans: ui-sans-serif, -apple-system, "SF Pro Text", system-ui, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+  --spacing: 4px;
 }
 
 :root {
-  --ink: #16181d;
-  --ink-dim: #5d636e;
-  --ink-faint: #939aa6;
+  font-size: 87.5%;
+  --space: 12px;
+  --control-radius: 9px;
+  --panel-shadow: 0 1px 2px #18181b14;
+  --ink: #18181b;
+  --ink-dim: #62626c;
+  --ink-faint: #6e6e79;
   --paper: #ffffff;
-  --paper-sunk: #f6f7f9;
-  --rule: #e3e6ea;
-  --accent: #2f6ee0;
+  --paper-sunk: #fafafa;
+  --rule: #e4e4e7;
+  --accent: #2563c7;
+  --focus-ring: #7054d5;
+  --action: #27272a;
+  --action-ink: #ffffff;
   /* Charts (Ring page). One blue ramp, validated with dataviz validate_palette.js --ordinal. */
   --chart-bar: #2a78d6;
   --chart-line: #2a78d6;
@@ -26,22 +39,24 @@
   /* Agent families on the Agents page: Claude Code lanes vs Hermes profiles. */
   --claude: #b4532a;
   --hermes: #1d7a6b;
-  --warn: #a8660b;
+  --warn: #9a4f0c;
   color-scheme: light;
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #e7e9ee;
-    --ink-dim: #99a0ac;
-    --ink-faint: #6b727e;
-    --paper: #14161a;
-    --paper-sunk: #1a1d22;
-    --rule: #282c33;
-    --accent: #6ea1ff;
+  @variant dark {
+    --ink: #f6f6f7;
+    --ink-dim: #adadb7;
+    --ink-faint: #91919e;
+    --paper: #18181b;
+    --paper-sunk: #111113;
+    --rule: #34343a;
+    --accent: #86bafe;
+    --focus-ring: #ad9bff;
+    --action: #f4f4f5;
+    --action-ink: #18181b;
+    --panel-shadow: 0 1px 3px #0006;
     --claude: #e08a5f;
     --hermes: #4cc2ad;
-    --warn: #e0a347;
+    --warn: #ffc077;
     --chart-bar: #5598e7;
     --chart-line: #6da7ec;
     --stage-awake: #184f95;
@@ -52,6 +67,11 @@
   }
 }
 
+:root[data-space="compact"] { --space: 8px; }
+:root[data-space="relaxed"] { --space: 16px; }
+:root[data-size="small"] { font-size: 81.25%; }
+:root[data-size="large"] { font-size: 100%; }
+
 html, body, #root { height: 100%; }
 
 body {
@@ -59,8 +79,105 @@ body {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 1rem;
   -webkit-font-smoothing: antialiased;
+}
+
+.app-header {
+  gap: min(var(--space), 12px);
+  padding: calc(var(--space) / 2) var(--space);
+}
+
+.app-header :focus-visible,
+.appearance-choices input:focus-visible + span {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.appearance {
+  flex-shrink: 0;
+}
+
+.appearance-panel {
+  position: absolute;
+  z-index: 30;
+  inset-inline: var(--space);
+  top: calc(100% + 4px);
+  max-height: calc(100dvh - 5rem);
+  overflow-y: auto;
+  padding: var(--space);
+  border: 1px solid var(--rule);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  box-shadow: var(--panel-shadow);
+}
+
+.appearance-panel h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.appearance-panel fieldset,
+.appearance-panel p,
+.appearance-actions {
+  margin-block-start: var(--space);
+}
+
+.appearance-panel legend {
+  margin-block-end: calc(var(--space) / 2);
+  color: var(--ink-dim);
+}
+
+.appearance-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--control-radius);
+  background: var(--paper-sunk);
+}
+
+.appearance-choices label > span,
+.appearance-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2em;
+  padding: calc(var(--space) / 3) calc(var(--space) / 1.5);
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
+  cursor: pointer;
+}
+
+.appearance-choices input:checked + span,
+.appearance-control:hover,
+.appearance-control[aria-expanded="true"] {
+  border-color: var(--rule);
+  background: var(--paper);
+  box-shadow: var(--panel-shadow);
+}
+
+.appearance-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space);
+}
+
+.appearance-control.appearance-primary {
+  color: var(--action-ink);
+  background: var(--action);
+}
+
+@media (min-width: 768px) {
+  .app-header { gap: var(--space); }
+  .appearance-panel {
+    inset-inline-start: auto;
+    inset-inline-end: var(--space);
+    width: max(20rem, 260px);
+  }
 }
 
 /* Phones (below Tailwind's md, 768px). Desktop is untouched by everything in this block.
@@ -86,6 +203,8 @@ body {
     align-items: center;
     min-height: 44px;
   }
+  .appearance-choices label:has(> input[type="radio"]) { display: block; }
+  .appearance-choices label > span { min-height: 44px; }
   /* Text-only buttons (tab strips, the close mark) need width as well as height. */
   button { min-width: 44px; }
   img, video, canvas, svg { max-width: 100%; }

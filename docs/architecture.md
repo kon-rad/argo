@@ -67,6 +67,14 @@ The rule that keeps this clean: **every value that differs between two users is 
 
 **Editing.** The editor saves through `PUT /api/file/source` with an optimistic lock: the file's sha256 when you opened it. If an agent, Obsidian or a git sync changed the file meanwhile, the save comes back as a 409 and nothing is overwritten. Writes go to a temp file and are renamed into place.
 
+### Web appearance
+
+The app header offers spacing, font size and theme as independent controls. Spacing uses an 8, 12 or 16 px scale. Text sizes use rem units and respect the browser's base font setting. Theme follows the system until changed explicitly. Both themes use the same paper, sunken paper, rule and ink tokens in `app/web/src/index.css` and retain the chart palettes.
+
+Use a violet focus indicator, 9 px control corners and thin dividers for new app controls. Keep phone targets at least 44 px tall and phone inputs at least 16 px. Components use native buttons and form controls. Data tables, charts and Markdown retain their own layout rules.
+
+The browser stores only the three appearance values under `zovo.appearance.v1`. Each unset or invalid value uses its default. If storage is unavailable, changes apply to the current session. Appearance does not require a server setting or vault change.
+
 ## 3. Deployment modes
 
 | | `DEPLOYMENT=local` (default) | `DEPLOYMENT=server` |

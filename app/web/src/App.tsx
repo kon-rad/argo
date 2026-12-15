@@ -23,6 +23,7 @@ const MapPage = lazy(() => import('./routes/Map.js'));
 import Login from './routes/Login.js';
 import { api, AUTH_EXPIRED_EVENT, type AppMeta, type FeatureNav } from './lib/api.js';
 import SearchBox from './components/SearchBox.js';
+import Appearance, { useAppearance } from './components/Appearance.js';
 import IndexStatus from './components/IndexStatus.js';
 import SyncChip from './components/SyncChip.js';
 import FriendlyButton from './components/FriendlyButton.js';
@@ -37,6 +38,7 @@ const navClass = ({ isActive }: { isActive: boolean }): string =>
   `px-2 py-1 rounded ${isActive ? 'text-[var(--ink)] bg-[var(--paper-sunk)]' : 'text-[var(--ink-dim)] hover:text-[var(--ink)]'}`;
 
 export default function App() {
+  const appearance = useAppearance();
   const queryClient = useQueryClient();
   const auth = useQuery({ queryKey: ['auth'], queryFn: api.me, staleTime: Infinity, retry: false });
 
@@ -66,10 +68,10 @@ export default function App() {
       />
     );
   }
-  return <Shell loginRequired={auth.data?.required ?? false} />;
+  return <Shell loginRequired={auth.data?.required ?? false} appearance={appearance} />;
 }
 
-function Shell({ loginRequired }: { loginRequired: boolean }) {
+function Shell({ loginRequired, appearance }: { loginRequired: boolean; appearance: ReturnType<typeof useAppearance> }) {
   const queryClient = useQueryClient();
   // Which optional pages and note links this install has; nothing until it answers.
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: Infinity });
@@ -142,7 +144,7 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[var(--rule)] px-3 py-2">
+      <header className="app-header relative flex shrink-0 flex-wrap items-center border-b border-[var(--rule)]">
         <Link to="/" className="inline-flex min-h-11 items-center font-semibold tracking-tight whitespace-nowrap md:min-h-0">
           Second Brain
         </Link>
@@ -196,6 +198,7 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
           <ShortcutsHelp shortcuts={shortcuts} go={goShortcuts} open={helpOpen} onOpenChange={setHelpOpen} build={meta.data} />
         </div>
         </div>
+        <Appearance {...appearance} />
       </header>
 
       {modules.has('chat') && chatOpen && (
