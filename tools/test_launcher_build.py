@@ -63,3 +63,19 @@ npm() {
     assert builds("ensure_server_build", 11) == []
     assert builds("ensure_build", 12) == web
     assert builds("ensure_build", 13) == []
+
+
+
+def test_zovo_json_keeps_build_progress_off_stdout(tmp_path):
+    launcher = (Path(__file__).resolve().parents[1] / "app/bin/secondbrain").read_text()
+    function = launcher[launcher.index("build_notice()"):launcher.index("ensure_server_build()")]
+    script = """
+say() { printf '%s\n' "$*"; }
+warn() { printf '%s\n' "$*" >&2; }
+""" + function + '\nbuild_notice "building server"'
+    for json_output in (False, True):
+        env = {**os.environ, "ZOVO_JSON": "1" if json_output else ""}
+        result = subprocess.run(["bash", "-c", script], cwd=tmp_path, check=True,
+                                env=env, capture_output=True, text=True)
+        assert result.stdout == ("" if json_output else "building server\n")
+        assert result.stderr == ("building server\n" if json_output else "")

@@ -92,6 +92,16 @@ node_dispatch() {
   esac
 }
 
+if [[ "$mode" == zovo ]]; then
+  for arg in "$@"; do
+    [[ "$arg" == -- ]] && break
+    if [[ "$arg" == --json ]]; then
+      export ZOVO_JSON=1
+      break
+    fi
+  done
+fi
+
 cmd="${1:-help}"
 case "$cmd" in
   help|-h|--help) usage "$@" ;;

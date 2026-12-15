@@ -171,7 +171,7 @@ ensure_database() {
 
 ensure_deps() {
   [[ -d "$APP_ROOT/node_modules" ]] && return
-  say "installing dependencies (first run only)…"
+  build_notice "installing dependencies (first run only)…"
   npm install --silent
 }
 
@@ -197,6 +197,10 @@ needs_build() {
   return 1
 }
 
+build_notice() {
+  if [[ "${ZOVO_JSON:-}" == 1 ]]; then warn "$@"; else say "$@"; fi
+}
+
 ensure_server_build() {
   # Both consumers import compiled contracts. A failed consumer build must
   # still retry on the next run, so compare its output with shared/dist too.
@@ -206,14 +210,14 @@ ensure_server_build() {
     base="${base%.ts}"
     if [[ ! -f "$shared/dist/$base.d.ts" ]] ||
        needs_build "$shared/dist/$base.js" "$src" "$shared/tsconfig.json" "$shared/package.json" "$APP_ROOT/tsconfig.base.json"; then
-      say "building shared contracts…"
+      build_notice "building shared contracts…"
       npm run build:shared >/dev/null || die "shared contracts build failed"
       rebuilt=1
       break
     fi
   done
   if [[ "$rebuilt" == 1 ]] || needs_build "$APP_ROOT/server/dist/index.js" "$APP_ROOT/server/src" "$shared/dist"; then
-    say "building server…"
+    build_notice "building server…"
     npm -w server run build >/dev/null || die "server build failed"
   fi
 }
@@ -223,7 +227,7 @@ ensure_build() {
   # A CLI build may already have rebuilt the shared contracts. Comparing the
   # web artifact to those outputs preserves invalidation across invocations.
   if needs_build "$APP_ROOT/web/dist/index.html" "$APP_ROOT/web/src" "$APP_ROOT/web/index.html" "$APP_ROOT/shared/dist"; then
-    say "building web…"
+    build_notice "building web…"
     npm -w web run build >/dev/null || die "web build failed"
   fi
 }
