@@ -1,16 +1,7 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { query } from '../src/db.js';
-import { assignTask, botRepos, createTask, getAgent, importOrg, isVaultAssignee, VAULT_ASSIGNEE } from '../src/org.js';
+import { assignTask, createTask, getAgent, importOrg, isVaultAssignee, VAULT_ASSIGNEE } from '../src/org.js';
 import { truncateAll } from './helpers.js';
-
-/**
- * Where a card's code lives decides who gets it (2026-10-21, t_47e2a857: a vault script given to rune dead-ended).
- * Vault work goes only to the vault session, a bot's coding card names a bot repo, and the dispatch bot (sol) may give
- * any bot a card for its daily sweep.
- */
 
 const ORG = {
   version: 'routing-1',
@@ -29,12 +20,8 @@ const ORG = {
 };
 
 
-describe('card routing by repo', () => {
+describe('card assignments', () => {
   beforeEach(async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'sb-repos-'));
-    writeFileSync(join(dir, 'bot-repos.toml'), `work_dir = "${dir}"\n\n[repos.argo-exo]\ngithub = "x/argo-exo"\n\n[repos.secondbrain]\ngithub = "x/secondbrain"\n`);
-    writeFileSync(join(dir, 'created-repos.json'), JSON.stringify({ 'bot-made': { github: 'ArgoOrg/bot-made' } }));
-    process.env.BOT_REPOS_FILE = join(dir, 'bot-repos.toml');
     await truncateAll();
     await importOrg(ORG);
     await query(`INSERT INTO areas (slug, title, team_slug, status) VALUES ('argo-exo', 'Exo', 'platform', 'active')`);
@@ -43,31 +30,22 @@ describe('card routing by repo', () => {
     for (const id of ['t_47e2a857', 't_aaaaaa', 't_bbbbbb']) await query(`INSERT INTO cards (id, board_slug, title, status, created_by) VALUES ($1, 'exo', 'Old card', 'ready', 'owner')`, [id]);
   });
 
-  it('reads the registry and the repos the bots created', () => {
-    expect(botRepos()).toEqual(['argo-exo', 'secondbrain', 'bot-made']);
-    expect(botRepos('/nonexistent/bot-repos.toml')).toBeNull();
-  });
-
-  it("a lead's coding card names a repo the bots reach", async () => {
+  it('accepts coding cards with optional repository context', async () => {
     const atlas = await getAgent('atlas');
     const card = { assignee: 'rune', title: 'Build it', area: 'argo-exo', type: 'coding' };
-    await expect(createTask(atlas, card)).rejects.toThrow(/names its repo: --repo <name> \(one of argo-exo, secondbrain, bot-made\)/);
-    await expect(createTask(atlas, { ...card, repo: 'secret-repo' })).rejects.toThrow(/no bot can push to secret-repo/);
-    await expect(createTask(atlas, { ...card, repo: 'vault' })).rejects.toThrow(/vault code is worked by a Claude Code session on the owner's machine.*task create vault-session/);
-    const r = await createTask(atlas, { ...card, repo: 'bot-made' });
-    expect(r.card.body).toContain('Assigned by atlas. Repo: bot-made.');
-    expect(r.link.assignee).toBe('rune');
+    for (const repo of [undefined, 'example', 'vault']) {
+      const r = await createTask(atlas, { ...card, repo });
+      expect(r.card.repo).toBe(repo ?? null);
+    }
   });
 
-  it('vault work goes to the vault session: a kanban assignee no dispatcher spawns, no board note', async () => {
+  it('retains manual sessions for existing cards', async () => {
     expect(VAULT_ASSIGNEE).toBe('vault-session');
     const atlas = await getAgent('atlas');
     const r = await createTask(atlas, { assignee: VAULT_ASSIGNEE, title: 'Build news_digest.py', area: 'argo-exo', type: 'coding' });
     expect(r.card.assignee).toBe('vault-session');
-    expect(r.card.body).toContain("Repo: vault. Worked by a Claude Code session on the owner's machine; no bot wakes for it.");
     expect(r.link).toMatchObject({ assignee: 'vault-session', created_by: 'atlas' });
     expect(r.message).toBeNull();
-    await expect(createTask(atlas, { assignee: VAULT_ASSIGNEE, title: 'Exo fix', area: 'argo-exo', repo: 'argo-exo' })).rejects.toThrow(/vault-session takes vault work only/);
     await expect(createTask(await getAgent('rune'), { assignee: VAULT_ASSIGNEE, title: 'x', area: 'argo-exo' })).rejects.toThrow(/rune can't give the vault session a card: leads do/);
   });
 
@@ -82,7 +60,6 @@ describe('card routing by repo', () => {
     const r = await createTask(await getAgent('atlas'), { assignee: 'm4', title: 'Old board card', area: 'argo-exo', type: 'coding' });
     expect(r.card.assignee).toBe('m4');
     expect(r.link).toMatchObject({ assignee: 'm4', created_by: 'atlas' });
-    await expect(createTask(await getAgent('atlas'), { assignee: 'm4', title: 'x', area: 'argo-exo', repo: 'argo-exo' })).rejects.toThrow(/m4 takes vault work only/);
   });
 
   it('sol (dispatch) gives any bot a card; another lead still only its own team', async () => {

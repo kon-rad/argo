@@ -274,6 +274,7 @@ function NewCard({ board, chart, onCreated }: { board: string | undefined; chart
   const qc = useQueryClient();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [machine, setMachine] = useState('');
   const [assignee, setAssignee] = useState('');
   const [area, setArea] = useState('');
   const [project, setProject] = useState('');
@@ -285,7 +286,7 @@ function NewCard({ board, chart, onCreated }: { board: string | undefined; chart
   const byRuntime = new Map<string, typeof bots>();
   for (const b of bots) byRuntime.set(b.runtime, [...(byRuntime.get(b.runtime) ?? []), b]);
   const create = useMutation({
-    mutationFn: () => boardApi.create({ board, title, body: body || undefined, assignee: assignee || null, area: area || undefined, project: project || undefined, kind, priority }),
+    mutationFn: () => boardApi.create({ board, title, contract: machine.trim() ? { runOn: machine.trim() } : undefined, body: body || undefined, assignee: assignee || null, area: area || undefined, project: project || undefined, kind, priority }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['board'] });
       onCreated(r.card.id);
@@ -298,6 +299,8 @@ function NewCard({ board, chart, onCreated }: { board: string | undefined; chart
       <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} placeholder="Details, links, where to put the result (optional)" aria-label="Card body"
         className="workspace-field w-full text-sm" />
       <div className="flex flex-wrap items-center gap-2">
+        <input value={machine} onChange={(e) => setMachine(e.target.value)} aria-label="Paired machine"
+          placeholder="Default machine" className="workspace-field text-xs" />
         <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Agent" className="workspace-field text-xs">
           <option value="">unassigned (my backlog)</option>
           {[...byRuntime].map(([rt, list]) => (
@@ -410,7 +413,7 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
             <h2 className="text-[1.2rem] font-semibold">{c.ship_now && <span title="ship-now">🚀 </span>}{c.title}</h2>
             {cybazaarJob(c) && <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded border border-[#68DFFF] px-1.5 py-0.5 font-medium">Cybazaar</span><Link className="text-[var(--accent)] underline" to={`/desk?marketJob=${encodeURIComponent(cybazaarJob(c)!)}`}>Open commission</Link>{c.contract.deskJobRef && <Link className="text-[var(--accent)] underline" to={`/desk?job=${encodeURIComponent(c.contract.deskJobRef)}`}>Open Desk job</Link>}</div>}
             <p className="text-xs text-[var(--ink-dim)]">
-              {c.board_slug} · {c.kind}{c.work_type ? ` · ${c.work_type}` : ''}{c.needs ? ` · needs ${c.needs}` : ''} · p{c.priority} · by {c.created_by} {age(c.created_at)} ago
+              {c.board_slug} · {c.kind}{c.contract?.runOn && ' · ' + c.contract.runOn}{c.work_type ? ` · ${c.work_type}` : ''}{c.needs ? ` · needs ${c.needs}` : ''} · p{c.priority} · by {c.created_by} {age(c.created_at)} ago
               {c.area_slug && <> · <Link className="text-[var(--accent)]" to={`/projects?view=board`}>{c.area_slug}{c.project_slug ? `/${c.project_slug}` : ''}</Link></>}
               {c.repo && <> · repo {c.repo}</>}{c.graph && <> · {c.graph}/{c.node}</>}{c.rounds ? <> · round {c.rounds}</> : null}
             </p>

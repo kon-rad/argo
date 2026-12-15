@@ -71,6 +71,7 @@ const NodeCommandBody = z.strictObject({
 const RegistryApplyBody = z.strictObject({ baseRevision: Revision.nullable(), revision: Revision });
 const EnrollmentBody = z.strictObject({ machine: MachineId });
 const Contract = z.object({
+  runOn: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/).optional(),
   objective: z.string().max(4000).optional(),
   returns: z.array(z.string().max(500)).max(20).optional(),
   budget: z.object({ turns: z.number().int().positive().optional(), tokens: z.number().int().positive().optional(), minutes: z.number().int().positive().optional(), wakes: z.number().int().positive().optional() }).optional(),

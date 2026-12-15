@@ -167,12 +167,13 @@ describe('Board page', () => {
     expect(within(panel).getByRole('link', { name: 'Open commission' }).getAttribute('href')).toBe('/desk?marketJob=market-job-43');
   });
 
-  it('creates a card for a roster bot, tagged with an area and a project', async () => {
+  it('creates a card for a roster bot with a paired machine and project', async () => {
     const calls = mount('/board');
     await screen.findByText('Build the board');
     fireEvent.click(screen.getByRole('button', { name: 'New card' }));
     const form = screen.getByRole('form', { name: 'New card' });
     fireEvent.change(within(form).getByLabelText('Card title'), { target: { value: 'Write the docs' } });
+    fireEvent.change(within(form).getByLabelText('Paired machine'), { target: { value: ' fixture-mac ' } });
     await within(form).findByRole('option', { name: /Head of Platform/ });
     fireEvent.change(within(form).getByLabelText('Agent'), { target: { value: 'atlas' } });
     await within(form).findByRole('option', { name: 'secondbrain-app' });
@@ -181,7 +182,7 @@ describe('Board page', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Give it to atlas' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/api/board/cards') && c.init?.method === 'POST')).toBe(true));
     expect(JSON.parse(String(calls.find((c) => c.url.endsWith('/api/board/cards') && c.init?.method === 'POST')!.init?.body))).toEqual({
-      board: undefined, title: 'Write the docs', body: undefined, assignee: 'atlas', area: 'secondbrain-app', project: 'board', kind: 'work', priority: 3,
+      board: undefined, title: 'Write the docs', contract: { runOn: 'fixture-mac' }, body: undefined, assignee: 'atlas', area: 'secondbrain-app', project: 'board', kind: 'work', priority: 3,
     });
   });
 });

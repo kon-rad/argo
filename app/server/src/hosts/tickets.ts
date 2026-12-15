@@ -58,12 +58,13 @@ export class TicketService {
     if (problems.length) throw new HostServiceError(422, 'Unsupported task contract: ' + problems.join('; '));
     const digest = sha256(JSON.stringify(contract));
     return this.run(async db => {
-      const { rows } = await db.query<{ status: string; assignee: string | null; work_type: string | null; runtime: string | null; busy: boolean; repo: string | null }>(
-        `SELECT c.status,c.assignee,c.work_type,c.repo,a.runtime,
+      const { rows } = await db.query<{ paired: boolean; status: string; assignee: string | null; work_type: string | null; runtime: string | null; busy: boolean; repo: string | null }>(
+        `SELECT c.contract ? 'runOn' AS paired,c.status,c.assignee,c.work_type,c.repo,a.runtime,
            EXISTS (SELECT 1 FROM card_runs r WHERE r.card_id=c.id AND r.finished_at IS NULL) AS busy
          FROM cards c LEFT JOIN org_agents_effective a ON a.name=c.assignee WHERE c.id=$1 FOR UPDATE OF c`, [card]);
       const row = rows[0];
       if (!row) throw new HostServiceError(404, 'Card not found');
+      if (row.paired) throw new HostServiceError(409, 'This card already runs through Agent Dock');
       const existing = await db.query<{ contract_digest: string }>('SELECT contract_digest FROM hc_task_contracts WHERE card_id=$1', [card]);
       if (existing.rows[0]) {
         if (existing.rows[0].contract_digest === digest) return { digest, created: false };

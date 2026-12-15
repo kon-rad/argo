@@ -1,3 +1,4 @@
+import { settings } from '../../../settings.js';
 import { createHash, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { agentSpecProblem } from '../../../agent-spec.js';
@@ -37,6 +38,7 @@ export interface Board {
 
 /** The card's contract: what the dispatcher reads instead of parsing prose headings. */
 export interface Contract {
+  runOn?: string;
   objective?: string;
   returns?: string[];
   budget?: { turns?: number; tokens?: number; minutes?: number; wakes?: number };
@@ -289,6 +291,8 @@ export interface NewCard {
 }
 
 export async function createCard(by: string, c: NewCard): Promise<Card> {
+  const runOn = c.contract?.runOn ?? settings().org.ticketMachine;
+  if (runOn) c = { ...c, contract: { ...c.contract, runOn }, work: 'coding', needs: undefined };
   if (c.id) checkId(c.id);
   for (const d of c.deps ?? []) checkId(d);
   if (!c.title?.trim() || c.title.trim().length > 200) throw new BoardError('a card title is 1 to 200 characters');
@@ -302,7 +306,8 @@ export async function createCard(by: string, c: NewCard): Promise<Card> {
 
 export async function assignCard(by: string, id: string, assignee: string | null, opts: { area?: string; project?: string; work?: string; needs?: string; repo?: string } = {}): Promise<Card> {
   checkId(id);
-  return fn<Card>(`SELECT * FROM board_card_assign($1,$2,$3,$4,$5,$6,$7,$8)`, [by, id, assignee, opts.area ?? null, opts.project ?? null, opts.work ?? null, opts.needs ?? null, opts.repo ?? null]);
+  return fn<Card>(`WITH target AS MATERIALIZED (SELECT set_config('board.target_machine',$9,true) AS machine)
+    SELECT a.* FROM target t CROSS JOIN LATERAL board_card_assign($1,$2,$3,$4,$5,CASE WHEN t.machine <> '' THEN 'coding' ELSE $6 END,$7,$8) a`, [by, id, assignee, opts.area ?? null, opts.project ?? null, opts.work ?? null, opts.needs ?? null, opts.repo ?? null, settings().org.ticketMachine ?? '']);
 }
 
 /** Set, change or clear a card's area and project (null clears). Leaves the assignee and status alone. */
