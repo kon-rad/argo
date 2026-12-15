@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppTimezone } from './lib/useTimezone.js';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Browse from './routes/Browse.js';
+import AddonPage from './routes/AddonPage.js';
 import Search from './routes/Search.js';
 import VectorSearch from './routes/VectorSearch.js';
 import Database from './routes/Database.js';
@@ -244,6 +245,9 @@ function Shell({ loginRequired, appearance }: { loginRequired: boolean; appearan
           {modules.has('ring') && <Route path="/ring" element={<Ring />} />}
           {/* Core features' pages, for the modules that are on (features.tsx; the nav comes from the server's manifests). */}
           {[...modules].flatMap((m) => FEATURE_ROUTES[m] ?? [])}
+          {(meta.data?.nav ?? []).filter(({ path }) => /^\/addons\/[a-z][a-z0-9-]*$/.test(path)).map(({ path }) => (
+            <Route key={path} path={path} element={<AddonPage id={path.slice('/addons/'.length)} />} />
+          ))}
           {modules.has('tv') && <Route path="/tv" element={<Tv />} />}
           {modules.has('media') && <Route path="/media" element={<Media />} />}
           {modules.has('uploads') && <Route path="/uploads" element={<Uploads />} />}

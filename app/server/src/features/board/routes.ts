@@ -134,10 +134,8 @@ interface Caller {
   principal?: Principal;
 }
 
-export function boardRouter(opts: BoardRouterOptions = {}): Router {
-  const router = Router();
+function boardRouteIdentity(opts: BoardRouterOptions) {
   const owner = opts.owner ?? config.orgOwner;
-  const bus = opts.bus ?? new BoardBus();
   const db = opts.db ?? pool;
   const registryStore = opts.getRegistry ? null : new HostRegistryStore(pool);
   const getRegistry = opts.getRegistry ?? (async () => {
@@ -154,7 +152,7 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
   });
 
   // Identity first. Supports Lane-1 bearer tokens (hca_ / sbn_), legacy board tokens (sbb_), and owner sessions.
-  router.use((req, res, next) => {
+  const middleware: RequestHandler = (req, res, next) => {
     const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
     if (m) {
       const token = m[1]!;
@@ -197,7 +195,27 @@ export function boardRouter(opts: BoardRouterOptions = {}): Router {
     };
     if (opts.sessionGate) opts.sessionGate(req, res, (err?: unknown) => (err ? next(err) : asOwner()));
     else asOwner();
-  });
+  };
+  return { middleware, registryStore, getRegistry };
+}
+
+export function boardIdentity(opts: BoardRouterOptions): RequestHandler {
+  return boardRouteIdentity(opts).middleware;
+}
+
+export function boardReadViewer(req: Request, res: Response): string | null {
+  if (req.principal?.kind === 'agent' && !hasAgentScope(req.principal, 'board', 'read')) {
+    throw new HttpError(403, 'Agent token lacks board scope: read');
+  }
+  return (res.locals['caller'] as Caller).viewer;
+}
+
+export function boardRouter(opts: BoardRouterOptions = {}): Router {
+  const router = Router();
+  const owner = opts.owner ?? config.orgOwner;
+  const bus = opts.bus ?? new BoardBus();
+  const { middleware, registryStore, getRegistry } = boardRouteIdentity(opts);
+  router.use(middleware);
   const caller = (res: Response): Caller => res.locals['caller'] as Caller;
   const checkAgentBoardScope = (req: Request, action: string, cardId?: string): void => {
     if (req.principal?.kind === 'agent' && !hasAgentScope(req.principal, 'board', action, cardId)) {

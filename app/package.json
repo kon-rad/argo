@@ -22,6 +22,8 @@
     "migrate": "node-pg-migrate -m db/migrations -j sql",
     "migrate:up": "npm run migrate -- up",
     "scan": "npm -w server run scan",
+    "build:addons": "tsx scripts/build-addon-catalog.ts",
+    "docs:addons": "tsx scripts/update-addon-docs.ts",
     "build:server": "npm -w server run build",
     "build:shared": "npm -w @secondbrain/contracts run build",
     "build:web": "npm -w web run build"

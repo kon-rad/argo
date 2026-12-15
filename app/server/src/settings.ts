@@ -400,6 +400,8 @@ const Settings = z.object({
    * declared here so the settings reference and validation see it.
    */
   addons: z.array(z.string()).default([]),
+  /** External add-on values, further validated against the installed manifest. */
+  addonSettings: z.record(z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))).default({}),
   chat: Chat,
   telegram: Telegram,
   org: OrgSettings,

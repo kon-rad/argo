@@ -1,0 +1,12 @@
+{
+  "id": "digest",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "summary": "Read-only board digest",
+  "entry": "index.mjs",
+  "permissions": ["board.read", "storage"],
+  "settings": { "title": { "type": "string", "default": "Board digest" } },
+  "commands": [{ "name": "list", "summary": "List visible cards" }],
+  "routes": ["/cards"],
+  "navigation": { "label": "Board digest", "route": "/cards" }
+}

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
 import { addonRoutes } from './addons/index.js';
+import type { ExternalAddons } from './addons/external.js';
+import { extensionNavigation, externalAddonRouter } from './addons/http.js';
 import { createAuth, type AuthOptions } from './auth/router.js';
 import { config, type ModuleName } from './config.js';
 import { healthy, runChecks } from './doctor.js';
@@ -35,6 +37,8 @@ import { togetherSqlGenerator, type SqlGenerator } from './sqlgen.js';
 import { readBuildInfo, type BuildInfo } from './version.js';
 
 export interface AppOptions {
+  /** Enabled external add-ons activated by the server bootstrap. */
+  externalAddons?: ExternalAddons;
   /** Desk bootstrap is constructed before listen, only for the enabled addon. */
   desk?: import('./addons/desk/boot.js').DeskBoot;
   /** Overridden in tests so the fund page reads a fake chain and a fake Safe service. */
@@ -157,13 +161,18 @@ export function createApp(opts: AppOptions = {}): express.Express {
   // answer. `?deep=1` adds the server-only checks (failed timers, last backup);
   // the launcher polls this endpoint while it waits for a boot, so those stay opt-in.
   app.get('/api/health', async (req, res) => {
-    const checks = await runChecks({ modules, deep: req.query.deep === '1' });
+    const checks = await runChecks({ modules, deep: req.query.deep === '1', externalAddons: opts.externalAddons });
     res.json({ ok: healthy(checks), checks });
   });
 
   // Public: a feature route with its own token check (the projects feed, the board, the social OAuth
   // callback, the uploads pull) sits ahead of the login gates.
   mountAt(app, features, 'public');
+  if (opts.externalAddons) {
+    app.use('/api/addons', externalAddonRouter(
+      opts.externalAddons, { ...opts.board, sessionGate: auth?.requireSession }, auth?.checkOrigin,
+    ));
+  }
 
   if (auth) {
     // A read-only token for a local agent, for three GET paths (auth/knowledgeToken.ts). It only flags the request.
@@ -185,7 +194,7 @@ export function createApp(opts: AppOptions = {}): express.Express {
     res.json({
       modules: [...modules],
       // The header links of the features that are on, from their manifests.
-      nav: navFor(modules),
+      nav: [...navFor(modules), ...(opts.externalAddons ? extensionNavigation(opts.externalAddons) : [])],
       owner: config.ownerName,
       devLogPath: config.devLogPath,
       docsPath: config.docsPath,

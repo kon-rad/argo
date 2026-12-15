@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
@@ -30,6 +30,13 @@ describe('feature manifests', () => {
       for (const w of m.wrappers) expect(wrapperScript(w), `${m.name}: wrapper ${w}`).toContain('server/dist/');
       expect(existsSync(resolve(REPO_ROOT, m.docs.split('#')[0]!)), `${m.name}: ${m.docs}`).toBe(true);
     }
+  });
+
+  it('lists the resolved core and optional manifests in the add-on guide in registry order', () => {
+    const docs = readFileSync(resolve(REPO_ROOT, 'docs/addons.md'), 'utf8');
+    const catalog = docs.split('<!-- module-catalog:start -->')[1]!.split('<!-- module-catalog:end -->')[0]!;
+    const rows = Array.from(catalog.matchAll(/^\| \[`([^`]+)`\]\([^)]+\) \| (Core|Add-on) \|/gm), ([, name, availability]) => ({ name, availability }));
+    expect(rows).toEqual(ALL_MANIFESTS.map(({ name, core }) => ({ name, availability: core ? 'Core' : 'Add-on' })));
   });
 
   it('keeps only zen-agent as a hand-written PATH wrapper', () => {

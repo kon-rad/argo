@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { agentClisJson, ALL_MANIFESTS, cliFor, commandsFor, unitsFor, wrapperScript, wrappersFor } from './features/registry.js';
 import { moduleSet } from './modules.js';
+import { catalogEntries, extensionSettings, externalAddonStatus } from './addons/catalog.js';
 
 const EX_USAGE = 64;
 
@@ -68,13 +69,18 @@ async function addon(argv: string[]): Promise<void> {
   const { config } = await import('./config.js');
   const addons = ALL_MANIFESTS.filter((manifest) => !manifest.core);
   const [id, verb, ...args] = argv;
-  const catalog = addons.map(({ name, summary, cli, docs }) => ({
+  const builtins = addons.map(({ name, summary, cli, docs }) => ({
     id: name,
     summary,
     state: config.modules.has(name) ? 'enabled' : 'disabled',
     commands: cli.map(({ command }) => command),
     docs,
   }));
+
+  const entries = catalogEntries(config.appRoot);
+  const configured = extensionSettings(config.vaultRoot);
+  const external = externalAddonStatus(entries, configured.enabled);
+  const catalog = [...builtins, ...external];
 
   if (id === 'list') {
     if (argv.includes('--json')) {
@@ -92,6 +98,51 @@ async function addon(argv: string[]): Promise<void> {
     if (!enabled.length) console.log('  None. Run zovo addon list to explore.');
     for (const item of enabled) {
       console.log(`  ${item.id}: ${item.commands.join(', ') || item.summary}`);
+    }
+    return;
+  }
+
+  const extension = addons.some(({ name }) => name === id) ? undefined : external.find((item) => item.id === id);
+  if (extension) {
+    if (extension.state !== 'enabled' || !verb || !extension.commands.includes(verb)) {
+      console.error(`zovo: ${extension.reason ?? (extension.state === 'disabled'
+        ? `"${id}" is disabled. Add it to the vault's addons setting and run zovo doctor.`
+        : `Unknown command "${verb ?? ''}" for "${id}". Available commands: ${extension.commands.join(', ')}.`)}`);
+      process.exitCode = EX_USAGE;
+      return;
+    }
+    const { addonCaller, bootExternalAddons } = await import('./addons/external.js');
+    const { boardClient, HttpBoard } = await import('./features/board/cli.js');
+    const { resolveCliCredentials } = await import('./hosts/owner-client.js');
+    const db = await import('./db.js');
+    const extensions = await bootExternalAddons({
+      appRoot: config.appRoot, vaultRoot: config.vaultRoot, entries, only: id,
+      logger: { info: console.error, warn: console.error },
+    });
+    try {
+      const active = extensions.active.get(id!);
+      const handler = active?.commands.get(verb);
+      if (!active || !handler) {
+        console.error(`zovo: ${extensions.statuses.find((status) => status.id === id)?.reason ?? 'Add-on command is unavailable'}`);
+        process.exitCode = 1;
+        return;
+      }
+      const caller = addonCaller(active.manifest, async () => {
+        // An explicit attempt token must never fall back to database or owner's configured board credentials.
+        const creds = process.env.SECONDBRAIN_AGENT_TOKEN ? resolveCliCredentials() : null;
+        const client = creds ? new HttpBoard(creds.origin, creds.token) : boardClient();
+        return (await client.list({})).map(({ id: cardId, title, status }) => ({ id: cardId, title, status }));
+      });
+      const result = await handler(args.filter((arg) => arg !== '--json'), caller);
+      console.log(JSON.stringify(result, null, 2));
+    } catch (error) {
+      if (error instanceof Error && ['OrgError', 'HttpError'].includes(error.constructor.name)) {
+        console.error(`zovo: ${error.message}`);
+      } else console.error('zovo: add-on command failed. Check its configuration and activation logs.');
+      process.exitCode = 1;
+    } finally {
+      await extensions.close();
+      await db.pool.end();
     }
     return;
   }
