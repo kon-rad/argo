@@ -17,7 +17,6 @@ export const USAGE = `cli-board <command>
   boards                                      the boards and their open cards
   list [--board b] [--status s[,s]] [--assignee a|none] [--area a] [--project p] [--kind k] [--q text] [--all] [--json]
   execution-decision <card> <approved|rejected> <head-sha> [--note text]
-  execution <card> <contract.json>             owner only: register immutable worker execution over HTTPS
   node-command <card> <command> <request-key> --host <machine> --text <text>
                                               owner only: queue a registered command for the card's persona on one machine
   node-result <card> <item>                   owner only: an item's stored result and attempts (the item must be the card's)
@@ -25,10 +24,10 @@ export const USAGE = `cli-board <command>
   node-registry-apply <base|null> <revision>  owner only: apply the previewed registry (both revisions from the preview)
   node-enrollment <machine> <new-file>        owner only: write a one-use enrollment code to a new private file (never printed)
   show <card> [--json]                        a card with its body, comments, dependencies, runs and events
-  create "<title>" [--to <agent>] [--host <paired-machine>] [--area a] [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N]
+  create "<title>" [--to <agent>] [--host <paired-machine>] [--area a] [--project p] [--kind k] [--repo r] [--priority N]
          [--after t_..,t_..] [--body "..."] [--contract file.json] [--ship-now] [--board b] [--json]
   comment <card> "<body>"                     as yourself
-  assign <card> <agent|none> [--area a] [--project p] [--type work] [--needs cap] [--repo r] [--ship-now]   an existing card becomes the agent's
+  assign <card> <agent|none> [--area a] [--project p] [--repo r] [--ship-now]   an existing card becomes the agent's
   redo <card> "<what to change>"               changes requested: a new round for the builder, the review card parked until it is done
   move <card> <status> ["<note>"]             triage todo scheduled ready running review blocked done archived (bots: own card, not done)
   move <card> blocked --after t_..[,t_..] ["<note>"]   blocked on those cards (links); back to ready when the last one is done
@@ -90,7 +89,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
 };
 
 /** Reject a flag the verb does not know, rather than letting parseArgs set an option the case ignores.
- * A silent drop is a behaviour change: `assign <card> m4 --repo vault` used to file the card with no repo. */
+ */
 export function rejectUnknownFlags(cmd: string | undefined, opts: Opts): void {
   const allowed = cmd ? KNOWN_FLAGS[cmd] : undefined;
   if (!allowed) return;

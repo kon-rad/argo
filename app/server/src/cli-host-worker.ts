@@ -57,10 +57,19 @@ async function main() {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   if (enrollment) console.log('Polling as ' + enrollment.machine);
+  // A running agent can request a command on its own host. Keep polling commands during long runs.
+  const board = async () => {
+    while (vault && !drain.signal.aborted && mode !== '--once') {
+      try { await runBoardTicket(origin, token, vault, drain.signal); }
+      catch { console.error('Board run interrupted'); }
+      await delay(5000, undefined, { signal: drain.signal }).catch(() => {});
+    }
+  };
+  const polling = board();
   try {
     while (!drain.signal.aborted) {
-      const ran = vault && await runBoardTicket(origin, token, vault, drain.signal);
-      const worked = ran || await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
+      if (mode === '--once' && vault && await runBoardTicket(origin, token, vault, drain.signal)) break;
+      const worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
       if (mode === '--once') break;
       if (!worked && !drain.signal.aborted) {
         await delay(5000, undefined, { signal: drain.signal }).catch(error => {
@@ -72,6 +81,8 @@ async function main() {
     if (!enrollment || !(error instanceof HostCredentialRejected)) throw error;
     console.error('Machine credential rejected. Worker stopped.');
   } finally {
+    stop();
+    await polling;
     journal.close();
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);

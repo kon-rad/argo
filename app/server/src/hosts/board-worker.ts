@@ -22,6 +22,7 @@ export async function runBoardTicket(origin: string, token: string, vault: strin
   const child = spawn('python3', [join(vault,'.secondbrain','addons','agent-dock','bin','agent-dock'), 'board-run'],
     { cwd: vault, env, detached: true, stdio: 'pipe' });
   let output = '';
+  let prefix = '';
   let lost = false;
   const stop = () => {
     lost = true;
@@ -33,7 +34,10 @@ export async function runBoardTicket(origin: string, token: string, vault: strin
   const timer = setInterval(() => {
     void post(lease).then(active => { if (!active) stop(); }).catch(stop);
   }, 30000);
-  child.stdout.setEncoding('utf8').on('data', chunk => { output = (output + chunk).slice(-4000); });
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    if (prefix.length < 128) prefix = (prefix + chunk).slice(0,128);
+    output = (output + chunk).slice(-4000);
+  });
   child.stderr.resume();
   child.stdin.on('error', () => {});
   child.stdin.end(JSON.stringify(card));
@@ -44,7 +48,7 @@ export async function runBoardTicket(origin: string, token: string, vault: strin
   clearInterval(timer);
   signal.removeEventListener('abort', stop);
   if (!lost) {
-    const done = code === 0 && !!output.trim() && !/^BLOCKED/i.test(output.trim());
+    const done = code === 0 && !!output.trim() && !/^BLOCKED/i.test(prefix.trim());
     const result = output.trim() || 'Agent Dock returned no response (exit ' + code + ')';
     await post({ ...lease, done, result });
   }
