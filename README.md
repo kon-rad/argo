@@ -1,6 +1,6 @@
 # Argo
 
-### An agentic second brain, open source. Your vault, your agents, your keys.
+### Run your own company of AI agents.
 
 [![CI](https://github.com/kon-rad/argo/actions/workflows/ci.yml/badge.svg)](https://github.com/kon-rad/argo/actions/workflows/ci.yml)
 [![Docs](https://github.com/kon-rad/argo/actions/workflows/docs.yml/badge.svg)](https://kon-rad.github.io/argo/)
@@ -35,7 +35,7 @@ Computing is turning into an exocortex: memory, perception and judgment running 
 - **Remember your life, on your terms.** Everything is markdown in a [PARA](vault-template/PARA%20Guide.md) vault (Projects, Areas, Research, Archives). No proprietary format, no lock-in: it opens in any editor, syncs with git, and outlives the app.
 - **Find anything, and see the shape of it.** Keyword, semantic and hybrid search over the whole vault, a chat that answers from your notes with citations, a database page you can ask questions in plain language, and a 3D brain map of how your notes, projects and goals connect.
 - **Put agents to work without handing them the keys.** Claude Code, Hermes and other harnesses work in the vault under one rulebook (`AGENTS.md`), behind hooks that block reading your secrets, force pushes and other mistakes.
-- **Run a company of agents, if you want one.** Optional modules add a project tracker, a kanban board, a message board where named agents report to you, memory and session summaries, and a ledger of what they cost.
+- **Run a company of agents.** The core includes the project tracker, board, org directory and messaging, shared memory, summaries, and usage ledger. You can start with the supplied roster and turn on additional modules when you need them.
 - **Run a command on an enrolled machine.** The optional host command pilot lets an agent, under its own ticket, run a registered command (today a word count) on a machine you control and get back a verified result, with a Commands page for permissions, availability and run history. Start with [Hosts and commands](docs/hosts-and-commands.md); the [two-machine acceptance runbook](docs/onboarding/12-host-commands.md) and the [pilot reference](docs/host-command-pilot.md) go deeper.
 - **Give agents portable names.** The [ENSv2 agent names guide](docs/ensv2-agent-registration.md) explains how to create a controlled subname namespace and link each name to an ERC-8004 identity on another chain.
 - **Stay the author.** Agents take the overhead. The writing, the reflection and the decisions stay with you.
@@ -51,20 +51,32 @@ You need git, Python 3.9+, Node.js 22+ and PostgreSQL 15+ with [pgvector](https:
 ```bash
 mkdir my-vault && cd my-vault && git init
 git submodule add https://github.com/kon-rad/argo.git .secondbrain
-.secondbrain/bin/secondbrain-vault init .
+.secondbrain/app/bin/zovo init .
 cp .env.example .env
 printf '{}\n' > secondbrain.json
 git add -A && git commit -m "new vault"
 
-.secondbrain/app/bin/secondbrain        # installs, migrates, builds, starts, opens the browser
-.secondbrain/app/bin/secondbrain scan   # build the index
+.secondbrain/app/bin/zovo start
+.secondbrain/app/bin/zovo vault scan
 ```
 
 `secondbrain.json` is your **instance configuration**: non-secret settings for this vault. The command above starts it with `{}`, which uses the defaults. `init` supplies `secondbrain.example.json` as a reference; copy only the sections you need and replace its example values. Keys stay in `.env`, never in this file. See [Configuration and secrets](docs/onboarding/08-config-and-secrets.md) and the [instance configuration reference](docs/configuration.md#secondbrainjson).
 
 The engine also contains **feature manifests** (`manifest.ts`). Those describe how engine features are registered; they are developer code, not your instance settings. Users configure an installation through `secondbrain.json` and `.env`, without editing feature manifests. See [Addons](docs/addons.md#instance-configuration-and-feature-manifests).
 
-The app runs on `http://127.0.0.1:5123` with no login. Optional next steps, each a few lines in the docs:
+The local app runs on `http://127.0.0.1:5123`. Open **Org** to view the starter roster and **Board** to see tasks. From the vault directory, try the same workflow in the terminal:
+
+```bash
+zovo_bin="$PWD/.secondbrain/app/bin/zovo"
+"$zovo_bin" org apply .agents/org.json
+"$zovo_bin" org agents
+"$zovo_bin" board create "Review the starter vault" --to bolt
+"$zovo_bin" board list
+```
+
+Use the card ID from the list to open the same task on the board or run `"$zovo_bin" board show <card-id>`. Add a sample Markdown note and run `"$zovo_bin" vault scan` again to make it searchable. Keyword search works without a model key.
+
+The [local setup guide](docs/onboarding/02-set-up-your-vault.md#step-3-run-the-app) shows how to put `zovo` on your PATH. Existing `secondbrain` and `exoc` commands still work.
 
 | Want | Read |
 |---|---|
@@ -96,7 +108,7 @@ my-vault/                      private
 | Holds | Code, template, hooks, shared skills | Notes, settings, keys, your rules and skills |
 | Changes by | Pull request | Your own commits |
 
-Markdown is the source of truth. Postgres is an index over it: drop the database, rescan, lose nothing. More in [docs/architecture.md](docs/architecture.md).
+Markdown holds your notes. PostgreSQL holds the index and operational records such as org activity, board work and host receipts. Back up both the vault and the database. See [docs/architecture.md](docs/architecture.md).
 
 ### What's in the box
 

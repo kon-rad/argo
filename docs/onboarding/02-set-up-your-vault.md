@@ -52,7 +52,7 @@ A vault is an empty folder that becomes a private git repo, with the engine insi
 ```bash
 mkdir my-vault && cd my-vault && git init
 git submodule add https://github.com/kon-rad/argo.git .secondbrain
-.secondbrain/bin/secondbrain-vault init .
+.secondbrain/app/bin/zovo init .
 cp .env.example .env
 printf '{}\n' > secondbrain.json
 git add -A && git commit -m "new vault"
@@ -98,16 +98,26 @@ To add optional host workers after the app build, generate your private machine 
 ## Step 3. Run the app
 
 ```bash
-.secondbrain/app/bin/secondbrain
+.secondbrain/app/bin/zovo start
 ```
 
 The first run installs dependencies, creates the `secondbrain` database, runs the migrations, builds the server and the web UI, starts the server on `http://127.0.0.1:5123` and opens your browser (on macOS or a Linux desktop; a headless machine prints the URL). Later runs just start it.
 
-Put the launcher on your PATH so the rest of these docs read naturally:
+From the vault directory, add both launchers to your user PATH. The examples throughout the documentation use both names.
 
 ```bash
-ln -s "$PWD/.secondbrain/app/bin/secondbrain" ~/.local/bin/secondbrain
+mkdir -p "$HOME/.local/bin"
+for launcher in zovo secondbrain; do
+  target="$HOME/.local/bin/$launcher"
+  if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    ln -s "$(pwd -P)/.secondbrain/app/bin/$launcher" "$target"
+  fi
+done
+export PATH="$HOME/.local/bin:$PATH"
+zovo help
 ```
+
+Keep any existing links used by other vaults. You can always call `.secondbrain/app/bin/zovo` directly from the intended vault.
 
 Now that the app's dependencies are installed, finish the agent CLIs `init` put on PATH (it builds the one-file `cli-board` client; re-running changes nothing else):
 
@@ -119,22 +129,22 @@ Now that the app's dependencies are installed, finish the agent CLIs `init` put 
 |---|---|
 | `secondbrain` | Start (if needed) and open the browser |
 | `secondbrain stop` / `restart` / `status` / `logs` | Manage the server |
-| `secondbrain scan` | Re-index the vault now |
-| `secondbrain embed` | Embed new and changed notes for semantic search |
+| `zovo vault scan` | Re-index the vault now |
+| `zovo vault embed` | Embed new and changed notes for semantic search |
 | `secondbrain dev` | Server and web UI in watch mode, for development |
-| `secondbrain doctor` | Health checks: Node, Postgres, pgvector, migrations, modules, and each agent CLI (installed, server-only or missing) |
+| `zovo doctor` | Health checks: Node, Postgres, pgvector, migrations, modules, and each agent CLI (installed, server-only or missing) |
 | `secondbrain help` | Every subcommand, including the feature commands |
 
 The launcher reads `<vault>/.env`. It finds the vault by walking up from `.secondbrain/app/bin/`; set `VAULT_ROOT` to point it elsewhere.
 
-**Check:** the browser shows the app, and `secondbrain status` says it is running.
+**Check:** the browser shows the app, and `zovo status` says it is running.
 
 ## Step 4. Put notes in and build the index
 
 Write a few notes, or move an existing folder of markdown into `Projects/`, `Areas/` or `Research/`. Then:
 
 ```bash
-secondbrain scan
+zovo vault scan
 ```
 
 On a laptop, scans only run when you ask (or press the rescan button in the nav bar). The scanner skips credential-shaped files (`.env*`, `*.pem`, `*.key` and the like), so they are never indexed and never served.
