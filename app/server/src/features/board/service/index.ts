@@ -130,7 +130,11 @@ export interface CardDetail {
   depends_on: { id: string; title: string; status: string }[];
   dependants: { id: string; title: string; status: string }[];
   runs: CardRun[];
+  /** Archived agent sessions that verifiably worked this card, for the "View agent logs" link. Empty until the usage sync has imported them. */
+  sessions: CardSession[];
 }
+
+export interface CardSession { host: string; external_id: string; source: string; started_at: string | null }
 
 const CARD_COLS = 'id, board_slug, title, body, contract, status, priority, assignee, created_by, area_slug, project_slug, kind, work_type, needs, ship_now, repo, graph, node, rounds, scheduled_for, block_kind, block_reason, block_host, host_retries, result, created_at, started_at, completed_at, updated_at';
 
@@ -255,14 +259,18 @@ export async function getCard(id: string, viewer: string | null = null): Promise
   const { rows } = await query<Card>(`SELECT ${CARD_COLS} FROM cards WHERE id = $1 AND ($2::text[] IS NULL OR board_slug = ANY ($2))`, [id, vis]);
   const card = rows[0];
   if (!card) throw new BoardError(`no card ${id}`, 404);
-  const [comments, events, deps, dependants, runs] = await Promise.all([
+  const [comments, events, deps, dependants, runs, sessions] = await Promise.all([
     query<CardComment>(`SELECT id, card_id, author, body, created_at FROM card_comments WHERE card_id = $1 ORDER BY id`, [id]),
     query<CardEvent>(`SELECT id, card_id, kind, actor, payload, at FROM card_events WHERE card_id = $1 ORDER BY id`, [id]),
     query<{ id: string; title: string; status: string }>(`SELECT c.id, c.title, c.status FROM card_deps d JOIN cards c ON c.id = d.depends_on WHERE d.card_id = $1 ORDER BY c.created_at`, [id]),
     query<{ id: string; title: string; status: string }>(`SELECT c.id, c.title, c.status FROM card_deps d JOIN cards c ON c.id = d.card_id WHERE d.depends_on = $1 ORDER BY c.created_at`, [id]),
     query<CardRun>(`SELECT * FROM card_runs WHERE card_id = $1 ORDER BY id DESC LIMIT 50`, [id]),
+    // Host and external id are the /usage/session route key, so a remote Claude run links to its own host's session.
+    query<CardSession>(`SELECT DISTINCT s.host, s.external_id, s.source, s.started_at
+      FROM usage_session_tasks t JOIN archive_sessions s ON s.id = t.session_id
+      WHERE t.task_id = $1 ORDER BY s.started_at DESC NULLS LAST, s.external_id LIMIT 20`, [id]),
   ]);
-  return { card, comments: comments.rows, events: events.rows, depends_on: deps.rows, dependants: dependants.rows, runs: runs.rows };
+  return { card, comments: comments.rows, events: events.rows, depends_on: deps.rows, dependants: dependants.rows, runs: runs.rows, sessions: sessions.rows };
 }
 
 // ---- writes: one function each ------------------------------------------------------------------------

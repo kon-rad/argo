@@ -2,7 +2,7 @@ import { Router, raw, type ErrorRequestHandler, type Request } from 'express';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { readMediaObject } from '../../hosts/artifact-objects.js';
-import { agentCommandIds, artifactMaxBytes, artifactRef, hostProbePayload } from '@secondbrain/contracts/hosts';
+import { OPEN_PUBLISH_COMMANDS, effectiveCommandIds, artifactMaxBytes, artifactRef, hostProbePayload } from '@secondbrain/contracts/hosts';
 import { storeInput, storeOutput, resultContent, leasedInputContent } from '../../hosts/artifacts.js';
 import { discover, exchangeGrant, history, permitted, readGrant, type AgentCaller } from '../../hosts/agent-authority.js';
 import { registrySnapshot } from '../../hosts/revisions.js';
@@ -305,12 +305,13 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
         (typeof attempt.source_actor === 'string' ? attempt.source_actor : undefined);
       if (!personaCandidate) throw new HttpError(400, 'Persona is required to mint an agent token');
 
-      const personaGrant = service.policy.agents?.find(entry => entry.id === personaCandidate);
-      if (!personaGrant) throw new HttpError(403, `Unknown persona in registry: ${personaCandidate}`);
+      // An unlisted persona (for example a Telegram session) is attribution only: it gets the open publishing commands.
+      const personaGrant = service.policy.agents?.find(entry => entry.id === personaCandidate)
+        ?? { id: personaCandidate, commands: [...OPEN_PUBLISH_COMMANDS] } as NonNullable<typeof service.policy.agents>[number];
 
       // Advisory tickets can dispatch to another worker. Execution still requires an eligible target.
       const submitter = service.policy.policy?.enforcement === 'advisory'
-        ? { ...machineDef, commands: agentCommandIds(personaGrant) } : machineDef;
+        ? { ...machineDef, commands: effectiveCommandIds(personaGrant) } : machineDef;
       const scopes = intersectAgentScopes(personaGrant, submitter, input.scopes);
       const result = await mintAgentToken(db, {
         attemptId: attempt.id,
@@ -523,19 +524,19 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       const filters = parseOr400(z.strictObject({ command: filter, state: filter, machine: filter, ticket: filter }), req.query);
       const rows = await scoped(req, (service, db, who) => {
         const agentRecord = who ? service.policy.agents?.find(a => a.id === who.agent) : undefined;
-        return history(db, who, filters, who ? (agentRecord ? agentCommandIds(agentRecord) : []) : undefined);
+        return history(db, who, filters, who ? (agentRecord ? effectiveCommandIds(agentRecord) : [...OPEN_PUBLISH_COMMANDS]) : undefined);
       });
       res.set('Cache-Control', 'no-store').json(rows);
     });
     router.post('/artifacts', async (req, _res, next) => {
       if (isAgent) await scoped(req, async (service, _db, who) => {
-        if (!service.policy.agents?.some(a => a.id === who!.agent && a.commands.length)) throw new HttpError(403, 'No command permissions');
+        if (!service.policy.agents?.some(a => a.id === who!.agent && a.commands.length) && !service.policy.commands.some(c => OPEN_PUBLISH_COMMANDS.includes(c.id))) throw new HttpError(403, 'No command permissions');
       });
       next();
     }, binary, async (req, res) => {
       const { data, digest } = upload(req);
       const output = await scoped(req, (service, db, who) => {
-        if (who && !service.policy.agents?.some(a => a.id === who.agent && a.commands.length)) throw new HttpError(403, 'No command permissions');
+        if (who && !service.policy.agents?.some(a => a.id === who.agent && a.commands.length) && !service.policy.commands.some(c => OPEN_PUBLISH_COMMANDS.includes(c.id))) throw new HttpError(403, 'No command permissions');
         return storeInput(db, data, digest, who?.caller);
       });
       res.set('Cache-Control', 'no-store').json(output);

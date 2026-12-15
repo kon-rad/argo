@@ -30,9 +30,10 @@ const BoardRunSchema = z.object({
   id: z.number().int(), card_id: z.string(), agent_name: z.string(), runtime: z.string(), wakeup_id: z.number().int().nullable(), run_id: z.string().nullable(), claimed_at: z.string(), lease_until: z.string(), heartbeat_at: z.string().nullable(),
   finished_at: z.string().nullable(), outcome: z.string().nullable(), tokens: z.number().int().nullable(), turns: z.number().int().nullable(),
 });
+const BoardSessionSchema = z.object({ host: z.string(), external_id: z.string(), source: z.string(), started_at: z.string().nullable() });
 export const BoardCardDetailSchema = z.object({
   card: BoardCardSchema, comments: z.array(BoardCommentSchema), events: z.array(BoardEventSchema), depends_on: z.array(CardLinkSchema),
-  dependants: z.array(CardLinkSchema), runs: z.array(BoardRunSchema),
+  dependants: z.array(CardLinkSchema), runs: z.array(BoardRunSchema), sessions: z.array(BoardSessionSchema).default([]),
 });
 export type BoardCardDetail = z.infer<typeof BoardCardDetailSchema>;
 
