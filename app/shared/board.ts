@@ -5,6 +5,7 @@ export const BoardStatusSchema = z.enum(BOARD_STATUSES);
 export type BoardStatus = z.infer<typeof BoardStatusSchema>;
 
 export const BoardContractSchema = z.object({
+  runOn: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/).optional(),
   objective: z.string().optional(), returns: z.array(z.string()).optional(),
   budget: z.object({ turns: z.number().int().optional(), tokens: z.number().int().optional(), minutes: z.number().int().optional(), wakes: z.number().int().optional() }).optional(),
   scope: z.array(z.string()).optional(), verification: z.string().optional(),

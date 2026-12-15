@@ -25,7 +25,7 @@ export const USAGE = `cli-board <command>
   node-registry-apply <base|null> <revision>  owner only: apply the previewed registry (both revisions from the preview)
   node-enrollment <machine> <new-file>        owner only: write a one-use enrollment code to a new private file (never printed)
   show <card> [--json]                        a card with its body, comments, dependencies, runs and events
-  create "<title>" [--to <agent>] [--area a] [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N]
+  create "<title>" [--to <agent>] [--host <paired-machine>] [--area a] [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N]
          [--after t_..,t_..] [--body "..."] [--contract file.json] [--ship-now] [--board b] [--json]
   comment <card> "<body>"                     as yourself
   assign <card> <agent|none> [--area a] [--project p] [--type work] [--needs cap] [--repo r] [--ship-now]   an existing card becomes the agent's
@@ -74,7 +74,7 @@ const KNOWN_FLAGS: Record<string, readonly string[]> = {
   'node-registry-preview': [],
   'node-registry-apply': [],
   'node-enrollment': [],
-  create: ['to', 'area', 'project', 'feature', 'board', 'priority', 'type', 'needs', 'repo', 'ship-now', 'kind', 'after', 'body', 'contract'],
+  create: ['host', 'to', 'area', 'project', 'feature', 'board', 'priority', 'type', 'needs', 'repo', 'ship-now', 'kind', 'after', 'body', 'contract'],
   comment: [],
   assign: ['area', 'project', 'feature', 'type', 'needs', 'repo', 'ship-now'],
   redo: ['run'],
@@ -342,7 +342,7 @@ export async function runVerb(cmd: string | undefined, pos: string[], opts: Opts
       need(pos[0], 'create "<title>" [--to <agent>] [--area a] [--project p] ...');
       const contract = str(opts.contract) ? (JSON.parse(readFileSync(str(opts.contract)!, 'utf8')) as Contract) : undefined;
       const r = await kb.create({
-        title: pos[0], assignee: str(opts.to) ?? null, body: str(opts.body), contract, area: str(opts.area), project: str(opts.project), feature: str(opts.feature), board: str(opts.board), priority: num(opts.priority, 'priority'),
+        title: pos[0], assignee: str(opts.to) ?? null, body: str(opts.body), contract: str(opts.host) ? { ...contract, runOn: str(opts.host) } : contract, area: str(opts.area), project: str(opts.project), feature: str(opts.feature), board: str(opts.board), priority: num(opts.priority, 'priority'),
         work: str(opts.type), needs: str(opts.needs), repo: str(opts.repo), ship_now: opts['ship-now'] === true, kind: str(opts.kind), deps: str(opts.after)?.split(',').map((x) => x.trim()).filter(Boolean),
       });
       out(json ? JSON.stringify(r) : `card ${r.card.id} ${r.card.assignee ? `for ${r.card.assignee}` : 'unassigned'} [${r.card.status}]: ${r.card.title}${r.message ? `; noted as ${r.message.id} in #${r.message.channel_slug}` : ''}`);

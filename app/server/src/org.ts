@@ -1,3 +1,4 @@
+import { settings } from './settings.js';
 import { guardRuntimeImport } from './org-runtime/import-guard.js';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
@@ -1105,7 +1106,7 @@ const BOARD_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
  */
 export const VAULT_ASSIGNEE = config.orgVaultAssignee;
 const LEGACY_VAULT_ASSIGNEE = 'm4';
-export const VAULT_REPO = 'vault';
+
 /** Lanes outside the roster that still act on the board: the Telegram bridge, the dispatcher and the legacy vault-code lane. */
 const SYSTEM_SESSIONS: [string, string][] = [
   ['claude-telegram', 'Telegram bridge: files and answers cards for the owner'],
@@ -1132,49 +1133,6 @@ async function cardTarget(name: string): Promise<Agent> {
     await query(`SELECT board_ensure_vault_agent($1, $2, $3)`, [name, VAULT_ROLE, reportsTo]);
   }
   return getAgent(name);
-}
-
-/** The repos a bot can branch and push in: the registry plus the ones the bots created. Null when this machine has no registry. */
-export function botRepos(file = config.env.BOT_REPOS_FILE ?? '/etc/secondbrain/bot-repos.toml'): string[] | null {
-  let toml: string;
-  try {
-    toml = readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
-  const names = [...toml.matchAll(/^\[repos\.([A-Za-z0-9._-]+)\]/gm)].map((m) => m[1]!);
-  const workDir = /^work_dir\s*=\s*"([^"]+)"/m.exec(toml)?.[1];
-  if (workDir) {
-    try {
-      names.push(...Object.keys(JSON.parse(readFileSync(join(workDir, 'created-repos.json'), 'utf8')) as Record<string, unknown>));
-    } catch {
-      /* no repos created yet */
-    }
-  }
-  return [...new Set(names)];
-}
-
-/**
- * Where a card's code lives decides who may get it (2026-10-21: a vault script given to rune dead-ended, t_47e2a857).
- * The vault session takes vault work only; vault work goes only to the vault session; a bot's coding card for a bot
- * names a repo the bots reach (the owner may leave it out: the builder asks).
- */
-export function checkRepo(caller: Agent, to: Agent, need: Capability | null, repo: string | undefined, repos: string[] | null = botRepos()): string | undefined {
-  if (isVaultAssignee(to.name)) {
-    if (repo !== undefined && repo !== VAULT_REPO) throw new OrgError(`${to.name} takes vault work only; give a ${repo} card to a bot with code`);
-    return VAULT_REPO;
-  }
-  if (repo === VAULT_REPO) {
-    throw new OrgError(`vault code is worked by a Claude Code session on the owner's machine, not by a bot: cli-org task create ${VAULT_ASSIGNEE} "<title>" --area <a> --repo vault`);
-  }
-  if (need !== 'code' || (!repo && caller.runtime === 'human')) return repo;
-  if (!repo) {
-    throw new OrgError(`a coding card names its repo: --repo <name>${repos ? ` (one of ${repos.join(', ')})` : ''}; vault code goes to ${VAULT_ASSIGNEE} with --repo vault`);
-  }
-  if (repos && !repos.includes(repo)) {
-    throw new OrgError(`no bot can push to ${repo}: the bots reach ${repos.join(', ')}; vault code goes to ${VAULT_ASSIGNEE} with --repo vault, a new repo starts with cli-git repo create`);
-  }
-  return repo;
 }
 
 /**
@@ -1235,7 +1193,7 @@ function cardHeader(caller: Agent, to: Agent, c: CardSpec): string {
   const lines = [...(ref ? [`Area: ${ref}`] : [])];
   if (isVaultAssignee(to.name) || to.runtime === 'session') {
     lines.push(
-      `Assigned by ${caller.name}. Repo: vault. Worked by a Claude Code session on the owner's machine; no bot wakes for it.`,
+      `Assigned by ${caller.name}. Manual session.`,
       `Take it: cli-board move <this card> running. When done: cli-board finish <this card> --done "<the commits>", plus a dev log as the vault rules ask.`,
     );
   } else {
@@ -1264,7 +1222,7 @@ async function createBoardCard(caller: Agent, to: Agent | null, c: CardSpec): Pr
   if ((c.body ?? '').length > 6000) throw new OrgError('a card body is at most 6000 characters');
   const board = c.board ?? DEFAULT_BOARD;
   if (!BOARD_RE.test(board)) throw new OrgError(`bad board name "${board}"`);
-  const body = to ? (c.body?.trim() ? `${cardHeader(caller, to, c)}\n\n${c.body.trim()}` : cardHeader(caller, to, c)) : c.body?.trim() || undefined;
+  const body = to && !(c.contract?.runOn ?? settings().org.ticketMachine) ? (c.body?.trim() ? `${cardHeader(caller, to, c)}\n\n${c.body.trim()}` : cardHeader(caller, to, c)) : c.body?.trim() || undefined;
   return createCard(caller.name, {
     board, title, body, contract: c.contract, assignee: to?.name ?? null, area: c.area, project: c.project, kind: c.kind, work: checkWorkType(c.work) ?? undefined,
     needs: c.needs ?? undefined, repo: c.repo, priority: c.priority, deps: c.parents, graph: c.graph, node: c.node, rounds: c.rounds, shipNow: c.shipNow,
@@ -1287,7 +1245,7 @@ export interface CreateTaskOpts {
   needs?: string;
   /** The owner says ship without asking: merge and deploy skip the approval. Humans only. */
   shipNow?: boolean;
-  /** Where the code lives: a bot repo (required for coding cards) or `vault` (only for the vault session). */
+  /** Optional repository context for the assignee. */
   repo?: string;
   kind?: string;
   /** Cards this one waits for. */
@@ -1304,9 +1262,10 @@ export async function createTask(caller: Agent, opts: CreateTaskOpts): Promise<{
   const to = opts.assignee ? await cardTarget(opts.assignee) : null;
   if (to) await assertMayAssign(caller, to);
   if (opts.shipNow && caller.runtime !== 'human') throw new OrgError('only the owner can mark a card ship-now');
-  const need = to && isVaultAssignee(to.name) ? null : neededCapability(opts.type, opts.needs);
+  const paired = opts.contract?.runOn ?? settings().org.ticketMachine;
+  const need = paired || (to && isVaultAssignee(to.name)) ? null : neededCapability(opts.type, opts.needs);
   if (to) await assertCapable(to, need);
-  const repo = to ? checkRepo(caller, to, need, opts.repo) : opts.repo;
+  const repo = opts.repo;
   await assertProject(opts.area, opts.project);
   const extra = opts.shipNow ? 'Ship-now: the owner said to ship this without asking; `cli-org ship request` is approved on the spot.' : undefined;
   const card = await createBoardCard(caller, to, { ...opts, parents: opts.deps, work: opts.type, extra, repo, needs: need });
@@ -1350,18 +1309,19 @@ export async function assignTask(caller: Agent, opts: AssignTaskOpts): Promise<{
   const to = await cardTarget(opts.assignee);
   await assertMayAssign(caller, to);
   if (opts.shipNow && caller.runtime !== 'human') throw new OrgError('only the owner can mark a card ship-now');
-  const need = isVaultAssignee(to.name) ? null : neededCapability(opts.type, opts.needs);
-  await assertCapable(to, need);
-  const repo = checkRepo(caller, to, need, opts.repo);
   await assertProject(opts.area, opts.project);
   const { rows } = await query<Card>(`SELECT * FROM cards WHERE id = $1`, [opts.taskId]);
   const before = rows[0];
   if (!before) throw new OrgError(`no card ${opts.taskId} on the board (cli-board show ${opts.taskId})`);
   if (before.status === 'done' || before.status === 'archived') throw new OrgError(`card ${opts.taskId} is ${before.status}; give ${to.name} a new card instead`);
   if (before.status === 'running') throw new OrgError(`card ${opts.taskId} is running; wait for the worker or reclaim it first`);
-  const header = cardHeader(caller, to, { title: before.title, area: opts.area ?? before.area_slug ?? undefined, project: opts.project ?? (opts.area ? undefined : before.project_slug ?? undefined), board: before.board_slug, repo });
+  const paired = before.contract?.runOn ?? settings().org.ticketMachine;
+  const need = paired || isVaultAssignee(to.name) ? null : neededCapability(opts.type, opts.needs);
+  await assertCapable(to, need);
+  const repo = opts.repo;
+  const header = paired ? '' : cardHeader(caller, to, { title: before.title, area: opts.area ?? before.area_slug ?? undefined, project: opts.project ?? (opts.area ? undefined : before.project_slug ?? undefined), board: before.board_slug, repo });
   const card = await assignCard(caller.name, opts.taskId, to.name, { area: opts.area, project: opts.project, work: checkWorkType(opts.type) ?? undefined, needs: need ?? undefined, repo: repo ?? undefined }).catch(boardErr);
-  await commentOnCard(caller.name, opts.taskId, header);
+  if (header) await commentOnCard(caller.name, opts.taskId, header);
   if (opts.shipNow) await flagCard(caller.name, opts.taskId, { shipNow: true }).catch(boardErr);
   const link = linkOfCard({ ...card, repo: repo ?? card.repo, ship_now: card.ship_now || opts.shipNow === true });
   const message = await mentionCard(caller, to, link, opts.run);

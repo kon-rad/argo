@@ -6,6 +6,7 @@ import { agentCommandIds, artifactMaxBytes, artifactRef, hostProbePayload } from
 import { storeInput, storeOutput, resultContent, leasedInputContent } from '../../hosts/artifacts.js';
 import { discover, exchangeGrant, history, permitted, readGrant, type AgentCaller } from '../../hosts/agent-authority.js';
 import { registrySnapshot } from '../../hosts/revisions.js';
+import { pairedBoard } from '../../hosts/paired-board.js';
 import { pool } from '../../db.js';
 import type { FeatureRoutes } from '../types.js';
 import { HostRegistryStore } from '../../hosts/registry.js';
@@ -233,6 +234,24 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   // Ticket execution: the same machine credential, a separate lease and receipt protocol (docs/host-task-contracts.md).
   const tickets = <T>(token: string, action: (service: TicketService, machine: string) => Promise<T>) =>
     current(async (service, db) => action(new TicketService(pool, service.policy, db), await service.authenticate(token)));
+  host.post('/board', async (req, res) => {
+    const token = hostToken(req);
+    const input = z.union([z.object({}).strict(), z.object({
+      id: z.string().min(1), run: z.string().min(1), done: z.boolean().optional(), result: z.string().max(4000).optional(),
+    }).strict()]).safeParse(req.body);
+    if (!input.success) throw new HttpError(400, 'Invalid board lease');
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      const machine = await new HostService(pool, { machines: [], commands: [] }, db).authenticate(token);
+      const ticket = await pairedBoard(db, machine, input.data);
+      await db.query('COMMIT');
+      res.set('Cache-Control', 'no-store').json({ ticket });
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally { db.release(); }
+  });
   host.post('/tickets/poll', async (req, res) => {
     parseOr400(z.strictObject({}), req.body);
     res.set('Cache-Control', 'no-store').json({ lease: await tickets(hostToken(req), (svc, machine) => svc.claim(machine)) });

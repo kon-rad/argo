@@ -277,14 +277,15 @@ def pick_model(runtime: str, info: dict, settings: dict, override: str | None) -
 
 def build_runtime_command(name: str, info: dict, runtime: str, settings: dict, vault: Path,
                           model: str | None = None, host: str | None = None,
-                          provider: str | None = None, base_url: str | None = None) -> tuple[list[str], dict]:
+                          provider: str | None = None, base_url: str | None = None,
+                          ticket: str | None = None) -> tuple[list[str], dict]:
     """The argv for one agent on one harness, and what to record about it (provider, model)."""
     if runtime not in RUNTIMES:
         raise DockError(f"unknown runtime `{runtime}`: one of {', '.join(RUNTIMES)}")
     conf = settings["runtimes"][runtime]
     exe = resolve_command(conf["command"]) or conf["command"]
     chosen = pick_model(runtime, info, settings, model)
-    block = chat_block(name, host or host_name())
+    block = ticket or chat_block(name, host or host_name())
     persona = persona_text(vault, info)
     opening = (persona + "\n\n" + block).strip()
     meta = {"model": chosen, "provider": PROVIDERS.get(runtime, "")}
@@ -787,6 +788,30 @@ def emit(args, doc: dict, text: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if argv is None and sys.argv[1:] == ["board-run"]:
+        card = json.load(sys.stdin)
+        vault = Path.cwd()
+        settings = load_settings(vault)
+        name = card["assignee"]
+        info = agent_info(vault, settings, name)
+        runtime = ROSTER_RUNTIME[info["runtime"]]
+        context = (f"Board ticket {card['id']}. Work as {name} on this machine. "
+                   "The worker manages the lease and records your final reply. "
+                   "Start your final reply with BLOCKED if you cannot finish.")
+        task = card["title"] + "\n\n" + (card.get("body") or "")
+        command, meta = build_runtime_command(name, info, runtime, settings, vault, ticket=context)
+        env = child_env(os.environ, name, runtime)
+        env.update(meta.get("env", {}), ORG_AGENT=name)
+        if runtime == "claude":
+            command += ["-p", "Board request:\n" + task]
+        elif runtime == "codex":
+            command = [command[0], "exec", *command[1:-1], command[-1] + "\n" + task]
+        elif runtime == "zen":
+            return subprocess.run(command, input=context + "\n" + task + "\n", text=True, env=env).returncode
+        else:
+            command[-1] += "\n" + task
+        return subprocess.run(command, env=env).returncode
+
     parser = argparse.ArgumentParser(prog="agent-dock", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
 

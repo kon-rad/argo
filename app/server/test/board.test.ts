@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -60,6 +61,33 @@ beforeEach(async () => {
   await importOrg(ORG);
   await query(`INSERT INTO areas (slug, title, team_slug, status) VALUES ('secondbrain-app', 'Second Brain app', 'platform', 'active')`);
   await query(`INSERT INTO projects (area_slug, slug, title, stage) VALUES ('secondbrain-app', 'board', 'The board', 'building')`);
+});
+
+it('only the selected paired machine can claim a coding card, once', async () => {
+  const app = createApp({ modules: ALL_MODULES, board: { owner: 'owner' } });
+  const card = await createCard('owner', { title: 'Write an episode', assignee: 'lena', work: 'writing', contract: { runOn: 'studio' } });
+  expect(card.work_type).toBe('coding');
+  expect(await wakes()).toEqual([]);
+  expect((await query("SELECT id FROM board_card_claim(NULL,NULL,'lena',5,'exo',NULL,NULL)")).rows[0].id).toBeNull();
+  const tokens: Record<string, string> = {};
+  for (const machine of ['studio','other']) {
+    const token = randomBytes(32).toString('base64url');
+    tokens[machine] = token;
+    await query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)', [createHash('sha256').update(token).digest('hex'), machine]);
+  }
+  await request(app).post('/api/nodes/board').send({}).expect(401);
+  const run = async (machine: string, body = {}) => {
+    const response = await request(app).post('/api/nodes/board').set('Authorization', 'Bearer ' + tokens[machine]).send(body).expect(200);
+    return response.body.ticket;
+  };
+  expect(await run('other')).toBeNull();
+  const claims = (await Promise.all([run('studio'), run('studio')])).filter(Boolean);
+  expect(claims).toHaveLength(1);
+  const lease = { id: card.id, run: claims[0].run };
+  expect(await run('other', lease)).toBeNull();
+  expect(await run('studio', lease)).toBeTruthy();
+  expect(await run('studio', { ...lease, result: 'Episode drafted', done: true })).toBeTruthy();
+  expect(await run('studio', lease)).toBeNull();
 });
 
 describe('the record', () => {
