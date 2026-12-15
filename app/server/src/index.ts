@@ -1,5 +1,5 @@
-import { createApp } from './app.js';
-import { bootAddons, closeAddons } from './addons/index.js';
+import { createAppWithAddons } from './app-factory.js';
+import { bootAddons, closeAddons, loadAddonFeatures } from './addons/runtime.js';
 import { bootExternalAddons } from './addons/external.js';
 import { config } from './config.js';
 import { connectors } from './connectors/index.js';
@@ -9,10 +9,11 @@ import { log } from './logger.js';
 import * as queue from './queue.js';
 import { startAutoSync } from './schedule.js';
 
+const addonRoutes = await loadAddonFeatures(config.modules);
 const addonOptions = await bootAddons(config.modules, config);
 const externalAddons = await bootExternalAddons({ appRoot: config.appRoot, vaultRoot: config.vaultRoot, schedule: true });
 
-const app = createApp({
+const app = createAppWithAddons(addonRoutes, {
   ...addonOptions,
   externalAddons,
   // POST /api/shutdown is how the menu-bar launcher stops the server; without
