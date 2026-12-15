@@ -7,7 +7,7 @@
 import type { BoardCard, BoardInfo, BoardToken } from '@secondbrain/contracts/board';
 import type { Stage, TrackerArea, TrackerMarkdownResponse, TrackerProject, TrackerReport } from '@secondbrain/contracts/projects';
 import type {
-  AgentSessionFacets, AgentSessionRow, AgentSummary, AppMeta, AuthState, CronJob, CronJobDetail, DbQueryResult, DbTable, FileResponse,
+  AgyLimitsResponse, AgentSessionFacets, AgentSessionRow, AgentSummary, AppMeta, AuthState, CronJob, CronJobDetail, DbQueryResult, DbTable, FileResponse,
   FundOverview, LiveNow, OrgApproval, OrgChart, OrgChartAgent, OrgWakeRow, RingDay, RingNight, RingOverview, RunningNow, Source,
   SummaryOverview, SyncState, SystemdTimer, TreeResponse, UsageConfig, UsageCredits, UsageDimension, UsageFacets, UsageFacetValue, UsagePlan,
   UsageRun, UsageSeriesRow, UsageSubscriptions,
@@ -397,7 +397,17 @@ export const cronJobDetail = {
 
 // ---- usage ----
 
-export const usageConfig = { subscriptions: ['claude-code'], credits: ['openrouter'], sections: ['running', 'ledger', 'sessions', 'summaries'] } satisfies UsageConfig;
+export const usageConfig = { subscriptions: ['claude-code'], credits: ['openrouter'], sections: ['running', 'ledger', 'sessions', 'summaries', 'agy-limits'] } satisfies UsageConfig;
+
+const agyWindow = { calls: 14, sessions: 4, input: 18000, cache_read: 2000, output: 5000, thinking: 0, total: 25000 };
+export const agyLimits = {
+  bucket: 'hour',
+  tz: 'UTC',
+  note: '',
+  windows: { five_hour: agyWindow, twenty_four_hour: agyWindow, seven_day: agyWindow },
+  series: [],
+  models: [{ ...agyWindow, model: LONG_MODEL, last_at: NOW }],
+} satisfies AgyLimitsResponse;
 
 export const usagePlan = {
   current: {

@@ -164,10 +164,10 @@ function Shell({ loginRequired, appearance }: { loginRequired: boolean; appearan
           onSubmit={(q) => navigate(`/search?q=${encodeURIComponent(q)}`)}
         />
 
-        <nav className="flex items-center gap-1">
+        <nav aria-label="Sections" className="flex items-center gap-1">
           {/* Menus list only the pages this install has; an empty menu is not shown. */}
           {sections.map(([label, items]) => (
-            <NavMenu key={label} label={label} items={items} />
+            <NavMenu key={label} label={label} items={items} current={here} />
           ))}
           {/* Only where a launch script is configured; the server never mounts the route. */}
           {!loginRequired && meta.data?.robot && <FriendlyButton />}

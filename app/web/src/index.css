@@ -94,6 +94,63 @@ body {
   outline-offset: 2px;
 }
 
+.app-search-input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 42rem;
+  padding: calc(var(--space) / 3) var(--space);
+  border: 1px solid var(--rule);
+  border-radius: var(--control-radius);
+  background: var(--paper-sunk);
+}
+
+.app-search-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.app-nav-trigger,
+.app-nav-item {
+  color: var(--ink-dim);
+  border-radius: var(--control-radius);
+}
+
+.app-nav-trigger {
+  padding: calc(var(--space) / 3) calc(var(--space) / 1.5);
+  white-space: nowrap;
+}
+
+.app-nav-trigger:hover,
+.app-nav-trigger[data-active="true"],
+.app-nav-item:hover,
+.app-nav-item[aria-current="page"] {
+  color: var(--ink);
+  background: var(--paper-sunk);
+}
+
+.app-nav-menu {
+  position: absolute;
+  z-index: 20;
+  inset-inline-end: 0;
+  margin-block-start: 4px;
+  min-width: 10rem;
+  width: max-content;
+  max-width: min(20rem, 60vw);
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  box-shadow: var(--panel-shadow);
+}
+
+.app-nav-item {
+  display: block;
+  width: 100%;
+  padding: calc(var(--space) / 2) var(--space);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .appearance {
   flex-shrink: 0;
 }

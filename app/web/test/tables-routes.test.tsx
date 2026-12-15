@@ -78,6 +78,11 @@ async function table(name: string, phone: 'cards' | 'scroll', columns: string[])
 }
 
 describe('table views on a phone, from the app data shapes', () => {
+  it('keeps all Antigravity model columns in a keyboard-accessible phone scroller', async () => {
+    open('/usage?view=agy-limits');
+    await table('Antigravity usage by model', 'scroll', ['Model', 'Sessions', 'Calls', 'Total', 'Input', 'Cache read', 'Output', 'Last call']);
+  });
+
   it('Projects, Needs you: one card per item, with its action', async () => {
     open('/projects?view=needs');
     const t = await table('Needs you', 'cards', ['Priority', 'Area / project', 'What you need to do', 'Due', '']);

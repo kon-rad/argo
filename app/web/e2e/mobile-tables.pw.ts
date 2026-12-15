@@ -59,6 +59,7 @@ const VIEWS: View[] = [
   },
   { name: 'usage-sessions', route: '/usage?view=sessions', tables: [{ label: 'Sessions', phone: 'cards' }] },
   { name: 'usage-summaries', route: '/usage?view=summaries', tables: [{ label: 'Sessions by day', phone: 'scroll' }] },
+  { name: 'usage-agy-limits', route: '/usage?view=agy-limits', tables: [{ label: 'Antigravity usage by model', phone: 'scroll' }] },
   { name: 'usage-running', route: '/usage?view=running', tables: [] },
   { name: 'ring', route: '/ring', tables: [{ label: 'Every day', phone: 'scroll' }] },
   { name: 'fund', route: '/fund', tables: [{ label: 'Transactions', phone: 'cards' }, { label: 'Harness', phone: 'scroll' }] },
@@ -218,6 +219,34 @@ async function checkScroller(page: Page, label: string): Promise<void> {
   expect(end.room, `${label}: room beside the pinned column`).toBeGreaterThan(120);
   await scroller.evaluate((el) => { el.scrollLeft = 0; });
 }
+
+test('header keyboard navigation opens menus and restores focus on Escape', async ({ page }) => {
+  const view = VIEWS.find((item) => item.name === 'board')!;
+  await open(page, view, DESKTOP);
+  const desktopSearch = page.getByRole('searchbox', { name: 'Search the vault' });
+  await desktopSearch.focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Vault', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  const work = page.getByRole('button', { name: 'Work', exact: true });
+  await expect(work).toBeFocused();
+  await work.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('menuitem', { name: 'Projects' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(work).toBeFocused();
+
+  await open(page, view, { width: 390, height: 844 });
+  const menu = page.getByRole('button', { name: 'Menu', exact: true });
+  await menu.focus();
+  await menu.press('Enter');
+  const phone = page.getByRole('dialog', { name: 'Menu', exact: true });
+  await expect(phone.getByRole('button', { name: 'Close menu' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(phone.getByRole('searchbox', { name: 'Search the vault' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+});
 
 for (const size of PHONES) {
   test.describe(`phone ${size.width}`, () => {

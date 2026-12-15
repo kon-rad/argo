@@ -46,6 +46,7 @@ const EXACT: Record<string, Reply> = {
   // usage
   'GET /usage/health': { streams: [] },
   'GET /usage/config': fx.usageConfig,
+  'GET /usage/agy-limits': fx.agyLimits,
   'GET /usage/plan': fx.usagePlan,
   'GET /usage/series': fx.usageSeries,
   'GET /usage/facets': fx.usageFacets,

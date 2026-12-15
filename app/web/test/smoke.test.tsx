@@ -246,6 +246,19 @@ describe('App', () => {
     expect(screen.getByText('CLAUDE.md')).toBeDefined();
   });
 
+  it('shows only enabled module links in the desktop and phone menus', async () => {
+    META = { ...META, modules: ['board'], nav: [{ section: 'Work', label: 'Board', path: '/board' }] };
+    renderAt('/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Work' }));
+    expect(screen.getByRole('menuitem', { name: 'Board' }).getAttribute('href')).toBe('/board');
+    expect(screen.queryByRole('menuitem', { name: 'Agents' })).toBeNull();
+    fireEvent.mouseDown(document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    const phone = screen.getByRole('dialog', { name: 'Menu' });
+    expect(within(phone).getByRole('link', { name: 'Board' }).getAttribute('href')).toBe('/board');
+    expect(within(phone).queryByRole('link', { name: 'Agents' })).toBeNull();
+  });
+
   it('does not fetch a directory until it is expanded', async () => {
     renderAt('/');
     await waitFor(() => expect(screen.getByText('Areas')).toBeDefined());

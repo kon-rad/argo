@@ -38,6 +38,7 @@ const DATA_TABLES: Record<string, string[]> = {
   'routes/skills/Machines.tsx': ['cards'],
   'routes/skills/Matrix.tsx': ['scroll'],
   'routes/usage/AgentSessions.tsx': ['cards'],
+  'routes/usage/AgyLimits.tsx': ['scroll'],
   'routes/usage/LocalModels.tsx': ['scroll', 'cards', 'scroll'],
   'routes/usage/Running.tsx': ['cards'],
   'routes/usage/Summaries.tsx': ['scroll'],
