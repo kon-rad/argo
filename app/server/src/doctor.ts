@@ -173,14 +173,14 @@ async function checkFeatures(modules: ReadonlySet<string>, connected: boolean): 
 /** The marker line `secondbrain-vault clis install` (tools/sbclis.py) writes into each wrapper it owns. */
 const CLI_MARK = '# secondbrain-agent-cli:';
 
-/** The first three lines of a regular file, or '' (a directory, an unreadable file). */
+/** Read enough of a wrapper to cover its marker and quoted bundle path. */
 function head(path: string): string {
   try {
     if (!statSync(path).isFile()) return '';
     const fd = openSync(path, 'r');
     try {
-      const buf = Buffer.alloc(512);
-      return buf.subarray(0, readSync(fd, buf, 0, 512, 0)).toString('utf8');
+      const buf = Buffer.alloc(4096);
+      return buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
     } finally {
       closeSync(fd);
     }

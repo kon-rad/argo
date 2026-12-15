@@ -167,7 +167,7 @@ describe('Codex quota reader and cache', () => {
 describe('usage manifest routes', () => {
   it('defaults to no providers, and defaults only an invalid usage section', async () => {
     expect(parseSettings({}).usage).toEqual({ expectedStreams: [], subscriptions: [], credits: [],
-      sections: ['running', 'ledger', 'sessions', 'summaries'] });
+      sections: ['running', 'ledger', 'sessions', 'summaries', 'agy-limits'] });
     const invalid = settingsReport({ usage: { subscriptions: ['other'] } });
     expect(invalid.settings.usage.subscriptions).toEqual([]);
     expect(invalid.errors[0]).toMatchObject({ section: 'usage', path: ['usage', 'subscriptions', 0] });
