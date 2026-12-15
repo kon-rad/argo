@@ -1,7 +1,8 @@
-import { DEFAULT_RECALL_MIN_SIMILARITY, dedupeVaultHits, recallExcluded, shapeVaultHits, type RecallHit, type VaultSearchHit } from './org-powers.js';
+import { DEFAULT_RECALL_MIN_SIMILARITY, dedupeVaultHits, recallExcluded, recallFacts, recallMemoryFiles, shapeVaultHits, type RecallHit, type VaultSearchHit } from './org-powers.js';
 import { defaultEmbeddingProvider, loadEmbeddingConfig } from './embeddings/factory.js';
 import { hybridSearch } from './semantic.js';
 import { search } from './search.js';
+import { settings } from './settings.js';
 
 /**
  * The vault arm of recall, shared by `secondbrain memory recall` and the org CLI's deprecated `recall`. It runs on the
@@ -17,10 +18,11 @@ export function plainSnippet(html: string): string {
 
 /**
  * The vault side of recall: hybrid (keyword + vector) when embeddings are configured, else keyword, over-fetched and
- * filtered so the excluded paths (the owner's working files and finances) never come back.
+ * filtered against the built-in, settings and environment exclusions.
  */
 export async function recallVault(q: string, limit: number, env: NodeJS.ProcessEnv = process.env, extraExclude: string[] = []): Promise<RecallHit[]> {
-  const extra = [...(env.ORG_RECALL_EXCLUDE ?? '').split(',').map((s) => s.trim()).filter(Boolean), ...extraExclude];
+  const envExclude = (env.ORG_RECALL_EXCLUDE ?? '').split(',').map((prefix) => prefix.trim()).filter(Boolean);
+  const extra = [...settings().memory.exclude, ...envExclude, ...extraExclude];
   const floor = Number(env.ORG_RECALL_MIN_SIMILARITY);
   const minSimilarity = Number.isFinite(floor) && floor > 0 ? floor : DEFAULT_RECALL_MIN_SIMILARITY;
   let hits: VaultSearchHit[] = [];
@@ -37,4 +39,18 @@ export async function recallVault(q: string, limit: number, env: NodeJS.ProcessE
   const kept = shapeVaultHits(hits.filter((h) => !recallExcluded(h.ref_path, extra)), limit, minSimilarity)
     .map((h) => ({ source: 'vault' as const, ref: h.ref_path, title: h.title ?? '', text: plainSnippet(h.snippet), score: Number(h.rank) }));
   return dedupeVaultHits(kept).slice(0, limit);
+}
+
+/** Combine recall arms in their existing order after the CLI selects the facts connection. */
+export async function assembleRecallHits(
+  query: string,
+  vaultRoot: string,
+  filters: { area?: string; limit: number },
+  vaultHits: RecallHit[],
+): Promise<RecallHit[]> {
+  return [
+    ...(await recallFacts(query, filters)),
+    ...recallMemoryFiles(vaultRoot, query, Math.ceil(filters.limit / 2)),
+    ...vaultHits,
+  ];
 }

@@ -7,8 +7,8 @@ import {
 } from './service/index.js';
 import { CLIENT_VERBS, HttpBoard, NODE_CONTROLS_NEED_HTTPS, num, parseVerb, runVerb, str, USAGE, when, type BoardClient } from './cli-core.js';
 import { config } from '../../config.js';
-import { pool, setDatabaseUrl } from '../../db.js';
-import { agentDatabaseUrl } from '../../cli-org.js';
+import { pool } from '../../db.js';
+import { agentDatabaseUrl, selectAgentConnection } from '../../cli-caller.js';
 import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef } from '../../org.js';
 
 /**
@@ -77,9 +77,8 @@ export function boardClient(env: NodeJS.ProcessEnv = process.env, fetchFn: typeo
   const url = env.BOARD_URL ?? config.boardUrl;
   const token = env.BOARD_TOKEN ?? config.boardToken;
   if (url && token) return new HttpBoard(url.replace(/\/+$/, ''), token, fetchFn);
-  const agent = env.ORG_AGENT?.trim();
-  if (agent && env.SB_ORG_DB_URL) setDatabaseUrl(agentDatabaseUrl(env.SB_ORG_DB_URL, agent));
-  return new DbBoard(agent || config.orgOwner, agent ? agent : null);
+  const agent = selectAgentConnection(env);
+  return new DbBoard(agent ?? config.orgOwner, agent ?? null);
 }
 
 const HermesDoc = z.object({ id: z.string(), title: z.string() }).passthrough();
