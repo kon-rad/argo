@@ -803,6 +803,9 @@ def main(argv: list[str] | None = None) -> int:
         env = child_env(os.environ, name, runtime)
         env.update(meta.get("env", {}), ORG_AGENT=name)
         if runtime == "claude":
+            # Only the vault's runtime configuration can opt in. Never accept flags from a card.
+            if settings["runtimes"]["claude"].get("boardPermissionMode") == "bypassPermissions":
+                command.append("--dangerously-skip-permissions")
             command += ["-p", "Board request:\n" + task]
         elif runtime == "codex":
             command = [command[0], "exec", *command[1:-1], command[-1] + "\n" + task]
