@@ -179,6 +179,7 @@ export function parseCatalogArgs(args: readonly string[]): { persona?: string; j
 export async function runOwnerCommand(args: string[], session: z.infer<typeof commandSession>,
   readInput: () => Promise<string>, send: typeof fetch = fetch) {
   const credentials = commandSession.parse(session);
+  const workstation = hostSession.safeParse(credentials).success;
   const server = validatedOrigin(credentials.origin);
   const [action, id, key] = args;
   let path: string;
@@ -197,21 +198,30 @@ export async function runOwnerCommand(args: string[], session: z.infer<typeof co
   else if (action === 'describe' && args.length === 2 && commandDefinition.shape.id.safeParse(id).success) path = 'commands/' + id;
   else if (action === 'submit' && args.length === 3 && commandDefinition.shape.id.safeParse(id).success &&
       commandRequest.shape.requestKey.safeParse(key).success) {
-    path = 'requests';
-    body = JSON.stringify(commandRequest.parse({command: id, requestKey: key, text: await readInput()}));
+    const text = await readInput();
+    const json = text.trimStart().startsWith('{');
+    if (workstation || json) {
+      if (workstation && !process.env.ORG_AGENT) throw new Error('Set ORG_AGENT to the requesting persona');
+      path = 'items';
+      const payload = json ? JSON.parse(text) : { text };
+      body = JSON.stringify({ type: 'command', subtype: id, idempotencyKey: key, payload });
+    } else {
+      path = 'requests';
+      body = JSON.stringify(commandRequest.parse({command: id, requestKey: key, text}));
+    }
+  } else if ((action === 'status' || action === 'result') && args.length === 2 && /^nj_[a-f0-9]{20}$/.test(id!)) {
+    path = 'items/' + id;
   } else if ((action === 'status' || action === 'result') && args.length === 2 && z.uuid().safeParse(id).success) path = 'requests/' + id;
   else throw new Error(usage);
   const headers: Record<string, string> = { Origin: server.origin, 'Content-Type': 'application/json' };
   if ('cookie' in credentials) headers.Cookie = credentials.cookie;
   else headers.Authorization = 'Bearer ' + credentials.token;
+  if (workstation && process.env.ORG_AGENT) headers['X-Node-Persona'] = process.env.ORG_AGENT;
   const response = await send(server.origin + '/api/nodes/' + path, {
     method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(30_000), headers, body,
   });
   if (response.status === 401 && 'token' in credentials && !credentials.token.startsWith('hca_')) {
-    // The command routes accept an agent token (hca_) or the owner's signed-in session. A machine's own paired
-    // identity is accepted for polling and reporting only, so say that instead of a bare 401.
-    throw new Error('Host command ' + action + ' returned HTTP 401: this machine is paired, but the server does not accept a ' +
-      'host identity for commands. Use an agent token (SECONDBRAIN_AGENT_TOKEN) from a card run, or the owner session.');
+    throw new Error('Host command ' + action + ' returned HTTP 401. Check enrollment and gateway version.');
   }
   if (!response.ok) throw new Error('Host command ' + action + ' returned HTTP ' + response.status);
   const data = await response.json();
@@ -221,6 +231,11 @@ export async function runOwnerCommand(args: string[], session: z.infer<typeof co
     return { ...payload, persona: catalogPersona, commands: filtered };
   }
   if (action !== 'result') return data;
+  if (path.startsWith('items/')) {
+    const detail = z.object({item:z.object({state:z.string()}), attempts:z.array(z.object({result:z.unknown()}))}).parse(data);
+    if (detail.item.state !== 'succeeded') throw new Error('Run is ' + detail.item.state + '. Use status for details.');
+    return detail.attempts.at(-1)?.result;
+  }
   const run = z.object({state: z.string(), result: z.unknown()}).parse(data);
   if (run.state !== 'succeeded') throw new Error('Run is ' + run.state + '. Use status for details.');
   return run.result;

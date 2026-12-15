@@ -1,6 +1,14 @@
 # Hosts and commands
 
-Status: **pilot, off by default**. Enable it with `MODULES=host-pilot`. The only command handler today is `word-count`.
+Enable the nodes module with `MODULES=nodes`.
+
+## Paired workstations
+
+Set `ownerWorkstation: true` on an enabled machine and apply the registry to let its paired CLI list commands and submit jobs. Both legacy and current host credentials work. This flag also grants access to owner workstation features such as board and memory. Treat the entire machine as trusted. Any process holding its credential can assert a roster persona. The server records that persona and the authenticated host. Pairing, registry changes and approval decisions remain owner operations.
+
+Set `ORG_AGENT` to the requesting persona. Run `secondbrain host-command list`, then pipe a JSON object into `secondbrain host-command submit <command> <stable-key>`. Use `status <id>` and `result <id>` with the returned job ID and same persona. JSON objects use the node queue for ticket callers too. Workstation plain text becomes a text field. Command payloads stay separate from attribution.
+
+The applied persona grant determines approval. In advisory mode, tickets can request commands executed on another machine within the token's requested scopes. The worker still needs the configured tools, credentials and pinned executable.
 
 A *command* is a registered operation with typed inputs and a verified output. A *host* is a machine you control that polls your board server over HTTPS and runs the commands it is allowed to. An *agent* asks for a command from inside its ticket; the server checks its permission, queues the request, one eligible host claims it, and the result comes back with a SHA-256 you can verify. Nothing here lets an agent run an arbitrary shell command.
 

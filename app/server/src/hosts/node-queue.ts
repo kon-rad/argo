@@ -1090,7 +1090,7 @@ export class NodeQueueService {
 
     const initialState = approvalMode === 'owner-required' ? 'awaiting_approval' : 'queued';
     const payloadWithPersona =
-      personaId && input.payload.persona === undefined
+      input.type !== 'command' && personaId && input.payload.persona === undefined
         ? { ...input.payload, persona: personaId }
         : input.payload;
     const payloadJson = JSON.stringify(payloadWithPersona);

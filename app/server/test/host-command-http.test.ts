@@ -25,7 +25,9 @@ it.each(['token', 'enrolled'] as const)('takes an authenticated owner request th
     for (const kind of ['machines', 'commands']) await mkdir(join(config, kind), { recursive: true });
     await writeFile(join(config, 'commands/count.yaml'), 'id: count\nhandler: word-count\n');
     await writeFile(join(config, 'machines', machine + '.yaml'),
-      JSON.stringify({ id: machine, enabled: true, slots: 1, commands: ['count'] }));
+      JSON.stringify({ id: machine, enabled: true, ownerWorkstation: mode === 'token', slots: 1, commands: ['count'] }));
+    await mkdir(join(config, 'agents'));
+    await writeFile(join(config, 'agents/writer.yaml'), 'host_commands: [count]\n');
     const password = randomUUID();
     const totpSecret = generateSecret();
     const origin = 'https://board.example';
@@ -55,6 +57,17 @@ it.each(['token', 'enrolled'] as const)('takes an authenticated owner request th
     await owner.post(api + 'registry/preview').set('Origin', origin).expect(400);
     const issued = await owner.post(api + 'enrollment-codes').set('Origin', origin).send({ machine }).expect(200);
     const enrolled = await request(app).post(api + 'enroll').send(issued.body).expect(200);
+    const auth = 'Bearer ' + enrolled.body.token;
+    await request(app).get(api + 'commands').set('Authorization', auth).expect(mode === 'token' ? 200 : 403);
+    if (mode === 'token') {
+      const job = { type: 'command', subtype: 'count', idempotencyKey: randomUUID(), payload: { text: 'hello' } };
+      await request(app).post(api + 'items').set('Authorization', auth).send(job).expect(403);
+      const queuedJob = await request(app).post(api + 'items').set('Authorization', auth)
+        .set('X-Node-Persona', 'writer').send(job).expect(201);
+      expect(queuedJob.body.approvalMode).toBe('auto');
+      const row = await pool.query('DELETE FROM node_jobs WHERE id=$1 RETURNING source_actor,source_host,payload', [queuedJob.body.id]);
+      expect(row.rows[0]).toEqual({ source_actor: 'writer', source_host: machine, payload: job.payload });
+    }
     await request(app).post(api + 'enroll').send(issued.body).expect(401);
     const input = { command: 'count', text: 'one two three', requestKey: randomUUID() };
     await request(app).post(api + 'requests').set('Origin', origin)
