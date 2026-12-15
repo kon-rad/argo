@@ -188,6 +188,7 @@ needs_build() {
   local artifact="$1"; shift
   [[ -e "$artifact" ]] || return 0
   for dir in "$@"; do
+    [[ -f "$dir" && "$dir" -nt "$artifact" ]] && return 0
     [[ -d "$dir" ]] || continue
     if [[ -n "$(find "$dir" -type f -newer "$artifact" -print -quit 2>/dev/null)" ]]; then
       return 0
@@ -197,11 +198,25 @@ needs_build() {
 }
 
 ensure_build() {
-  if needs_build "$APP_ROOT/server/dist/index.js" "$APP_ROOT/server/src"; then
+  # Both consumers import compiled contracts. A failed consumer build must
+  # still retry on the next run, so compare its output with shared/dist too.
+  local shared="$APP_ROOT/shared" src base rebuilt=0
+  for src in "$shared"/*.ts; do
+    base="${src##*/}"
+    base="${base%.ts}"
+    if [[ ! -f "$shared/dist/$base.d.ts" ]] ||
+       needs_build "$shared/dist/$base.js" "$src" "$shared/tsconfig.json" "$shared/package.json" "$APP_ROOT/tsconfig.base.json"; then
+      say "building shared contracts…"
+      npm run build:shared >/dev/null || die "shared contracts build failed"
+      rebuilt=1
+      break
+    fi
+  done
+  if [[ "$rebuilt" == 1 ]] || needs_build "$APP_ROOT/server/dist/index.js" "$APP_ROOT/server/src" "$shared/dist"; then
     say "building server…"
     npm -w server run build >/dev/null || die "server build failed"
   fi
-  if needs_build "$APP_ROOT/web/dist/index.html" "$APP_ROOT/web/src" "$APP_ROOT/web/index.html"; then
+  if [[ "$rebuilt" == 1 ]] || needs_build "$APP_ROOT/web/dist/index.html" "$APP_ROOT/web/src" "$APP_ROOT/web/index.html" "$shared/dist"; then
     say "building web…"
     npm -w web run build >/dev/null || die "web build failed"
   fi
