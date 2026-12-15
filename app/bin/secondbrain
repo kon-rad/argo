@@ -454,7 +454,11 @@ cmd_metrics() {
 cmd_features() {
   # The feature manifests (server/src/features/<name>/manifest.ts): list | units | wrappers | agent-clis | help.
   ensure_deps; ensure_build
-  node --no-warnings "$APP_ROOT/server/dist/cli-features.js" "$@"
+  if [[ "${1:-}" == addon ]]; then
+    (cd "$CALLER_PWD" && node --no-warnings "$APP_ROOT/server/dist/cli-features.js" "$@")
+  else
+    node --no-warnings "$APP_ROOT/server/dist/cli-features.js" "$@"
+  fi
 }
 
 cmd_doctor() {

@@ -5,7 +5,8 @@
   "type": "module",
   "bin": {
     "exoc": "./bin/exoc",
-    "secondbrain": "./bin/secondbrain"
+    "secondbrain": "./bin/secondbrain",
+    "zovo": "./bin/zovo"
   },
   "workspaces": ["shared", "server", "web"],
   "scripts": {

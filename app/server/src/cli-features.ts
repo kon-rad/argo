@@ -8,11 +8,14 @@
  *   agent-clis                      every wrapper with its client door, as bin/agent-clis.json
  *   help                            the `secondbrain <command>` lines for the launcher's help
  *   run <command> [args...]         run a feature's CLI entry in this process
+ *   addon list [--json]            list add-ons configured for this vault
+ *   addon <id> <verb> [args...]    dispatch an enabled add-on command
  *
  * `run` exits 64 for a command no manifest owns, so the launcher can tell "unknown command"
  * from the CLI's own failure.
  */
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { join, resolve } from 'node:path';
 import { agentClisJson, ALL_MANIFESTS, cliFor, commandsFor, unitsFor, wrapperScript, wrappersFor } from './features/registry.js';
 import { moduleSet } from './modules.js';
 
@@ -60,6 +63,71 @@ async function run(argv: string[]): Promise<void> {
   await import(entry);
 }
 
+async function addon(argv: string[]): Promise<void> {
+  const callerEnv = { ...process.env };
+  const { config } = await import('./config.js');
+  const addons = ALL_MANIFESTS.filter((manifest) => !manifest.core);
+  const [id, verb, ...args] = argv;
+  const catalog = addons.map(({ name, summary, cli, docs }) => ({
+    id: name,
+    summary,
+    state: config.modules.has(name) ? 'enabled' : 'disabled',
+    commands: cli.map(({ command }) => command),
+    docs,
+  }));
+
+  if (id === 'list') {
+    if (argv.includes('--json')) {
+      console.log(JSON.stringify(catalog, null, 2));
+    } else {
+      for (const item of catalog) {
+        console.log(`${item.id.padEnd(12)} ${item.state.padEnd(8)} ${item.summary}`);
+      }
+    }
+    return;
+  }
+  if (id === 'help') {
+    console.log('\nEnabled add-ons:');
+    const enabled = catalog.filter(({ state }) => state === 'enabled');
+    if (!enabled.length) console.log('  None. Run zovo addon list to explore.');
+    for (const item of enabled) {
+      console.log(`  ${item.id}: ${item.commands.join(', ') || item.summary}`);
+    }
+    return;
+  }
+
+  const manifest = addons.find(({ name }) => name === id);
+  if (!manifest || !config.modules.has(manifest.name)) {
+    const detail = manifest
+      ? `"${id}" is disabled. Add it to the vault's addons setting and run zovo doctor.`
+      : `Unknown add-on "${id ?? ''}". Run zovo addon list to see available add-ons.`;
+    console.error(`zovo: ${detail}`);
+    process.exitCode = EX_USAGE;
+    return;
+  }
+  const cli = manifest.cli.find(({ command }) => command === verb);
+  if (!cli) {
+    const commands = manifest.cli.map(({ command }) => command).join(', ');
+    console.error(commands
+      ? `zovo: unknown command "${verb ?? ''}" for "${id}". Available commands: ${commands}.`
+      : `zovo: "${id}" exposes no CLI commands. See ${manifest.docs}.`);
+    process.exitCode = EX_USAGE;
+    return;
+  }
+
+  // Use the legacy launcher too: some entries have launcher-level guards and setup.
+  const launcher = resolve(import.meta.dirname, '../../bin/secondbrain');
+  const child = spawnSync(launcher, [cli.command, ...args], { stdio: 'inherit', env: callerEnv });
+  if (child.error) {
+    console.error(`zovo: could not start add-on command: ${child.error.message}`);
+    process.exitCode = 1;
+  } else if (child.signal) {
+    process.kill(process.pid, child.signal);
+  } else {
+    process.exitCode = child.status ?? 1;
+  }
+}
+
 const [sub = 'list', ...argv] = process.argv.slice(2);
 switch (sub) {
   case 'list':
@@ -88,6 +156,9 @@ switch (sub) {
     break;
   case 'help':
     help();
+    break;
+  case 'addon':
+    await addon(argv);
     break;
   case 'run':
     await run(argv);
