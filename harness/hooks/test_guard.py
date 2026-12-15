@@ -116,7 +116,10 @@ def guard(tmp_path):
     hooks.mkdir(parents=True)
     shutil.copy(SRC, hooks / "guard.py")
     workdir = tmp_path / "work"
-    workdir.mkdir()
+    (workdir / ".agents").mkdir(parents=True)
+    # The test sandbox may itself be inside a real vault. Keep its rules out
+    # of fixture commands unless the test selects a local rules file.
+    (workdir / ".agents" / "guard.local.json").write_text("{}")
     env = {k: v for k, v in os.environ.items() if k not in ("SB_GUARD_LOCAL", "CLAUDE_PROJECT_DIR")}
 
     def run(payload, local=None, raw=None):
