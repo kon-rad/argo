@@ -108,3 +108,12 @@ def test_zovo_init_uses_existing_vault_installer(invoke):
     got = invoke("zovo", "init", "directory with spaces")
     assert got.returncode == 17
     assert json.loads(got.stdout) == ["secondbrain-vault", ["init", "directory with spaces"], ""]
+
+
+
+@pytest.mark.parametrize("group", ["vault", "addon"])
+def test_group_help_runs_without_a_build(invoke, group):
+    got = invoke("zovo", group, "--help")
+    assert got.returncode == 0
+    assert f"Usage: zovo {group}" in got.stdout
+    assert not got.stderr

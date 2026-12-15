@@ -77,3 +77,19 @@ export function externalAddonStatus(entries: readonly CatalogEntry[], enabled: R
   }
   return statuses;
 }
+
+/** Read activation results from the local server without importing or running add-on code. */
+export async function liveAddonStatus(port: number): Promise<Map<string, { state: AddonStatus['state']; reason?: string }>> {
+  const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) });
+  if (!response.ok) throw new Error('The local health endpoint did not respond successfully');
+  const body: unknown = await response.json();
+  if (!isRecord(body) || !Array.isArray(body.checks)) throw new Error('The local server did not report health checks');
+  const result = new Map<string, { state: AddonStatus['state']; reason?: string }>();
+  for (const row of body.checks) {
+    if (!isRecord(row) || typeof row.name !== 'string' || !/^addon:[a-z][a-z0-9-]*$/.test(row.name)) continue;
+    const state = row.detail;
+    if (state !== 'enabled' && state !== 'disabled' && state !== 'failed' && state !== 'incompatible') continue;
+    result.set(row.name.slice('addon:'.length), { state, ...(typeof row.hint === 'string' ? { reason: row.hint } : {}) });
+  }
+  return result;
+}

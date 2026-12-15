@@ -1,4 +1,6 @@
 import { exitFlushed } from './cli-exit.js';
+import { liveAddonStatus } from './addons/catalog.js';
+import { config } from './config.js';
 import { pool } from './db.js';
 import { healthy, runChecks, type Check } from './doctor.js';
 
@@ -18,6 +20,22 @@ function line(c: Check): string {
 
 const argv = process.argv.slice(2);
 const checks = await runChecks({ deep: argv.includes('--deep'), clis: true });
+if (argv.includes('--live')) {
+  try {
+    const live = await liveAddonStatus(config.port);
+    for (const check of checks) {
+      if (!check.name.startsWith('addon:')) continue;
+      const state = live.get(check.name.slice('addon:'.length));
+      if (state) {
+        check.detail = state.state;
+        check.ok = state.state === 'enabled' || state.state === 'disabled';
+        check.hint = state.reason;
+      }
+    }
+  } catch {
+    checks.push({ name: 'addon-runtime', ok: false, critical: false, detail: 'Could not read activation status from the local server', hint: 'Run zovo status, or omit --live.' });
+  }
+}
 const ok = healthy(checks);
 
 if (argv.includes('--json')) {

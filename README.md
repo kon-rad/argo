@@ -74,7 +74,7 @@ zovo_bin="$PWD/.secondbrain/app/bin/zovo"
 "$zovo_bin" board list
 ```
 
-Use the card ID from the list to open the same task on the board or run `"$zovo_bin" board show <card-id>`. Add a sample Markdown note and run `"$zovo_bin" vault scan` again to make it searchable. Keyword search works without a model key.
+Use the card ID from the list to open the same task on the board or run `"$zovo_bin" board show <card-id>`. Add a sample Markdown note and run `"$zovo_bin" vault scan` again to make it searchable. Find it with `"$zovo_bin" memory recall "a phrase from the note"`. Keyword search works without a model key. Use `ORG_AGENT=owner "$zovo_bin" org me` to inspect the starter owner’s identity.
 
 The [local setup guide](docs/onboarding/02-set-up-your-vault.md#step-3-run-the-app) shows how to put `zovo` on your PATH. Existing `secondbrain` and `exoc` commands still work.
 

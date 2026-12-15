@@ -87,7 +87,7 @@ Their **code** now lives under each addon's folder: `addons/classify/` (`org-cla
    ```
 
 3. From the engine root, run `npm --prefix app run build`. Restart the app using the same method you already use for this vault.
-4. Run `zovo addon list --json` and `zovo doctor`. On the running server the existing health endpoint also reports activation failures. On a stopped server these CLI commands can check package discovery and the vault’s configured state.
+4. Run `zovo addon list --json` and `zovo doctor` to check package discovery and configured state. Add `--live` to either command to see activation failures reported by the running local server.
 
 The build reads only the manifest. Package JavaScript loads during activation after enabling the add-on. Disabled add-ons have no active CLI handlers, routes, navigation or timers. To disable one, remove its ID from `addons` and restart. To remove its package, disable it first, remove its directory and rebuild. Private add-on data lives under `app/data/addons/`, scoped by vault path and add-on ID, and survives disabling, removal and reinstallation.
 

@@ -52,7 +52,7 @@ Usage:
   zovo usage <verb>              Push or inspect usage
 
 Add-ons:
-  zovo addon list [--json]       Discover installed add-ons and their state
+  zovo addon list [--json] [--live]       Discover installed add-ons and their state
   zovo addon <id> <verb>         Run a command from an enabled add-on
 USAGE
   local catalog="$APP_ROOT/server/dist/cli-features.js"
@@ -127,12 +127,17 @@ case "$cmd" in
         ;;
       vault)
         case "${2:-}" in
+          help|-h|--help) printf '%s\n' 'Usage: zovo vault scan | embed' 'Find a note with zovo memory recall <query>.' ;;
           scan|embed) exec "$SECONDBRAIN_BIN" "${@:2}" ;;
           *) invalid 'usage: zovo vault scan | embed' ;;
         esac
         ;;
       addon)
-        [[ "${2:-}" == list || $# -ge 3 ]] || invalid 'usage: zovo addon list [--json] or zovo addon <id> <verb>'
+        if [[ "${2:-}" == --help || "${2:-}" == -h ]]; then
+          printf '%s\n' 'Usage: zovo addon list [--json] [--live] or zovo addon <id> <verb>'
+          exit 0
+        fi
+        [[ "${2:-}" == list || $# -ge 3 ]] || invalid 'usage: zovo addon list [--json] [--live] or zovo addon <id> <verb>'
         exec "$SECONDBRAIN_BIN" features addon "${@:2}"
         ;;
       *) invalid "unknown command '$cmd'. Run zovo help." ;;

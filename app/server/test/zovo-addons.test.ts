@@ -1,9 +1,10 @@
+import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { addonManifest } from '@secondbrain/contracts/addons';
-import { catalogEntries, extensionSettings, externalAddonStatus } from '../src/addons/catalog.js';
+import { catalogEntries, extensionSettings, externalAddonStatus, liveAddonStatus } from '../src/addons/catalog.js';
 import { addonCaller, addonStorageDirectory, bootExternalAddons, type ExternalAddons } from '../src/addons/external.js';
 import { createApp } from '../src/app.js';
 import { createCard, createToken } from '../src/board.js';
@@ -102,6 +103,18 @@ describe('external package catalog and lifecycle', () => {
     });
     expect(runtime.active.size).toBe(0);
     expect(runtime.statuses).toMatchObject([{ id: 'digest', state: 'failed' }]);
+    expect(externalAddonStatus([entry], new Set(['digest']))).toMatchObject([{ id: 'digest', state: 'enabled' }]);
+    const server = createApp({ externalAddons: runtime }).listen(0, '127.0.0.1');
+    try {
+      await once(server, 'listening');
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a loopback port');
+      expect((await liveAddonStatus(address.port)).get('digest')).toEqual({
+        state: 'failed', reason: 'Activation failed. Check the add-on settings and package, or disable it.',
+      });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
     await runtime.close();
     expect(clean).toHaveBeenCalledOnce();
   });
