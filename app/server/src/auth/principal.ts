@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { agentCommandIds, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { effectiveCommandIds, type HostRegistry } from '@secondbrain/contracts/hosts';
 import { HttpError } from '../routes/http.js';
 
 export interface QueryResultLike<T = Record<string, unknown>> {
@@ -367,7 +367,7 @@ export function intersectAgentScopes(
   machineDef: HostRegistry['machines'][number],
   requested?: AgentTokenScopes,
 ): AgentTokenScopes {
-  const personaCommands = agentCommandIds(personaGrant);
+  const personaCommands = effectiveCommandIds(personaGrant);
   const machineCommands = new Set(machineDef.commands);
   const baseCommands = personaCommands.filter(cmd => machineCommands.has(cmd));
   const commands = intersectStrings(baseCommands, requested?.commands);

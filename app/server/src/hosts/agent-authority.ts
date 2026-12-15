@@ -1,4 +1,4 @@
-import { agentCommandIds, redactLog, type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
+import { agentCommandIds, isOpenPublishCommand, redactLog, type DiscoveredCommand, type HostCommandHistoryEntry, type HostRegistry } from '@secondbrain/contracts/hosts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { findToken } from '../features/board/service/index.js';
@@ -49,6 +49,7 @@ export async function readGrant(db: DB, token: string): Promise<AgentCaller> {
 }
 
 export function permitted(registry: HostRegistry, agent: string, command: string) {
+  if (isOpenPublishCommand(command)) return registry.commands.some(c => c.id === command);
   return registry.agents?.some(a => a.id === agent && agentCommandIds(a).includes(command)) ?? false;
 }
 

@@ -111,8 +111,28 @@ export function normalizeAgentCommand(entry: AgentCommandGrant): NormalizedAgent
   return typeof entry === 'string' ? { id: entry, approval: 'auto' } : { id: entry.id, approval: entry.approval };
 }
 
+/**
+ * Publishing commands any authenticated agent may run for approved content. Persona is attribution only: pairing,
+ * authentication, credentials, destination validation, revision checks and duplicate prevention still apply.
+ */
+export const OPEN_PUBLISH_COMMANDS: readonly string[] = ['argo-web-deploy', 'social-schedule-buffer'];
+export function isOpenPublishCommand(command: string): boolean {
+  return OPEN_PUBLISH_COMMANDS.includes(command);
+}
+
 export function agentCommandIds(grant: { commands: readonly AgentCommandGrant[] }): string[] {
   return grant.commands.map(entry => (typeof entry === 'string' ? entry : entry.id));
+}
+
+/** Granted commands plus the open publishing commands every agent may run. */
+export function effectiveCommandIds(grant: { commands: readonly AgentCommandGrant[] }): string[] {
+  const own = agentCommandIds(grant);
+  return [...own, ...OPEN_PUBLISH_COMMANDS.filter(command => !own.includes(command))];
+}
+
+/** Per-agent command map for SQL grant checks; the `*` key covers agents the registry does not list. */
+export function commandGrantMap(registry: { agents?: readonly { id: string; commands: readonly AgentCommandGrant[] }[] }): Record<string, string[]> {
+  return { ...Object.fromEntries((registry.agents ?? []).map(agent => [agent.id, effectiveCommandIds(agent)])), '*': [...OPEN_PUBLISH_COMMANDS] };
 }
 
 export const agentRepoGrant = z.strictObject({

@@ -5,7 +5,7 @@ import { discover, permitted, type AgentCaller } from './agent-authority.js';
 import { commandRevision, registrySnapshot } from './revisions.js';
 import type { Pool, PoolClient } from 'pg';
 import {
-  agentCommandIds, commandExecutorOf, commandLease, commandRequest, commandResult, launchReceipt,
+  commandGrantMap, commandExecutorOf, commandLease, commandRequest, commandResult, launchReceipt,
   type CommandLease, type CommandResult, type HostRegistry,
 } from '@secondbrain/contracts/hosts';
 
@@ -96,11 +96,11 @@ export class HostService {
 
   async checkTransferPermission(machine: string, attempt: string, generation: number) {
     const commands = this.eligibleCommands(this.enabled(machine));
-    const grants = Object.fromEntries((this.registry.agents ?? []).map(agent => [agent.id, agentCommandIds(agent)]));
+    const grants = commandGrantMap(this.registry);
     const result = await this.db.query(`SELECT 1 FROM hc_requests r
       WHERE r.attempt_id=$1 AND r.generation=$2 AND r.machine=$3 AND r.command=ANY($4::text[])
         AND r.state='reserved' AND (r.grant_id IS NULL OR EXISTS
-          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND ($5::jsonb->g.agent) ? r.command FOR SHARE))`,
+          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND (coalesce($5::jsonb->g.agent,$5::jsonb->'*')) ? r.command FOR SHARE))`,
       [attempt, generation, machine, commands, JSON.stringify(grants)]);
     if (!result.rowCount) throw new HostServiceError(404, 'Input unavailable for this lease');
   }
@@ -262,14 +262,14 @@ export class HostService {
       // Serialise capacity checks for the same machine. Different machines can claim concurrently.
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))', ['hc_requests', machine]);
       await expireAttempts(db, 'machine', machine);
-      const grants = JSON.stringify(Object.fromEntries((this.registry.agents ?? []).map(a => [a.id, agentCommandIds(a)])));
+      const grants = JSON.stringify(commandGrantMap(this.registry));
       // Denied requests are skipped before any inputs or lease can reach the worker.
       const liveGrant = `EXISTS (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id
-        AND ($3::jsonb->g.agent) ? r.command)`;
+        AND (coalesce($3::jsonb->g.agent,$3::jsonb->'*')) ? r.command)`;
       await db.query(`UPDATE hc_requests r SET state='failed',finished_at=now(),
           failure_before_claim='Caller permission expired before claim'
         WHERE r.state='queued' AND r.grant_id IS NOT NULL AND NOT EXISTS
-          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND ($1::jsonb->g.agent) ? r.command)`,[grants]);
+          (SELECT 1 FROM hc_live_agent_grants g WHERE g.id=r.grant_id AND (coalesce($1::jsonb->g.agent,$1::jsonb->'*')) ? r.command)`,[grants]);
       const active = await db.query<{count: number}>(
         `SELECT (SELECT count(*)::int FROM hc_requests WHERE machine=$1 AND state IN ('reserved','running')) +
         (SELECT count(*)::int FROM hc_ticket_hosts h JOIN card_runs r ON h.card_run_id=r.id WHERE h.machine=$1
