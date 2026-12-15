@@ -186,6 +186,9 @@ describe('table views on a phone, from the app data shapes', () => {
     sections[2]!.scrollIntoView = into;
     fireEvent.change(jump, { target: { value: options[2]!.value } });
     expect(into).toHaveBeenCalledWith({ inline: 'start', block: 'nearest', behavior: 'smooth' });
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }));
+    fireEvent.change(jump, { target: { value: options[2]!.value } });
+    expect(into).toHaveBeenLastCalledWith({ inline: 'start', block: 'nearest', behavior: 'auto' });
   });
 });
 

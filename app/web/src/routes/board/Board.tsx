@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChatInput } from '../../components/ChatInput.js';
 import EventFeed from '../../components/EventFeed.js';
 import { VaultMarkdown } from '../../components/VaultMarkdown.js';
@@ -115,6 +115,17 @@ function useBoardLive(board: string | undefined) {
 export default function Board() {
   const navigate = useNavigate();
   const { cardId } = useParams();
+  const { search } = useLocation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const hadPanel = useRef(false);
+  useLayoutEffect(() => {
+    if (!cardId && hadPanel.current) {
+      (opener.current?.isConnected ? opener.current : heading.current)?.focus({ preventScroll: true });
+      opener.current = null;
+    }
+    hadPanel.current = Boolean(cardId);
+  }, [cardId]);
   const [params, setParams] = useSearchParams();
   const board = params.get('board') ?? undefined;
   // `?project=<area>` is the link shape from before the PARA rename; old bookmarks keep working.
@@ -150,77 +161,98 @@ export default function Board() {
   const projectHref = (slug: string): string => `/board?${new URLSearchParams({ area: slug }).toString()}`;
   const assignees = useMemo(() => [...new Set(list.map((c) => c.assignee ?? 'none'))].sort(), [list]);
 
-  if (cards.isError) return <p className="p-4 text-sm text-[var(--warn)]">⚠ {cards.error.message}</p>;
+  if (cards.isError) return <p role="alert" className="p-4 text-sm text-[var(--warn)]">⚠ {cards.error.message}</p>;
 
   const columns = COLUMNS.map((col) => ({ ...col, rows: sortCards(list.filter((c) => col.statuses.includes(c.status)), sort) }));
 
   const select = (label: string, value: string | undefined, options: { value: string; label: string }[], onChange: (v: string) => void) => (
-    <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-label={label} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+    <select value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-label={label} className="workspace-field text-xs">
       <option value="">{label}</option>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </select>
   );
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="workspace-focus relative flex h-full min-h-0">
       {/* Phone: the filters wrap to several rows, so this column scrolls and the lanes keep a usable height. */}
-      <div className="flex min-w-0 flex-1 flex-col max-md:overflow-y-auto">
-        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--rule)] px-3 py-2 text-sm">
+      <div className={`flex min-w-0 flex-1 flex-col max-md:overflow-y-auto ${cardId ? 'max-md:invisible' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--rule)] p-[var(--space)]">
+          <div>
+            <h1 ref={heading} tabIndex={-1} className="workspace-title">Board</h1>
+            <p className="text-xs text-[var(--ink-dim)]" aria-live="polite">
+              {cards.isPending ? 'Loading cards…' : `${list.length} cards · ${live ? 'live' : 'refreshes every 15 s'}`}
+            </p>
+          </div>
+          <button type="button" aria-expanded={showNew} onClick={() => setShowNew((v) => !v)} className="workspace-control workspace-primary">
+            {showNew ? 'Close' : 'New card'}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-[calc(var(--space)/2)] border-b border-[var(--rule)] p-[var(--space)] text-sm">
           {select('All boards', board, (boards.data?.boards ?? []).map((b) => ({ value: b.slug, label: `${b.name} (${b.open})` })), (v) => set('board', v))}
           {select('Any area', area, areas.map((p) => ({ value: p, label: p })), (v) => set('area', v))}
           {select('Anyone', assignee, assignees.map((a) => ({ value: a, label: a })), (v) => set('assignee', v))}
           {select('Any kind', kind, KINDS.map((k) => ({ value: k, label: k })), (v) => set('kind', v))}
-          <select value={sort} onChange={(e) => set('sort', e.target.value === 'newest' ? '' : e.target.value)} aria-label="Sort by" className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+          <select value={sort} onChange={(e) => set('sort', e.target.value === 'newest' ? '' : e.target.value)} aria-label="Sort by" className="workspace-field text-xs">
             {SORTS.map((o) => <option key={o.key} value={o.key}>Sort: {o.label}</option>)}
           </select>
           <input value={q} onChange={(e) => set('q', e.target.value)} placeholder="Search or t_1d4c…" aria-label="Search cards"
             title="Words search the text; a ticket number (t_1d4c0eff, #1d4c or 1d4c0eff) finds the card by id"
-            className="w-40 rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs max-md:w-full" />
+            className="workspace-field w-40 text-xs max-md:w-full" />
           {ids && (
             <span className="flex items-center gap-1 rounded bg-[var(--paper-sunk)] px-2 py-0.5 text-xs">
               Only {ids.split(',').join(', ')}
               <button type="button" onClick={() => set('id', '')} aria-label="Show all cards" className="text-[var(--ink-dim)] hover:text-[var(--ink)]">✕</button>
             </span>
           )}
-          <span className="text-xs text-[var(--ink-faint)]">{list.length} cards · {live ? 'live' : 'refreshes every 15 s'}</span>
-          <button type="button" onClick={() => setShowNew((v) => !v)} className="ml-auto rounded bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white">
-            {showNew ? 'Close' : 'New card'}
-          </button>
         </div>
-        {showNew && <NewCard board={board} chart={chart.data ?? null} onCreated={(id) => { setShowNew(false); navigate(`/board/${id}${location.search}`); }} />}
+        {showNew && <NewCard board={board} chart={chart.data ?? null} onCreated={(id) => { setShowNew(false); navigate(`/board/${id}${search}`); }} />}
         {/* Phone width: one column fills most of the screen and the next one shows at the edge; this goes straight to any of them. */}
         <label className="flex items-center gap-2 border-b border-[var(--rule)] px-3 py-1 text-xs text-[var(--ink-dim)] md:hidden">
           Column
-          <select aria-label="Jump to column" value="" className="min-w-0 flex-1 rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1"
-            onChange={(e) => document.getElementById(`board-col-${e.target.value}`)?.scrollIntoView?.({ inline: 'start', block: 'nearest', behavior: 'smooth' })}>
+          <select aria-label="Jump to column" value="" className="workspace-field min-w-0 flex-1"
+            onChange={(e) => {
+              const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+              document.getElementById(`board-col-${e.target.value}`)?.scrollIntoView?.({
+                inline: 'start', block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth',
+              });
+            }}>
             <option value="" disabled>{columns.length} columns, swipe sideways or pick one</option>
             {columns.map((col) => <option key={col.key} value={col.key}>{col.label} ({col.rows.length})</option>)}
           </select>
         </label>
-        <div data-scroll-scope="board columns" className="flex min-h-0 flex-1 gap-3 overflow-x-auto p-3 max-md:min-h-96 max-md:snap-x max-md:snap-mandatory max-md:scroll-px-3">
+        <div data-scroll-scope="board columns" className="flex min-h-0 flex-1 gap-[var(--space)] overflow-x-auto bg-[var(--paper-sunk)] p-[var(--space)] max-md:min-h-96 max-md:snap-x max-md:snap-mandatory max-md:[scroll-padding-inline:var(--space)]">
           {columns.map(({ rows, ...col }) => {
             return (
-              <section key={col.key} id={`board-col-${col.key}`} className="flex w-64 shrink-0 flex-col max-md:w-[82vw] max-md:snap-start" aria-label={col.label}>
-                <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ink-dim)]">
-                  {col.label} <span className="font-normal text-[var(--ink-faint)]">{rows.length}</span>
-                  {col.key === 'done' && <span className="font-normal normal-case text-[var(--ink-faint)]"> · last 7 days</span>}
+              <section key={col.key} id={`board-col-${col.key}`} className="board-lane flex min-w-0 flex-col max-md:snap-start" aria-label={col.label}>
+                <h2 className="mb-[calc(var(--space)/2)] flex flex-wrap items-baseline gap-x-1 text-[1.2rem] font-semibold">
+                  <span className="board-status" data-status={col.key}>{col.label}</span>
+                  <span className="text-xs font-normal tabular-nums text-[var(--ink-dim)]">{rows.length}</span>
+                  {col.key === 'done' && <span className="text-xs font-normal text-[var(--ink-dim)]">· last 7 days</span>}
                 </h2>
-                <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto">
+                <ul className="min-h-0 flex-1 space-y-[calc(var(--space)/2)] overflow-y-auto p-0.5">
                   {rows.map((c) => (
-                    <li key={c.id} className={`rounded border hover:bg-[var(--paper-sunk)] ${cybazaarJob(c) ? 'border-l-4 border-l-[#68DFFF]' : ''} ${cardId === c.id ? 'border-[var(--accent)]' : 'border-[var(--rule)]'}`}>
-                      <button type="button" onClick={() => navigate(`/board/${c.id}${location.search}`)} className="w-full px-2 py-1.5 text-left text-sm">
-                        <div className="line-clamp-3">{c.ship_now && <span title="ship-now">🚀 </span>}{c.title}</div>
+                    <li key={c.id} className={`workspace-panel hover:border-[var(--accent)] ${cybazaarJob(c) ? 'border-l-4 border-l-[#68DFFF]' : ''} ${cardId === c.id ? 'board-card-selected' : ''}`}>
+                      <button
+                        type="button"
+                        aria-current={cardId === c.id ? 'true' : undefined}
+                        onClick={(event) => {
+                          opener.current = event.currentTarget;
+                          navigate(`/board/${c.id}${search}`);
+                        }}
+                        className="board-card-button w-full text-left text-sm"
+                      >
+                        <div className="line-clamp-3 font-medium [overflow-wrap:anywhere]">{c.ship_now && <span title="ship-now">🚀 </span>}{c.title}</div>
                         {cybazaarJob(c) && <span className="mt-1 inline-block rounded border border-[#68DFFF] px-1.5 py-0.5 text-[0.7rem] font-medium text-[var(--ink)]">Cybazaar</span>}
-                        <div className="mt-1 flex items-center gap-2 text-xs text-[var(--ink-dim)]">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-dim)]">
                           <AgentChip name={c.assignee} chart={chart.data} />
                           {c.kind !== 'work' && <span className="rounded bg-[var(--paper-sunk)] px-1">{c.kind}{c.rounds ? ` r${c.rounds}` : ''}</span>}
-                          {c.status === 'running' && <span className="animate-pulse">●</span>}
+                          <span className="board-status" data-status={c.status}>{c.status}</span>
                           {c.block_kind && <span title={c.block_reason ?? ''}>⛔ {c.block_kind}</span>}
                           <span className="ml-auto tabular-nums">{age(c.completed_at ?? c.started_at ?? c.created_at)}</span>
                         </div>
                       </button>
                       {/* Outside the button so the id selects like text and the chip is a real link. */}
-                      <div className="flex min-w-0 items-center gap-1.5 px-2 pb-1.5 text-[0.65rem] text-[var(--ink-faint)]">
+                      <div className="flex min-w-0 items-center gap-1.5 px-[var(--space)] pb-[calc(var(--space)/2)] text-xs text-[var(--ink-dim)]">
                         <span className="select-all font-mono">{c.id}</span>
                         {c.area_slug && <ProjectChip area={c.area_slug} project={c.project_slug} to={projectHref(c.area_slug)} />}
                       </div>
@@ -233,7 +265,7 @@ export default function Board() {
           })}
         </div>
       </div>
-      {cardId && <CardPanel id={cardId} chart={chart.data ?? null} onClose={() => navigate(`/board${location.search}`)} />}
+      {cardId && <CardPanel id={cardId} chart={chart.data ?? null} onClose={() => navigate(`/board${search}`)} />}
     </div>
   );
 }
@@ -262,31 +294,31 @@ function NewCard({ board, chart, onCreated }: { board: string | undefined; chart
   return (
     <form aria-label="New card" className="space-y-2 border-b border-[var(--rule)] bg-[var(--paper-sunk)] p-3" onSubmit={(e) => { e.preventDefault(); if (title.trim()) create.mutate(); }}>
       <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="What should be done?" maxLength={200} aria-label="Card title"
-        className="w-full rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1.5 text-sm" autoFocus />
+        className="workspace-field w-full text-sm" autoFocus />
       <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={3} placeholder="Details, links, where to put the result (optional)" aria-label="Card body"
-        className="w-full rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1.5 text-sm" />
+        className="workspace-field w-full text-sm" />
       <div className="flex flex-wrap items-center gap-2">
-        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Agent" className="max-w-full rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+        <select value={assignee} onChange={(e) => setAssignee(e.target.value)} aria-label="Agent" className="workspace-field text-xs">
           <option value="">unassigned (my backlog)</option>
           {[...byRuntime].map(([rt, list]) => (
             <optgroup key={rt} label={rt}>{list.map((a) => <option key={a.name} value={a.name}>{a.name}{a.team_slug ? ` · ${a.team_slug}` : ''} — {a.role.slice(0, 40)}</option>)}</optgroup>
           ))}
         </select>
-        <select aria-label="Area" value={area} onChange={(e) => { setArea(e.target.value); setProject(''); }} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+        <select aria-label="Area" value={area} onChange={(e) => { setArea(e.target.value); setProject(''); }} className="workspace-field text-xs">
           <option value="">area (optional)</option>
           {areas.map((p) => <option key={p.slug} value={p.slug}>{p.slug}</option>)}
         </select>
-        <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} disabled={!area} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+        <select aria-label="Project" value={project} onChange={(e) => setProject(e.target.value)} disabled={!area} className="workspace-field text-xs">
           <option value="">project (optional)</option>
           {projects.map((f) => <option key={f.slug} value={f.slug}>{f.slug}</option>)}
         </select>
-        <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+        <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)} className="workspace-field text-xs">
           {KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
-        <select aria-label="Priority" value={priority} onChange={(e) => setPriority(Number(e.target.value))} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1 text-xs">
+        <select aria-label="Priority" value={priority} onChange={(e) => setPriority(Number(e.target.value))} className="workspace-field text-xs">
           {[1, 2, 3, 4, 5].map((p) => <option key={p} value={p}>p{p}</option>)}
         </select>
-        <button type="submit" disabled={!title.trim() || create.isPending} className="rounded bg-[var(--accent)] px-3 py-1 text-xs font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={!title.trim() || create.isPending} className="workspace-control workspace-primary text-xs">
           {create.isPending ? 'Creating…' : assignee ? `Give it to ${assignee}` : 'Add to the backlog'}
         </button>
         {create.isError && <span className="text-xs text-[var(--warn)]">⚠ {create.error.message}</span>}
@@ -299,7 +331,7 @@ function Contract({ c }: { c: BoardCard['contract'] }) {
   const entries = Object.entries(c ?? {}).filter(([key, v]) => !['cybazaarJobId', 'deskJobRef'].includes(key) && v !== undefined && v !== null && !(Array.isArray(v) && !v.length));
   if (!entries.length) return null;
   return (
-    <section className="rounded border border-[var(--rule)] p-2 text-sm" aria-label="Contract">
+    <section className="workspace-panel p-[var(--space)] text-sm" aria-label="Contract">
       <h3 className="text-xs font-semibold uppercase text-[var(--ink-dim)]">Contract</h3>
       <dl className="mt-1 space-y-1">
         {entries.map(([k, v]) => (
@@ -317,6 +349,8 @@ function Contract({ c }: { c: BoardCard['contract'] }) {
 }
 
 function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => close.current?.focus({ preventScroll: true }), [id]);
   const qc = useQueryClient();
   const detail = useQuery({ queryKey: ['board', 'card', id], queryFn: () => boardApi.card(id) });
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: Infinity });
@@ -348,21 +382,32 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
   const projectOptions = tracker.find((p) => p.slug === c?.area_slug)?.projects.map((f) => f.slug) ?? [];
   if (c?.project_slug && !projectOptions.includes(c.project_slug)) projectOptions.unshift(c.project_slug);
   return (
-    <aside className="flex w-full max-w-xl shrink-0 flex-col border-l border-[var(--rule)] max-md:fixed max-md:inset-0 max-md:z-20 max-md:max-w-none max-md:bg-[var(--paper)]" aria-label="Card">
-      <div className="flex items-center gap-2 border-b border-[var(--rule)] px-3 py-2">
+    <aside
+      className="board-detail flex shrink-0 flex-col border-l border-[var(--rule)] bg-[var(--paper)] max-md:absolute max-md:inset-0"
+      aria-label="Card"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--rule)] p-[var(--space)]">
         <span className="select-all font-mono text-xs text-[var(--ink-dim)]">{id}</span>
         <button type="button" onClick={copy} aria-label={`Copy ${id}`} title="Copy the ticket number" className="rounded border border-[var(--rule)] px-1.5 text-[0.65rem] text-[var(--ink-dim)] hover:text-[var(--ink)]">
           {copied ? 'copied' : 'copy'}
         </button>
         {c && <AgentChip name={c.assignee} chart={chart} />}
-        {c && <span className="text-xs text-[var(--ink-dim)]">{c.status}{c.block_kind ? ` · ${c.block_kind}` : ''}</span>}
-        <button type="button" onClick={onClose} className="ml-auto text-sm text-[var(--ink-dim)] hover:text-[var(--ink)]" aria-label="Close">✕</button>
+        {c && <span className="board-status text-xs text-[var(--ink-dim)]" data-status={c.status}>{c.status}{c.block_kind ? ` · ${c.block_kind}` : ''}</span>}
+        <button ref={close} type="button" onClick={onClose} className="workspace-control ml-auto" aria-label="Close">Close</button>
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
-        {detail.isError && <p className="text-sm text-[var(--warn)]">⚠ {detail.error.message}</p>}
+      <div className="min-h-0 flex-1 space-y-[var(--space)] overflow-y-auto p-[var(--space)] [overflow-wrap:anywhere]">
+        {detail.isPending && <p role="status" className="text-sm text-[var(--ink-dim)]">Loading card…</p>}
+        {detail.isError && <p role="alert" className="text-sm text-[var(--warn)]">⚠ {detail.error.message}</p>}
         {c && (
           <>
-            <h2 className="text-base font-semibold">{c.ship_now && <span title="ship-now">🚀 </span>}{c.title}</h2>
+            <h2 className="text-[1.2rem] font-semibold">{c.ship_now && <span title="ship-now">🚀 </span>}{c.title}</h2>
             {cybazaarJob(c) && <div className="flex flex-wrap items-center gap-2 text-xs"><span className="rounded border border-[#68DFFF] px-1.5 py-0.5 font-medium">Cybazaar</span><Link className="text-[var(--accent)] underline" to={`/desk?marketJob=${encodeURIComponent(cybazaarJob(c)!)}`}>Open commission</Link>{c.contract.deskJobRef && <Link className="text-[var(--accent)] underline" to={`/desk?job=${encodeURIComponent(c.contract.deskJobRef)}`}>Open Desk job</Link>}</div>}
             <p className="text-xs text-[var(--ink-dim)]">
               {c.board_slug} · {c.kind}{c.work_type ? ` · ${c.work_type}` : ''}{c.needs ? ` · needs ${c.needs}` : ''} · p{c.priority} · by {c.created_by} {age(c.created_at)} ago
@@ -373,13 +418,13 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
               <span className="text-[var(--ink-dim)]">Area</span>
               <select aria-label="Card area" value={c.area_slug ?? ''}
                 onChange={(e) => tag.mutate({ area: e.target.value || null, project: null })}
-                className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1">
+                className="workspace-field">
                 <option value="">none</option>
                 {areaOptions.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
               <select aria-label="Card project" value={c.project_slug ?? ''} disabled={!c.area_slug}
                 onChange={(e) => tag.mutate({ area: c.area_slug, project: e.target.value || null })}
-                className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1">
+                className="workspace-field">
                 <option value="">no project</option>
                 {projectOptions.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
@@ -388,7 +433,7 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
             {c.body && <VaultMarkdown text={c.body} />}
             <Contract c={c.contract} />
             {c.result && (
-              <section className="rounded border border-[var(--rule)] p-2">
+              <section className="workspace-panel p-[var(--space)]">
                 <h3 className="text-xs font-semibold uppercase text-[var(--ink-dim)]">Result</h3>
                 <VaultMarkdown text={c.result} />
               </section>
@@ -401,17 +446,17 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
             )}
             {c.status !== 'done' && c.status !== 'archived' && (
               <div className="flex flex-wrap items-center gap-2 text-xs" aria-label="Actions">
-                <select aria-label="Move to" value="" onChange={(e) => e.target.value && move.mutate(e.target.value as BoardStatus)} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1">
+                <select aria-label="Move to" value="" onChange={(e) => e.target.value && move.mutate(e.target.value as BoardStatus)} className="workspace-field">
                   <option value="">move to…</option>
                   {BOARD_STATUSES.filter((s) => s !== c.status && s !== 'running').map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
-                <select aria-label="Reassign" value={assignee ?? c.assignee ?? ''} onChange={(e) => { setAssignee(e.target.value); assign.mutate(e.target.value || null); }} className="rounded border border-[var(--rule)] bg-[var(--paper)] px-2 py-1">
+                <select aria-label="Reassign" value={assignee ?? c.assignee ?? ''} onChange={(e) => { setAssignee(e.target.value); assign.mutate(e.target.value || null); }} className="workspace-field">
                   <option value="">unassigned</option>
                   {bots.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
                 </select>
-                {c.status === 'running' && <button type="button" onClick={() => finish.mutate('done')} className="rounded border border-[var(--rule)] px-2 py-1">mark done</button>}
-                {c.status === 'running' && <button type="button" onClick={() => finish.mutate('partial')} className="rounded border border-[var(--rule)] px-2 py-1">release to ready</button>}
-                {!c.ship_now && <button type="button" onClick={() => flag.mutate(true)} className="rounded border border-[var(--rule)] px-2 py-1" title="Ship without asking">ship-now</button>}
+                {c.status === 'running' && <button type="button" onClick={() => finish.mutate('done')} className="workspace-control">mark done</button>}
+                {c.status === 'running' && <button type="button" onClick={() => finish.mutate('partial')} className="workspace-control">release to ready</button>}
+                {!c.ship_now && <button type="button" onClick={() => flag.mutate(true)} className="workspace-control" title="Ship without asking">ship-now</button>}
               </div>
             )}
             {err && <p className="text-xs text-[var(--warn)]">⚠ {err.message}</p>}
@@ -435,7 +480,7 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
               <form className="mt-2 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (comment.trim() && !send.isPending) send.mutate(); }}>
                 <ChatInput value={comment} onChange={setComment} label="Comment" placeholder={`Comment as ${meta.data?.owner ?? 'owner'} (Enter sends, Shift+Enter for a new line)`}
                   onSubmit={() => { if (comment.trim() && !send.isPending) send.mutate(); }} />
-                <button type="submit" disabled={!comment.trim() || send.isPending} className="rounded border border-[var(--rule)] px-3 py-2 text-sm">Send</button>
+                <button type="submit" disabled={!comment.trim() || send.isPending} className="workspace-control text-sm">Send</button>
               </form>
             </section>
             {d!.runs.length > 0 && (

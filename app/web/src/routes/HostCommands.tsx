@@ -119,12 +119,12 @@ export default function HostCommands() {
   const commands = catalog.data?.commands ?? [];
   const machines = [...new Set(commands.flatMap((c) => c.hosts.map((h) => h.id)))].sort();
   const runs = (history.data?.runs ?? []).filter((r) => !delivery || r.delivery === delivery);
-  const control = 'rounded border border-[var(--rule)] bg-transparent px-2 py-1 text-sm';
+  const control = 'workspace-field text-sm';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4">
+    <div className="workspace-focus mx-auto max-w-6xl space-y-6 p-[var(--space)]">
       <header>
-        <h1 className="text-lg font-semibold">Host commands</h1>
+        <h1 className="workspace-title">Host commands</h1>
         <p className="text-sm text-[var(--ink-dim)]">
           Registered commands that agents can run on machines you control. A run is queued until an eligible machine polls,
           and delivered once its output is stored and verified. Ticket outcomes stay on the <Link className="underline" to="/board">board</Link>.

@@ -99,7 +99,7 @@ const nodesApi = {
 };
 
 const chip = 'inline-block rounded border px-1.5 py-0.5 text-xs';
-const control = 'rounded border border-[var(--rule)] bg-transparent px-2 py-1 text-sm';
+const control = 'workspace-field text-sm';
 
 const AVAILABILITY: Record<HostAvailability, { label: string; hint: string; tone: string }> = {
   available: { label: 'Available', hint: 'An eligible machine is online with a free slot', tone: 'border-emerald-600 text-emerald-700' },
@@ -318,7 +318,7 @@ function PreflightForm({ personas, machines }: { personas: string[]; machines: s
         </select>
         <button
           type="button"
-          className="rounded border border-[var(--rule)] px-3 py-1 text-sm"
+          className="workspace-control text-sm"
           disabled={!subtype.trim() || check.isPending}
           onClick={() => check.mutate()}
         >
@@ -453,9 +453,9 @@ export default function Hosts() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4">
+    <div className="workspace-focus mx-auto max-w-6xl space-y-5 p-[var(--space)]">
       <header className="space-y-1">
-        <h1 className="text-lg font-semibold">Hosts &amp; Capability Matrix</h1>
+        <h1 className="workspace-title">Hosts &amp; Capability Matrix</h1>
         <p className="text-sm text-[var(--ink-dim)]">
           Inspect persona grants, machine tool and credential readiness, apply registry revisions, and monitor unified runs.
           Board tickets live on the <Link className="underline" to="/board">board</Link>.

@@ -72,8 +72,7 @@ function mount(path: string) {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="/board" element={<Board />} />
-          <Route path="/board/:cardId" element={<Board />} />
+          <Route path="/board/:cardId?" element={<Board />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -138,6 +137,25 @@ describe('Board page', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'mark done' }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/finish') && c.init?.method === 'POST')).toBe(true));
     expect(JSON.parse(String(calls.find((c) => c.url.endsWith('/finish'))!.init?.body))).toEqual({ outcome: 'done' });
+  });
+
+  it('opens and dismisses the selected card while retaining filters and restoring focus', async () => {
+    const calls = mount('/board?assignee=rune&sort=priority');
+    const opener = await screen.findByRole('button', { name: /Build the board/ });
+    opener.focus();
+    // Enter on a native button dispatches this click in the browser.
+    fireEvent.click(opener);
+    const panel = await screen.findByRole('complementary', { name: 'Card' });
+    await within(panel).findByRole('heading', { name: 'Build the board' });
+    const close = within(panel).getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(close);
+    expect(calls.some(({ url }) => url.endsWith('/api/board/cards/t_00000001'))).toBe(true);
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Sort by' }).value).toBe('priority');
+
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(screen.queryByRole('complementary', { name: 'Card' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Anyone' }).value).toBe('rune');
   });
 
   it('labels a source-only Cybazaar card without inventing a Desk link', async () => {

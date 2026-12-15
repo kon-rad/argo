@@ -237,6 +237,101 @@ body {
   }
 }
 
+@layer components {
+  .workspace-title {
+    font-size: 2rem;
+    line-height: 1.15;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  .workspace-field,
+  .workspace-control {
+    max-width: 100%;
+    padding: calc(var(--space) / 3) calc(var(--space) / 1.5);
+    border: 1px solid var(--rule);
+    border-radius: var(--control-radius);
+    background: var(--paper);
+  }
+
+  .workspace-control:not(:disabled):hover { border-color: var(--ink-faint); }
+
+  .workspace-control:disabled,
+  .workspace-field:disabled { opacity: 0.55; }
+
+  .workspace-primary {
+    color: var(--action-ink);
+    background: var(--action);
+    border-color: var(--action);
+    font-weight: 600;
+  }
+
+  .workspace-panel {
+    border: 1px solid var(--rule);
+    border-radius: var(--control-radius);
+    background: var(--paper);
+    box-shadow: var(--panel-shadow);
+  }
+
+  .workspace-focus :focus-visible,
+  .workspace-field:focus-visible,
+  .workspace-control:focus-visible,
+  .workspace-tab:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .workspace-tab {
+    display: inline-flex;
+    align-items: center;
+    padding: calc(var(--space) / 2) var(--space);
+    border-block-end: 2px solid transparent;
+    color: var(--ink-dim);
+  }
+
+  .workspace-tab:hover,
+  .workspace-tab[aria-current="page"] {
+    color: var(--ink);
+    background: var(--paper-sunk);
+  }
+
+  .workspace-tab[aria-current="page"] { border-color: var(--accent); }
+
+  .board-lane { flex: 1 0 max(11rem, 165px); }
+
+  .board-card-selected { border-color: var(--accent); }
+
+  .board-card-button {
+    padding: calc(var(--space) / 2) var(--space);
+    border-radius: var(--control-radius);
+  }
+
+  .board-status::before {
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-inline-end: 0.4em;
+    border-radius: 50%;
+    background: var(--status-color, var(--ink-faint));
+    vertical-align: 0.12em;
+    content: "";
+  }
+
+  .board-status[data-status="ready"] { --status-color: var(--focus-ring); }
+  .board-status:is([data-status="running"], [data-status="review"]) { --status-color: var(--accent); }
+  .board-status[data-status="blocked"] { --status-color: var(--warn); }
+  .board-status:is([data-status="done"], [data-status="archived"]) { --status-color: var(--hermes); }
+
+  @media (min-width: 768px) {
+    .board-detail { width: min(44vw, 36rem); }
+  }
+
+  @media (max-width: 767px) {
+    .workspace-tab { min-height: 44px; }
+    .board-lane { flex: 0 0 82vw; }
+  }
+}
+
 /* Phones (below Tailwind's md, 768px). Desktop is untouched by everything in this block.
    - Inputs are 16px so iOS Safari does not zoom the page when one is focused.
    - Buttons, selects and inputs are at least 44px tall: a thumb-sized target.

@@ -28,7 +28,7 @@ export default function Browse() {
       {/* Phone width: the tree OR the note, never both squeezed side by side.
           The Browse link in the header gets back to the tree. */}
       <aside
-        className={`w-full shrink-0 overflow-y-auto border-r border-[var(--rule)] md:block md:w-72 ${path ? 'hidden' : ''}`}
+        className={`w-full shrink-0 overflow-y-auto border-r border-[var(--rule)] bg-[var(--paper-sunk)] md:block md:w-72 ${path ? 'hidden' : ''}`}
       >
         <Tree selectedPath={path} />
       </aside>
@@ -36,7 +36,7 @@ export default function Browse() {
         {path ? (
           path.endsWith('/') ? <FolderView key={path} path={path.replace(/\/+$/, '')} /> : <FileView key={path} path={path} />
         ) : (
-          <div className="flex h-full items-center justify-center p-8 text-center text-[var(--ink-dim)]">
+          <div className="flex h-full items-center justify-center p-[calc(2*var(--space))] text-center text-[var(--ink-dim)]">
             <p>
               Pick a note from the tree, or search with <kbd>⌘K</kbd>.
             </p>

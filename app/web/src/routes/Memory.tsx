@@ -57,8 +57,8 @@ export default function Memory() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-6">
-      <h1 className="text-lg font-semibold tracking-tight">Memory</h1>
+    <div className="workspace-focus mx-auto max-w-3xl p-[var(--space)]">
+      <h1 className="workspace-title">Memory</h1>
       <p className="mt-1 text-xs text-[var(--ink-dim)]">
         Facts learned from finished sessions are saved automatically, each with a source.
         Retire a fact when it is wrong or out of date.
@@ -76,14 +76,14 @@ export default function Memory() {
             value={agent}
             onChange={(e) => setAgent(e.target.value.trim())}
             placeholder="all"
-            className="w-28 rounded border border-[var(--rule)] bg-transparent px-2 py-1 font-mono text-xs"
+            className="workspace-field w-28 text-xs"
           />
         </label>
       </div>
       <ul className="mt-2 space-y-2">
         {facts.data?.facts.length === 0 && <li className="text-xs text-[var(--ink-faint)]">No facts{facts.data ? ' yet' : ''}.</li>}
         {facts.data?.facts.map((f) => (
-          <li key={f.id} className="rounded border border-[var(--rule)] p-3">
+          <li key={f.id} className="workspace-panel p-[var(--space)]">
             <div className="text-sm">
               <span className="font-medium">{f.subject}:</span> {f.claim}
             </div>
@@ -97,7 +97,7 @@ export default function Memory() {
               type="button"
               disabled={retire.isPending}
               onClick={() => (retiring === f.id ? onRetire(f.id) : (setRetiring(f.id), setRetireWhy('')))}
-              className="mt-2 rounded border border-[var(--rule)] px-2.5 py-1 text-xs text-[var(--ink-dim)] hover:bg-[var(--paper-sunk)] disabled:text-[var(--ink-faint)]"
+              className="workspace-control mt-2 text-xs"
             >
               Retire
             </button>
@@ -108,7 +108,7 @@ export default function Memory() {
                   value={retireWhy}
                   onChange={(e) => setRetireWhy(e.target.value)}
                   placeholder="why it no longer holds"
-                  className="flex-1 rounded border border-[var(--rule)] bg-transparent px-2 py-1 text-xs"
+                  className="workspace-field min-w-0 flex-1 text-xs"
                 />
                 <button
                   type="button"
