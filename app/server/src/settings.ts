@@ -287,6 +287,7 @@ const Telegram = z.object({ bots: z.array(TelegramBot).default([]) }).prefault({
 /** The org module's portraits (docs/org-yaml.md "Avatars"): where `cli-org avatar generate` writes and what every image shares. */
 const OrgSettings = z
   .object({
+    ticketMachine: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/).optional(),
     avatars: z
       .object({
         /** Vault-relative folder for generated portraits whose agent names no `avatar` path yet. */

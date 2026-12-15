@@ -468,3 +468,19 @@ def test_agy_processes_are_classified_and_plumbing_ignored():
     assert (runs[12]["harness"], runs[12]["model"], runs[12]["mode"], runs[12]["ticket"]) == (
         "agy", "gemini-4-neon-high", "headless", "t_0a1b2c3d"
     )
+
+
+def test_board_launch_uses_roster_and_passes_task_as_data(vault, fake_bin, monkeypatch):
+    import io
+    from unittest.mock import patch
+    card = {"id": "t_12345678", "assignee": "bo", "title": "--help", "body": "Draft an episode"}
+    monkeypatch.chdir(vault)
+    monkeypatch.setattr(dock.sys, "argv", ["agent-dock", "board-run"])
+    monkeypatch.setattr(dock.sys, "stdin", io.StringIO(json.dumps(card)))
+    with patch.object(dock.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        assert dock.main() == 0
+        argv = run.call_args.args[0]
+        assert "-p" in argv and "opus" in argv
+        assert argv[-1] == "Board request:\n--help\n\nDraft an episode"
+        assert run.call_args.kwargs["env"]["ORG_AGENT"] == "bo"

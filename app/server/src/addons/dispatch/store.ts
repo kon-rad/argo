@@ -108,7 +108,7 @@ export async function readyCardsOwedAWake(retries: number): Promise<{ card: stri
   const { rows } = await query<{ card: string; agent: string }>(
     `SELECT c.id AS card, c.assignee AS agent FROM cards c JOIN org_agents_effective a ON a.name = c.assignee
       WHERE c.status = 'ready' AND a.retired_at IS NULL AND NOT a.paused AND a.runtime NOT IN ('human', 'session')
-        AND board_dispatch_enabled(c.board_slug)
+        AND c.contract->>'runOn' IS NULL AND board_dispatch_enabled(c.board_slug)
         AND NOT EXISTS (SELECT 1 FROM hc_task_contracts t WHERE t.card_id = c.id)
         AND NOT EXISTS (SELECT 1 FROM org_wakeups w WHERE w.agent_name = c.assignee AND w.reason = 'task' AND w.ref = c.id AND w.done_at IS NULL)
         AND NOT EXISTS (SELECT 1 FROM card_runs r WHERE r.card_id = c.id AND r.finished_at IS NULL)

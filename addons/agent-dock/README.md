@@ -254,3 +254,9 @@ Repeat on a signed-in M4 and M1 separately. Record macOS, app revision, model re
 4. Mute, pause, resume, and unmute. Confirm no capture warnings occur while muted or paused and that the task continues until explicitly stopped. Check the shortcut reference beside Voice controls.
 
 The route displayed is the system default audio input. A fixture replay or signed build does not establish physical microphone operation.
+
+## Board tickets
+
+Set `org.ticketMachine` in secondbrain.json to the default paired machine ID. Override it with the paired machine field on the board or `cli-board create "Draft an episode" --to writer --host studio`. A ticket is a fresh Agent Dock run. Coding is the common queue label for every task, including writing and media. Repo is optional context. The worker uses the machine account's permissions, installed tools, roster and runtime settings. Only give board assignment access to people and agents you trust to run those tools.
+
+A machine polls with its pairing credential. The board leases a ready card only to that machine and records the result. Offline machines leave cards queued. No other dispatcher should launch the same work. An agent can report a blocker by starting its reply with BLOCKED. A process failure blocks the ticket. A successful process exit records the agent's reply, without independently checking the deliverable.
