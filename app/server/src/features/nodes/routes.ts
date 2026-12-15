@@ -289,7 +289,10 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
       const personaGrant = service.policy.agents?.find(entry => entry.id === personaCandidate);
       if (!personaGrant) throw new HttpError(403, `Unknown persona in registry: ${personaCandidate}`);
 
-      const scopes = intersectAgentScopes(personaGrant, machineDef, input.scopes);
+      // Advisory tickets can dispatch to another worker. Execution still requires an eligible target.
+      const submitter = service.policy.policy?.enforcement === 'advisory'
+        ? { ...machineDef, commands: agentCommandIds(personaGrant) } : machineDef;
+      const scopes = intersectAgentScopes(personaGrant, submitter, input.scopes);
       const result = await mintAgentToken(db, {
         attemptId: attempt.id,
         persona: personaGrant.id,
@@ -332,6 +335,49 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   agent.all('/tickets/:card/cancel', denyAgentAdmin);
   agent.all('/items/:id/decision', denyAgentAdmin);
   agent.all('/matrix', denyAgentAdmin);
+  // Only these routes accept workstation credentials. Cookie requests continue to the session router.
+  const workstation = Router();
+  workstation.use((req, _res, next) => req.get('authorization') ? next() : next('router'));
+  function fromWorkstation<T>(req: Request, action: (service: HostService, db: PoolClient, machine: string) => Promise<T>) {
+    return current(async (service, db) => {
+      const machine = await service.authenticate(hostToken(req));
+      if (!service.policy.machines.some(m => m.id === machine && m.enabled && m.ownerWorkstation))
+        throw new HttpError(403, 'Trusted workstation required');
+      return action(service, db, machine);
+    });
+  }
+  workstation.get('/commands{/:command}', async (req, res) => {
+    const reply = await fromWorkstation(req, async (service, db) => {
+      const revision = registrySnapshot(service.policy).revision;
+      const commands = await discover(db, service.policy);
+      if (!req.params.command) return { revision, commands };
+      const command = commands.find(c => c.id === req.params.command);
+      if (!command) throw new HttpError(404, 'Unknown command');
+      return { revision, command };
+    });
+    res.set('Cache-Control', 'no-store').json(reply);
+  });
+  workstation.post('/items', async (req, res) => {
+    const result = await fromWorkstation(req, async (service, db, machine) => {
+      const input = parseOr400(enqueueNodeItemSchema, req.body);
+      const persona = req.get('X-Node-Persona');
+      if (input.type !== 'command' || !persona || !permitted(service.policy, persona, input.subtype))
+        throw new HttpError(403, 'Set ORG_AGENT to a persona granted this command');
+      return new NodeQueueService(db).enqueueItem({ kind: 'agent', id: persona, hostId: machine },
+        { ...input, persona }, service.policy);
+    });
+    res.status(201).json(result);
+  });
+  workstation.get('/items/:id', async (req, res) => {
+    const reply = await fromWorkstation(req, async (_service, db, machine) => {
+      const detail = await new NodeQueueService(db).getItem(parseOr400(itemIdParam, req.params.id));
+      if (detail.item.type !== 'command' || detail.item.source_host !== machine ||
+          detail.item.source_actor !== req.get('X-Node-Persona')) throw new HttpError(404, 'Command not found');
+      return detail;
+    });
+    res.set('Cache-Control', 'no-store').json(reply);
+  });
+  host.use(workstation);
   host.use(mapError);
 
   const owner = Router();
