@@ -58,6 +58,7 @@ function mount(path: string) {
         return Response.json({ cards: assignee ? CARDS.filter((c) => (assignee === 'none' ? c.assignee === null : c.assignee === assignee)) : CARDS });
       }
       if (u.pathname === '/api/board/cards/t_00000001') return Response.json(DETAIL);
+      if (u.pathname === '/api/board/cards/t_00000005') return Response.json({ ...DETAIL, card: { ...CARDS[0]!, id: 't_00000005' }, sessions: [{ host: 'm1max', external_id: 'sess-1', source: 'claude-code', started_at: null }] });
       if (u.pathname === '/api/board/cards/t_00000004') return Response.json({ ...DETAIL, card: CARDS[3] });
       if (u.pathname === '/api/board/cards/t_00000001/comment') return Response.json({ comment: { id: 2, author: 'owner', body: 'looks good', created_at: '2026-10-24T09:30:00Z' } }, { status: 201 });
       if (u.pathname === '/api/board/cards/t_00000001/finish') return Response.json({ card: { ...CARDS[0], status: 'done' } });
@@ -156,6 +157,17 @@ describe('Board page', () => {
     expect(screen.queryByRole('complementary', { name: 'Card' })).toBeNull();
     expect(document.activeElement).toBe(opener);
     expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Anyone' }).value).toBe('rune');
+  });
+
+  it('shows a pending agent-logs state until sync, then links the session by host and id', async () => {
+    mount('/board/t_00000001');
+    const pending = await screen.findByRole('complementary', { name: 'Card' });
+    await within(pending).findByText('Agent logs pending sync');
+    cleanup();
+    mount('/board/t_00000005');
+    const panel = await screen.findByRole('complementary', { name: 'Card' });
+    const link = await within(panel).findByRole('link', { name: 'View agent logs' });
+    expect(link.getAttribute('href')).toBe('/usage/session/m1max/sess-1?source=claude-code');
   });
 
   it('labels a source-only Cybazaar card without inventing a Desk link', async () => {

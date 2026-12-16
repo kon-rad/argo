@@ -470,10 +470,13 @@ def test_agy_processes_are_classified_and_plumbing_ignored():
     )
 
 
-def test_board_launch_uses_roster_and_passes_task_as_data(vault, fake_bin, monkeypatch):
+@pytest.mark.parametrize("mode,skip", [("default", False), ("bypassPermissions", True), ("unknown", False)])
+def test_board_launch_uses_roster_and_passes_task_as_data(vault, fake_bin, monkeypatch, mode, skip):
     import io
     from unittest.mock import patch
-    card = {"id": "t_12345678", "assignee": "bo", "title": "--help", "body": "Draft an episode"}
+    (vault / "secondbrain.json").write_text(json.dumps({"agentDock": {"runtimes": {"claude": {"boardPermissionMode": mode}}}}))
+    card = {"id": "t_12345678", "assignee": "bo", "title": "--help", "body": "Draft an episode",
+            "boardPermissionMode": "bypassPermissions"}
     monkeypatch.chdir(vault)
     monkeypatch.setattr(dock.sys, "argv", ["agent-dock", "board-run"])
     monkeypatch.setattr(dock.sys, "stdin", io.StringIO(json.dumps(card)))
@@ -482,5 +485,6 @@ def test_board_launch_uses_roster_and_passes_task_as_data(vault, fake_bin, monke
         assert dock.main() == 0
         argv = run.call_args.args[0]
         assert "-p" in argv and "opus" in argv
+        assert ("--dangerously-skip-permissions" in argv) is skip
         assert argv[-1] == "Board request:\n--help\n\nDraft an episode"
         assert run.call_args.kwargs["env"]["ORG_AGENT"] == "bo"

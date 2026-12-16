@@ -486,6 +486,17 @@ function CardPanel({ id, chart, onClose }: { id: string; chart: OrgChart | null;
                 <button type="submit" disabled={!comment.trim() || send.isPending} className="workspace-control text-sm">Send</button>
               </form>
             </section>
+            {(d!.runs.length > 0 || (d!.sessions ?? []).length > 0) && (
+              <div className="text-xs" data-testid="agent-logs">
+                {(d!.sessions ?? []).length > 0
+                  ? d!.sessions.map((s) => (
+                      <Link key={`${s.host}/${s.source}/${s.external_id}`} className="mr-3 underline" to={`/usage/session/${encodeURIComponent(s.host)}/${encodeURIComponent(s.external_id)}?source=${encodeURIComponent(s.source)}`}>
+                        View agent logs{d!.sessions.length > 1 ? ` (${s.host}, ${s.external_id.slice(0, 8)})` : ''}
+                      </Link>
+                    ))
+                  : <span className="text-[var(--ink-dim)]" title="The session appears here once the usage sync has imported it">Agent logs pending sync</span>}
+              </div>
+            )}
             {d!.runs.length > 0 && (
               <details className="text-xs text-[var(--ink-dim)]" open>
                 <summary className="cursor-pointer">Runs ({d!.runs.length})</summary>

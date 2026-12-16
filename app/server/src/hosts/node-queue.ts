@@ -7,6 +7,7 @@ import {
   nodeAttemptOutcome,
   nodeFailurePhase,
   isAdvisory,
+  isOpenPublishCommand,
   normalizeAgentCommand,
   redactLog,
   type CapabilityMatrixResponse,
@@ -465,7 +466,9 @@ export function evaluatePreflight(
 
   let approvalMode: 'auto' | 'owner-required' = 'auto';
 
-  if (query.persona) {
+  // Publishing commands are open to every authenticated agent; persona is attribution only.
+  const openPublish = query.type === 'command' && isOpenPublishCommand(query.subtype);
+  if (query.persona && !openPublish) {
     const agent = registry.agents?.find(a => a.id === query.persona);
     if (!agent) {
       blockers.push({
@@ -1063,7 +1066,7 @@ export class NodeQueueService {
     const personaId = actor.kind === 'agent' ? actor.id : input.persona;
     let approvalMode: 'auto' | 'owner-required' = 'auto';
 
-    if (personaId) {
+    if (personaId && !(input.type === 'command' && isOpenPublishCommand(input.subtype))) {
       const agent = registry.agents?.find(a => a.id === personaId);
       if (!agent) {
         throw new HostServiceError(403, `Unknown persona '${personaId}'`);
