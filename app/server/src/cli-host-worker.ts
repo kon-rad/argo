@@ -7,7 +7,7 @@ import { readEffectiveHostRegistry } from './hosts/config.js';
 import { ReceiptJournal } from './hosts/receiptJournal.js';
 import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostCredentialRejected, type RunNodeWorkerOptions } from './hosts/worker.js';
+import { HostCredentialRejected, workerOrigin, type RunNodeWorkerOptions } from './hosts/worker.js';
 import { codingTicketOptions } from './hosts/ticket-poll.js';
 import { runBoardTicket } from './hosts/board-worker.js';
 import { coreNodeOptions, runWorkerCycle } from './hosts/worker-cycle.js';
@@ -28,7 +28,7 @@ async function main() {
     throw new Error('Usage: cli-host-worker <server-origin> [--once]');
   }
   const enrollment = server === '--enrolled' ? readEnrollment(homedir()) : undefined;
-  const origin = enrollment?.origin ?? server;
+  const origin = workerOrigin(enrollment?.origin ?? server).origin;
   const token = enrollment?.token ?? process.env.SECONDBRAIN_HOST_TOKEN;
   if (!token) throw new Error('Set SECONDBRAIN_HOST_TOKEN to the enrolled machine token');
   const binding = createHash('sha256').update(new URL(origin).origin).update('\0').update(token).digest('hex');
@@ -74,7 +74,13 @@ async function main() {
   try {
     while (!drain.signal.aborted) {
       if (mode === '--once' && vault && await runBoardTicket(origin, token, vault, drain.signal)) break;
-      const worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
+      let worked = false;
+      try {
+        worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
+      } catch (error) {
+        if (!enrollment || !vault || error instanceof HostCredentialRejected) throw error;
+        console.error('Legacy host poll failed:', error instanceof Error ? error.message : String(error));
+      }
       if (mode === '--once') break;
       if (!worked && !drain.signal.aborted) {
         await delay(5000, undefined, { signal: drain.signal }).catch(error => {

@@ -10,7 +10,7 @@ export async function runBoardTicket(origin: string, token: string, vault: strin
   async function post(body: object) {
     const res = await fetch(new URL('/api/nodes/board', origin), {
       method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+      body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(15000),
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error('Board returned ' + res.status);
