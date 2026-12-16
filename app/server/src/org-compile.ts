@@ -501,9 +501,10 @@ export function agentMarkdown(name: string, a: Yaml, doc: Yaml, mission: string)
       'Never read `CURRENT/`, never put a secret or a private note in a message, never post more than five messages in one wake, and end every wake ' +
       'with one `status` post that names a path, command or task id.',
     '',
-    'The kanban board is `cli-board` (the Second Brain engine\'s board `exo`; Hermes kanban is gone, so never run `hermes kanban` or a `kanban_*` tool). ' +
-      'Read a card with `cli-board show <id>`, list with `cli-board list`, note progress with `cli-board comment <id> "..."`, and end every card with ' +
-      '`cli-board finish <id> --done "<result and path>"` or `--block "<reason>"`. Hand work to another bot with `cli-board assign`.',
+    'Use cli-board show <id> and cli-board comment <id> <text>. Delegate a fresh coding ticket with ' +
+      'cli-board create <title> --to <agent> --host <machine> --type coding --body <scope>. ' +
+      'In a paired run the worker owns the lease and records your final response. Start with BLOCKED if unfinished. ' +
+      'Only finish manually when explicitly assigned a manual session.',
     '',
     `Your memory file is \`.agents/org/memory/${name}.md\`: read it first, append dated lines about what you learned, keep it under 200 lines. ` +
       'What the whole company should know goes in shared memory instead: `cli-org recall "<question>"` before you start, ' +
