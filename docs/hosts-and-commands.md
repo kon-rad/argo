@@ -10,7 +10,7 @@ not start an agent session. Registration stores a local executable copy inside
 the vault's ignored `.reusable-commands/` directory. Use `list` to see
 the local names and `unregister <name>` to remove a registration.
 
-A paired worker reports command names to the Host Commands page. The page
+A paired worker reports command names to the Reusable Commands tab on Hosts. The tab
 shows which machine reported each command and when. It never receives the
 script, its path, its arguments, or its output. Run a command from a session
 on a machine that has registered it. Paired board tickets can launch through

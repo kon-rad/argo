@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { DiscoveredCommand, HostAvailability, HostCommandDelivery, HostCommandHistoryEntry } from '@secondbrain/contracts/hosts';
 import { request } from '../lib/http.js';
 import { ago } from '../lib/time.js';
+import RegistryApply from './RegistryApply.js';
 import DataTable from '../components/DataTable.js';
 
 /**
@@ -13,7 +14,6 @@ import DataTable from '../components/DataTable.js';
  */
 
 type Catalog = { revision: string; commands: DiscoveredCommand[] };
-type ReusableCatalog = { machines: { machine: string; commands: string[]; reported_at: string }[] };
 type History = { runs: HostCommandHistoryEntry[] };
 
 const hostApi = {
@@ -112,13 +112,6 @@ export default function HostCommands() {
   const [machine, setMachine] = useState('');
   const [ticket, setTicket] = useState('');
   const [delivery, setDelivery] = useState<HostCommandDelivery | ''>('');
-  const reusable = useQuery({
-    queryKey: ['reusable-commands'],
-    queryFn: () => request<ReusableCatalog>('/nodes/reusable-commands'),
-    refetchInterval: 15_000,
-  });
-  const registered = reusable.data?.machines.flatMap(machine =>
-    machine.commands.map(name => ({ name, machine: machine.machine, reportedAt: machine.reported_at }))) ?? [];
   const catalog = useQuery({ queryKey: ['host-commands'], queryFn: hostApi.catalog, refetchInterval: 15_000 });
   const history = useQuery({
     queryKey: ['host-history', command, machine, ticket], queryFn: () => hostApi.history({ command, machine, ticket }), refetchInterval: 15_000,
@@ -126,40 +119,27 @@ export default function HostCommands() {
   const commands = catalog.data?.commands ?? [];
   const machines = [...new Set(commands.flatMap((c) => c.hosts.map((h) => h.id)))].sort();
   const runs = (history.data?.runs ?? []).filter((r) => !delivery || r.delivery === delivery);
-  const control = 'workspace-field text-sm';
+  const control = 'rounded border border-[var(--rule)] bg-transparent px-2 py-1 text-sm';
 
   return (
-    <div className="workspace-focus mx-auto max-w-6xl space-y-6 p-[var(--space)]">
+    <div className="mx-auto max-w-6xl space-y-6 p-4">
       <header>
-        <h1 className="workspace-title">Host commands</h1>
+        <h1 className="text-lg font-semibold">Host commands</h1>
         <p className="text-sm text-[var(--ink-dim)]">
-          See which machines have registered reusable commands and follow queued command runs.
-          Ticket outcomes are on the <Link className="underline" to="/board">board</Link>.
+          Registered commands that agents can run on machines you control. A run is queued until an eligible machine polls,
+          and delivered once its output is stored and verified. Ticket outcomes stay on the <Link className="underline" to="/board">board</Link>.
         </p>
       </header>
 
-      <section aria-labelledby="reusable-commands-h">
-        <h2 id="reusable-commands-h" className="mb-2 text-sm font-semibold">Reusable commands</h2>
-        {reusable.isError && <p role="alert">Could not load reusable commands.</p>}
-        {reusable.data && !registered.length && <p>No paired machines have reported reusable commands.</p>}
-        {registered.length > 0 && (
-          <DataTable label="Reusable commands" phone="cards" className="w-full text-sm">
-            <thead><tr><th>Command</th><th>Machine</th><th>Last reported</th></tr></thead>
-            <tbody>
-              {registered.map(({ name, machine, reportedAt }) => (
-                <tr key={machine + ':' + name}><td><code>{name}</code></td><td>{machine}</td><td>{ago(reportedAt)}</td></tr>
-              ))}
-            </tbody>
-          </DataTable>
-        )}
-      </section>
+      <RegistryApply />
 
       <section aria-labelledby="commands-h">
-        <h2 id="commands-h" className="mb-2 text-sm font-semibold">Queued commands and availability</h2>
+        <h2 id="commands-h" className="mb-2 text-sm font-semibold">Commands and availability</h2>
         {catalog.isError && <p role="alert" className="text-sm text-red-700">Could not load commands. The host-pilot module may be off, or your session expired.</p>}
         {catalog.data && !commands.length && (
           <p className="text-sm text-[var(--ink-dim)]">
-            No queued commands are configured.
+            No commands are applied yet. Run <code>secondbrain host-config setup &lt;machine&gt; &lt;command&gt; &lt;agent&gt;</code>,
+            then preview and apply the registry (see <code>docs/hosts-and-commands.md</code>).
           </p>
         )}
         {commands.length > 0 && (

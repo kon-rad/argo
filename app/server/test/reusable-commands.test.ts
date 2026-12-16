@@ -35,11 +35,14 @@ it('accepts catalog updates only from a paired machine and exposes names to a se
   const hash = createHash('sha256').update(token).digest('hex');
   const app = express();
   app.use(express.json());
+  const sessionGate: express.RequestHandler = (req, _res, next) =>
+    next(req.header('X-Test-Session') ? undefined : new HttpError(401, 'Login required'));
   for (const mount of routes({
-    app, opts: {}, remote: false, vaultRoot: process.cwd(),
-    sessionGate: (req, _res, next) => next(req.header('X-Test-Session') ? undefined : new HttpError(401, 'Login required')),
+    app, opts: {}, remote: true, vaultRoot: process.cwd(), sessionGate,
   })) {
-    if (mount.path === '/api/nodes') app.use(mount.path, mount.router);
+    if (mount.path !== '/api/nodes') continue;
+    if (mount.mount === 'session') app.use(mount.path, sessionGate, mount.router);
+    else app.use(mount.path, mount.router);
   }
   app.use(errorHandlerFor(true));
   const endpoint = '/api/nodes/reusable-commands';

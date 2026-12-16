@@ -16,7 +16,7 @@ import { ago } from '../lib/time.js';
 import DataTable from '../components/DataTable.js';
 import RegistryApply from './RegistryApply.js';
 
-type TabId = 'matrix' | 'machines' | 'registry' | 'history';
+type TabId = 'matrix' | 'machines' | 'registry' | 'reusable' | 'history';
 
 type Catalog = { revision: string | null; commands: DiscoveredCommand[] };
 type LegacyHistory = { runs: HostCommandHistoryEntry[] };
@@ -85,6 +85,9 @@ interface PreflightResponse {
 const nodesApi = {
   matrix: () => request<CapabilityMatrixResponse>('/nodes/matrix'),
   catalog: () => request<Catalog>('/nodes/commands'),
+  reusable: () => request<{ machines: { machine: string; commands: string[]; reported_at: string }[] }>(
+    '/nodes/reusable-commands',
+  ),
   items: (params: { state?: string; cardId?: string }) =>
     request<{ items: NodeJobItem[] }>('/nodes/items', params),
   itemDetail: (id: string) => request<NodeItemDetail>(`/nodes/items/${encodeURIComponent(id)}`),
@@ -380,6 +383,14 @@ export default function Hosts() {
     queryFn: nodesApi.catalog,
     refetchInterval: 15_000,
   });
+  const reusable = useQuery({
+    queryKey: ['reusable-commands'],
+    queryFn: nodesApi.reusable,
+    enabled: tab === 'reusable',
+    refetchInterval: 15_000,
+  });
+  const registered = reusable.data?.machines.flatMap(machine =>
+    machine.commands.map(name => ({ name, machine: machine.machine, reportedAt: machine.reported_at }))) ?? [];
   const itemsQuery = useQuery({
     queryKey: ['nodes-items', historyState, cardFilter],
     queryFn: () => nodesApi.items({ state: historyState || undefined, cardId: cardFilter || undefined }),
@@ -449,6 +460,7 @@ export default function Hosts() {
     { id: 'matrix', label: 'Persona & Capability Matrix' },
     { id: 'machines', label: 'Machines & Readiness' },
     { id: 'registry', label: 'Registry & Commands' },
+    { id: 'reusable', label: 'Reusable Commands' },
     { id: 'history', label: 'Unified Run History' },
   ];
 
@@ -793,6 +805,24 @@ export default function Hosts() {
             )}
           </section>
         </div>
+      )}
+
+      {tab === 'reusable' && (
+        <section aria-labelledby="reusable-commands-h" className="space-y-2">
+          <h2 id="reusable-commands-h" className="text-sm font-semibold">Reusable commands</h2>
+          {reusable.isError && <p role="alert">Could not load reusable commands.</p>}
+          {reusable.data && !registered.length && <p>No paired machines have reported reusable commands.</p>}
+          {registered.length > 0 && (
+            <DataTable label="Reusable commands" phone="cards" className="w-full text-sm">
+              <thead><tr><th>Command</th><th>Machine</th><th>Last reported</th></tr></thead>
+              <tbody>
+                {registered.map(({ name, machine, reportedAt }) => (
+                  <tr key={machine + ':' + name}><td><code>{name}</code></td><td>{machine}</td><td>{ago(reportedAt)}</td></tr>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+        </section>
       )}
 
       {tab === 'history' && (

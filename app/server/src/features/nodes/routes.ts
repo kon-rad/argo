@@ -422,16 +422,18 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   host.use(workstation);
   host.use(mapError);
 
-  const owner = Router();
-  // An owner session is required even if the installation has local login disabled.
-  owner.use(sessionGate ?? ((_req, _res, next) => next(new HttpError(403, 'Owner login required'))));
-  owner.get('/reusable-commands', async (_req, res) => {
+  const catalog = Router();
+  catalog.get('/reusable-commands', async (_req, res) => {
     const { rows } = await pool.query(`SELECT machine, commands, reported_at FROM node_reusable_commands c
       WHERE EXISTS (SELECT FROM node_credentials n WHERE n.machine_id=c.machine AND n.revoked_at IS NULL)
         OR EXISTS (SELECT FROM hc_tokens h WHERE h.machine=c.machine)
       ORDER BY machine`);
     res.set('Cache-Control', 'no-store').json({ machines: rows });
   });
+
+  const owner = Router();
+  // An owner session is required even if the installation has local login disabled.
+  owner.use(sessionGate ?? ((_req, _res, next) => next(new HttpError(403, 'Owner login required'))));
 
   owner.post('/artifacts/import', async (req, res) => {
     const input = parseOr400(artifactRef, req.body);
@@ -666,6 +668,7 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   return [
     { path: '/api/nodes', router: host, mount: 'public' },
     { path: '/api/nodes', router: agent, mount: 'public' },
+    { path: '/api/nodes', router: catalog, mount: 'session' },
     { path: '/api/nodes', router: owner, mount: 'session' },
     // Backwards-compatible alias for already-paired hosts during rollout.
     { path: '/api/host-pilot', router: host, mount: 'public' },
