@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -11,6 +13,7 @@ import {
 } from '../src/board.js';
 import { formatCard, formatDetail, HttpBoard, main, parseHermesExport } from '../src/cli-board.js';
 import { agentDatabaseUrl } from '../src/cli-org.js';
+import { runBoardTicket } from '../src/hosts/board-worker.js';
 import { query, setDatabaseUrl } from '../src/db.js';
 import { getAgent, importOrg } from '../src/org.js';
 import { ALL_MODULES, truncateAll } from './helpers.js';
@@ -88,6 +91,47 @@ it('only the selected paired machine can claim a coding card, once', async () =>
   expect(await run('studio', lease)).toBeTruthy();
   expect(await run('studio', { ...lease, result: 'Episode drafted', done: true })).toBeTruthy();
   expect(await run('studio', lease)).toBeNull();
+});
+
+it('runs a paired ticket through the candidate Agent Dock and records completion without a command registry', async () => {
+  const app = createApp({ modules: ALL_MODULES, board: { owner: 'owner' } });
+  const machine = 'board-worker-fixture';
+  const token = randomBytes(32).toString('base64url');
+  const card = await createCard('owner', {
+    title: 'Run the local fixture', assignee: 'cc-writer', work: 'coding', contract: { runOn: machine },
+  });
+  await query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)',
+    [createHash('sha256').update(token).digest('hex'), machine]);
+  const vault = await mkdtemp(resolve('paired-board-fixture-'));
+  const server = createServer(app);
+  try {
+    const roster = join(vault, '.agents', 'org');
+    await mkdir(roster, { recursive: true });
+    await writeFile(join(roster, 'org-agents.json'), JSON.stringify({
+      agents: { 'cc-writer': { runtime: 'claude-code', role: 'Writer' } },
+    }));
+    const executable = join(vault, 'fake-claude');
+    await writeFile(executable, [
+      '#!/bin/sh',
+      'test "$ORG_AGENT" = cc-writer || exit 1',
+      'test -z "$SECONDBRAIN_HOST_TOKEN" || exit 1',
+      'for arg do',
+      '  if [ "$arg" = --dangerously-skip-permissions ]; then echo "Ticket completed"; exit 0; fi',
+      'done',
+      'exit 1',
+      '',
+    ].join('\n'), { mode: 0o700 });
+    await writeFile(join(vault, 'secondbrain.json'), JSON.stringify({
+      agentDock: { runtimes: { claude: { command: executable, boardPermissionMode: 'bypassPermissions' } } },
+    }));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    expect(await runBoardTicket(origin, token, vault, new AbortController().signal)).toBe(true);
+    expect((await query('SELECT status FROM cards WHERE id=$1', [card.id])).rows[0]).toEqual({ status: 'done' });
+  } finally {
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(vault, { recursive: true, force: true });
+  }
 });
 
 describe('the record', () => {
