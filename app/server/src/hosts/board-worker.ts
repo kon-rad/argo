@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const dock = fileURLToPath(new URL('../../../../addons/agent-dock/bin/agent-dock', import.meta.url));
 
 type Ticket = { id: string; run: string; assignee: string; title: string; body: string | null };
 
@@ -19,7 +21,7 @@ export async function runBoardTicket(origin: string, token: string, vault: strin
   const lease = { id: card.id, run: card.run };
   const env = { ...process.env };
   delete env.SECONDBRAIN_HOST_TOKEN;
-  const child = spawn('python3', [join(vault,'.secondbrain','addons','agent-dock','bin','agent-dock'), 'board-run'],
+  const child = spawn('python3', [dock, 'board-run'],
     { cwd: vault, env, detached: true, stdio: 'pipe' });
   let output = '';
   let prefix = '';

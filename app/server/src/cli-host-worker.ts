@@ -41,16 +41,21 @@ async function main() {
   // so they run for an enrolled worker whose vault lists the machine.
   let core: RunNodeWorkerOptions | undefined;
   const codingVault = enrollment ? findVault() : process.env.SECONDBRAIN_HOST_CODING_VAULT;
-  if (enrollment && codingVault && existsSync(join(codingVault, '.agents','org','config','machines'))) {
-    core = coreNodeOptions(codingVault, enrollment.machine, homedir());
-  }
-  if (codingVault && (!enrollment || core)) {
-    const machine = enrollment ? readEffectiveHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
-    if (!enrollment || machine?.taskKinds?.includes('coding')) {
-      tickets = codingTicketOptions(codingVault, homedir(),
-        machine?.executables?.codex ?? process.env.SECONDBRAIN_HOST_CODEX ?? 'codex',
-        machine?.executables?.['claude-code'] ?? process.env.SECONDBRAIN_HOST_CLAUDE ?? 'claude');
+  try {
+    if (enrollment && codingVault && existsSync(join(codingVault, '.agents','org','config','machines'))) {
+      core = coreNodeOptions(codingVault, enrollment.machine, homedir());
     }
+    if (codingVault && (!enrollment || core)) {
+      const machine = enrollment ? readEffectiveHostRegistry(codingVault).machines.find(row => row.id === enrollment.machine) : undefined;
+      if (!enrollment || machine?.taskKinds?.includes('coding')) {
+        tickets = codingTicketOptions(codingVault, homedir(),
+          machine?.executables?.codex ?? process.env.SECONDBRAIN_HOST_CODEX ?? 'codex',
+          machine?.executables?.['claude-code'] ?? process.env.SECONDBRAIN_HOST_CLAUDE ?? 'claude');
+      }
+    }
+  } catch (error) {
+    if (!enrollment) throw error;
+    console.error('Legacy host setup failed:', error instanceof Error ? error.message : String(error));
   }
   const drain = new AbortController();
   const stop = () => drain.abort();
