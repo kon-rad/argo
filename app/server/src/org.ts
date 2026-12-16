@@ -579,7 +579,7 @@ export async function assertDmAllowed(from: Agent, to: Agent): Promise<void> {
   if (to.runtime === 'human') throw new OrgError(`${to.name} is reached through your lead, or with ask-owner if you are a lead`);
   if (from.team_slug && from.team_slug === to.team_slug) return;
   if ((await isLead(from.name)) && (await isLead(to.name))) return;
-  const { rows } = await query<{ allowed: boolean }>("SELECT rules->'cross_team_dm' = 'true'::jsonb AS allowed FROM org_wake_rules WHERE id");
+  const { rows } = await query<{ allowed: boolean }>('SELECT allowed FROM org_dm_policy');
   if (rows[0]?.allowed) return;
   throw new OrgError(`${from.name} can't DM ${to.name}: DMs stay inside a team or between leads; use a handoff in a shared channel`);
 }
