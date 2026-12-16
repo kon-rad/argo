@@ -148,3 +148,7 @@ An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enro
 ## Removing a grant
 
 Delete the command from the agent's `host_commands` and apply. From the next request on, that agent's list is empty, `describe` answers 404 without naming any machine, submission is refused, its earlier runs stop being readable by it, and a request still queued is failed before any host starts it. A run that already started keeps its recorded outcome and stays visible to the owner.
+
+### Comments in paired board runs
+
+A paired board claim includes the ticket body and its comments ordered by ID, with each comment author, timestamp and body. Agent Dock includes this context in every supported runtime prompt. Workers refresh `secondbrain board show <id> --json` before reporting a blocker and before finishing to pick up corrections posted during a run. Comments retain their authorship and do not grant additional permissions. An older worker payload without comments remains accepted.

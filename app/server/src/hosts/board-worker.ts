@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 
-type Ticket = { id: string; run: string; assignee: string; title: string; body: string | null };
+type Ticket = { id: string; run: string; assignee: string; title: string; body: string | null;
+  comments?: { id: number; author: string; body: string; created_at: string }[] };
 
 // Pairing selects the worker. Agent Dock selects the local persona, runtime and model exactly as for a chat.
 export async function runBoardTicket(origin: string, token: string, vault: string, signal: AbortSignal) {

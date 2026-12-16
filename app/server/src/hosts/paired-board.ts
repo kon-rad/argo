@@ -15,7 +15,10 @@ export async function pairedBoard(db: PoolClient, machine: string, input: { id?:
     const claimed = await db.query('SELECT id,title,body,assignee FROM board_card_claim(NULL,NULL,$1,5,$2,NULL,$3)', [card.assignee,card.board_slug,card.id]);
     if (!claimed.rows[0]?.id) return null;
     const run = await db.query('SELECT id::text FROM card_runs WHERE card_id=$1 AND finished_at IS NULL', [card.id]);
-    return { ...claimed.rows[0], run: run.rows[0].id };
+    const comments = await db.query(
+      'SELECT id, author, body, created_at FROM card_comments WHERE card_id=$1 ORDER BY id', [card.id],
+    );
+    return { ...claimed.rows[0], run: run.rows[0].id, comments: comments.rows };
   }
   const { rows: [lease] } = await db.query(`SELECT k.assignee FROM cards k JOIN card_runs r ON k.id=r.card_id
     WHERE k.id=$1 AND k.contract->>'runOn'=$2 AND r.id::text=$3 AND k.status='running'
