@@ -285,6 +285,10 @@ describe('org compiler: compile writes the outputs', () => {
     const org = JSON.parse(readFileSync(join(root, '.agents', 'org', 'org.json'), 'utf8'));
     expect(Object.keys(org.agents)).toEqual(['boss', 'zed', 'amy', 'kit']);
     expect(org.version).toBe(first.version);
+    const instructions = readFileSync(join(root, '.claude', 'agents', 'amy.md'), 'utf8');
+    expect(instructions).toContain('--host <machine>');
+    expect(instructions).toContain('worker owns the lease');
+    expect(instructions).not.toContain('cli-board finish');
     // A second run changes nothing: writeIfChanged makes it idempotent.
     expect(compileOrg(root).changed).toEqual([]);
   });
