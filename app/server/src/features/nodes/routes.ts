@@ -6,6 +6,7 @@ import { OPEN_PUBLISH_COMMANDS, effectiveCommandIds, artifactMaxBytes, artifactR
 import { storeInput, storeOutput, resultContent, leasedInputContent } from '../../hosts/artifacts.js';
 import { discover, exchangeGrant, history, permitted, readGrant, type AgentCaller } from '../../hosts/agent-authority.js';
 import { registrySnapshot } from '../../hosts/revisions.js';
+import { reusableCommandCatalog } from '../../hosts/reusable-commands.js';
 import { pairedBoard } from '../../hosts/paired-board.js';
 import { pool } from '../../db.js';
 import type { FeatureRoutes } from '../types.js';
@@ -234,6 +235,27 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   // Ticket execution: the same machine credential, a separate lease and receipt protocol (docs/host-task-contracts.md).
   const tickets = <T>(token: string, action: (service: TicketService, machine: string) => Promise<T>) =>
     current(async (service, db) => action(new TicketService(pool, service.policy, db), await service.authenticate(token)));
+  host.put('/reusable-commands', async (req, res) => {
+    const token = hostToken(req);
+    const { commands } = parseOr400(reusableCommandCatalog, req.body);
+    const db = await pool.connect();
+    try {
+      await db.query('BEGIN');
+      const machine = await new HostService(pool, { machines: [], commands: [] }, db).authenticate(token);
+      await db.query(`INSERT INTO node_reusable_commands(machine, commands) VALUES ($1, $2)
+        ON CONFLICT (machine) DO UPDATE SET commands = EXCLUDED.commands, reported_at = now()
+        WHERE node_reusable_commands.commands IS DISTINCT FROM EXCLUDED.commands
+          OR node_reusable_commands.reported_at < now() - interval '1 minute'`,
+      [machine, [...new Set(commands)].sort()]);
+      await db.query('COMMIT');
+    } catch (error) {
+      await db.query('ROLLBACK');
+      throw error;
+    } finally {
+      db.release();
+    }
+    res.sendStatus(204);
+  });
   host.post('/board', async (req, res) => {
     const token = hostToken(req);
     const input = z.union([z.object({}).strict(), z.object({
@@ -403,6 +425,14 @@ export const routes: FeatureRoutes = ({ vaultRoot, sessionGate }) => {
   const owner = Router();
   // An owner session is required even if the installation has local login disabled.
   owner.use(sessionGate ?? ((_req, _res, next) => next(new HttpError(403, 'Owner login required'))));
+  owner.get('/reusable-commands', async (_req, res) => {
+    const { rows } = await pool.query(`SELECT machine, commands, reported_at FROM node_reusable_commands c
+      WHERE EXISTS (SELECT FROM node_credentials n WHERE n.machine_id=c.machine AND n.revoked_at IS NULL)
+        OR EXISTS (SELECT FROM hc_tokens h WHERE h.machine=c.machine)
+      ORDER BY machine`);
+    res.set('Cache-Control', 'no-store').json({ machines: rows });
+  });
+
   owner.post('/artifacts/import', async (req, res) => {
     const input = parseOr400(artifactRef, req.body);
     const data = await readMediaObject(input);

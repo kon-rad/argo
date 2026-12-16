@@ -65,6 +65,7 @@ const EXACT: Record<string, Reply> = {
   // ring, fund
   'GET /ring': fx.ringOverview,
   'GET /fund': fx.fundOverview,
+  'GET /nodes/reusable-commands': { machines: [] },
   'GET /host-pilot/commands': fx.hostCatalog,
   'GET /host-pilot/history': fx.hostHistory,
 };

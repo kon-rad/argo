@@ -49,6 +49,7 @@ Usage:
   zovo msg <verb>                Read, post, DM or hand off work
   zovo board <verb>              Find, create, assign, claim or finish tasks
   zovo host <verb>               Pair a machine or inspect and run registered jobs
+  zovo reusable-command <verb>   Register and run local scripts
   zovo usage <verb>              Push or inspect usage
 
 Add-ons:
@@ -130,7 +131,7 @@ case "$cmd" in
     if [[ "$mode" == exoc ]]; then exec "$SECONDBRAIN_BIN" "$@"; fi
     case "$cmd" in
       init) exec "$APP_ROOT/../bin/secondbrain-vault" init "${@:2}" ;;
-      start|status|doctor) exec "$SECONDBRAIN_BIN" "$@" ;;
+      start|status|doctor|reusable-command) exec "$SECONDBRAIN_BIN" "$@" ;;
       msg)
         [[ $# -ge 2 ]] || invalid 'usage: zovo msg read | post | dm | handoff'
         exec "$SECONDBRAIN_BIN" org "${@:2}"

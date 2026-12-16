@@ -28,6 +28,9 @@ const HISTORY = { runs: [
 function mount(catalog: unknown = CATALOG, history: unknown = HISTORY) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url === '/api/nodes/reusable-commands') return Response.json({
+      machines: [{ machine: 'script-host', commands: ['render-notes'], reported_at: '2026-11-30T01:00:00Z' }],
+    });
     if (url.startsWith('/api/host-pilot/commands')) return Response.json(catalog);
     if (url.startsWith('/api/host-pilot/history')) return Response.json(history);
     return new Response('{}', { status: 404 });
@@ -41,6 +44,14 @@ function mount(catalog: unknown = CATALOG, history: unknown = HISTORY) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Host commands page', () => {
+  it('shows reusable commands and their machine without registration controls', async () => {
+    mount();
+    const table = await screen.findByRole('table', { name: 'Reusable commands' });
+    expect(within(table).getByText('render-notes')).toBeTruthy();
+    expect(within(table).getByText('script-host')).toBeTruthy();
+    expect(within(table).queryByRole('button')).toBeNull();
+  });
+
   it('shows permissions and availability for offline and unconfigured commands', async () => {
     mount();
     const row = await screen.findByTestId('command-count-words');
@@ -85,12 +96,12 @@ describe('Host commands page', () => {
 
   it('explains the empty state and a failed load without inventing data', async () => {
     mount({ revision: 'e'.repeat(64), commands: [] }, { runs: [] });
-    expect(await screen.findByText(/No commands are applied yet/)).toBeTruthy();
+    expect(await screen.findByText(/No queued commands are configured/)).toBeTruthy();
     expect(await screen.findByText('No runs match.')).toBeTruthy();
     cleanup();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 500 })));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><MemoryRouter><HostCommands /></MemoryRouter></QueryClientProvider>);
-    expect((await screen.findAllByRole('alert')).length).toBe(2);
+    expect((await screen.findAllByRole('alert')).length).toBe(3);
   });
 });

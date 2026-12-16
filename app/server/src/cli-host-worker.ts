@@ -9,6 +9,7 @@ import { readEnrollment } from './hosts/lifecycle.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HostCredentialRejected, workerOrigin, type RunNodeWorkerOptions } from './hosts/worker.js';
 import { codingTicketOptions } from './hosts/ticket-poll.js';
+import { reportReusableCommands } from './hosts/reusable-commands.js';
 import { runBoardTicket } from './hosts/board-worker.js';
 import { coreNodeOptions, runWorkerCycle } from './hosts/worker-cycle.js';
 
@@ -71,7 +72,16 @@ async function main() {
       await delay(5000, undefined, { signal: drain.signal }).catch(() => {});
     }
   };
-  const polling = board();
+  const catalog = async () => {
+    while (vault && !drain.signal.aborted && mode !== '--once') {
+      try { await reportReusableCommands(origin, token, vault); }
+      catch (error) {
+        console.error('Reusable command catalog unavailable:', error instanceof Error ? error.message : String(error));
+      }
+      await delay(15000, undefined, { signal: drain.signal }).catch(() => {});
+    }
+  };
+  const polling = Promise.all([board(), catalog()]);
   try {
     while (!drain.signal.aborted) {
       if (mode === '--once' && vault && await runBoardTicket(origin, token, vault, drain.signal)) break;
