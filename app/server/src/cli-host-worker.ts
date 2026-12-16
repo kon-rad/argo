@@ -33,15 +33,16 @@ async function main() {
   if (!token) throw new Error('Set SECONDBRAIN_HOST_TOKEN to the enrolled machine token');
   const binding = createHash('sha256').update(new URL(origin).origin).update('\0').update(token).digest('hex');
   const root = process.env.SECONDBRAIN_HOST_STATE_DIR ?? join(homedir(), '.secondbrain', 'host-receipts');
-  const journal = new ReceiptJournal(join(root, binding));
   // Agent Dock board runs require only pairing. Optional command and Git workers have independent configuration.
   const vault = findVault();
+  let journal: ReceiptJournal | undefined;
   let tickets: ReturnType<typeof codingTicketOptions> | undefined;
   // Core node commands (`/api/nodes/poll`, command items only) need this machine's id and its registry entry,
   // so they run for an enrolled worker whose vault lists the machine.
   let core: RunNodeWorkerOptions | undefined;
   const codingVault = enrollment ? findVault() : process.env.SECONDBRAIN_HOST_CODING_VAULT;
   try {
+    journal = new ReceiptJournal(join(root, binding));
     if (enrollment && codingVault && existsSync(join(codingVault, '.agents','org','config','machines'))) {
       core = coreNodeOptions(codingVault, enrollment.machine, homedir());
     }
@@ -54,7 +55,7 @@ async function main() {
       }
     }
   } catch (error) {
-    if (!enrollment) throw error;
+    if (!enrollment || !vault) throw error;
     console.error('Legacy host setup failed:', error instanceof Error ? error.message : String(error));
   }
   const drain = new AbortController();
@@ -75,11 +76,13 @@ async function main() {
     while (!drain.signal.aborted) {
       if (mode === '--once' && vault && await runBoardTicket(origin, token, vault, drain.signal)) break;
       let worked = false;
-      try {
-        worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
-      } catch (error) {
-        if (!enrollment || !vault || error instanceof HostCredentialRejected) throw error;
-        console.error('Legacy host poll failed:', error instanceof Error ? error.message : String(error));
+      if (journal) {
+        try {
+          worked = await runWorkerCycle(origin, token, { journal, core, tickets, signal: drain.signal });
+        } catch (error) {
+          if (!enrollment || !vault || error instanceof HostCredentialRejected) throw error;
+          console.error('Legacy host poll failed:', error instanceof Error ? error.message : String(error));
+        }
       }
       if (mode === '--once') break;
       if (!worked && !drain.signal.aborted) {
@@ -94,7 +97,7 @@ async function main() {
   } finally {
     stop();
     await polling;
-    journal.close();
+    journal?.close();
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
   }
