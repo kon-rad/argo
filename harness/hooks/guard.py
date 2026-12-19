@@ -84,7 +84,7 @@ def find_local_rules(payload: dict):
     if os.environ.get("SB_GUARD_LOCAL"):
         candidates.append(os.environ["SB_GUARD_LOCAL"])
     engine = os.path.dirname(os.path.dirname(HERE))
-    if os.path.basename(engine) == ".secondbrain":
+    if os.path.basename(engine) in {".zovo", ".secondbrain"}:
         candidates.append(os.path.join(os.path.dirname(engine), ".agents", "guard.local.json"))
     if os.environ.get("CLAUDE_PROJECT_DIR"):
         candidates.append(os.path.join(os.environ["CLAUDE_PROJECT_DIR"], ".agents", "guard.local.json"))

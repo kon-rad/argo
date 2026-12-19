@@ -6,16 +6,16 @@ Hermes works in the same vault, under the same rules, with the same two hooks. T
 
 ## 1. Add the hooks and the skills folder
 
-Copy the block from `.secondbrain/harness/hermes-hooks.example.yaml` into Hermes's `config.yaml`, with your vault's absolute path in place of `/path/to/vault`:
+Copy the block from `.zovo/harness/hermes-hooks.example.yaml` into Hermes's `config.yaml`, with your vault's absolute path in place of `/path/to/vault`:
 
 ```yaml
 hooks:
   pre_tool_call:
     - matcher: "terminal|read_file|write_file|patch|search_files"
-      command: "python3 /path/to/vault/.secondbrain/harness/hooks/guard.py"
+      command: "python3 /path/to/vault/.zovo/harness/hooks/guard.py"
       timeout: 5
   pre_verify:
-    - command: "python3 /path/to/vault/.secondbrain/harness/hooks/devlog_gate.py"
+    - command: "python3 /path/to/vault/.zovo/harness/hooks/devlog_gate.py"
       timeout: 10
 
 skills:
@@ -33,7 +33,7 @@ Hermes asks for consent to each exact hook command the first time it would run i
 
 ## 3. Work from the vault
 
-Run Hermes with the vault as its working directory so it finds `AGENTS.md` and so the guard can locate your `.agents/guard.local.json` (it walks up from the working directory when the engine is not at `<vault>/.secondbrain/`).
+Run Hermes with the vault as its working directory so it finds `AGENTS.md` and so the guard can locate your `.agents/guard.local.json` (it walks up from the working directory when the engine is not at `<vault>/.zovo/`).
 
 ## 4. Check it
 
@@ -46,10 +46,10 @@ Hermes reports only the current turn's edits to the gate, so a dev log written e
 Hermes keeps only session totals. The plugin in `harness/hermes/usage-ledger/` appends one JSON line per model request (tokens, model, provider, timing, and a match key, never the text) to `<hermes home>/usage/calls-YYYY-MM-DD.jsonl`. Install it in every Hermes home and profile, then restart the gateway:
 
 ```bash
-.secondbrain/harness/hermes/install-usage-ledger.sh ~/.hermes
+.zovo/harness/hermes/install-usage-ledger.sh ~/.hermes
 ```
 
-The agent ledger and `secondbrain agents-sync` read those files into the usage tables. See "Agent ledger" in the [app README](https://github.com/kon-rad/argo/blob/main/app/README.md).
+The agent ledger and `zovo agents-sync` read those files into the usage tables. See "Agent ledger" in the [app README](https://github.com/kon-rad/zovo/blob/main/app/README.md).
 
 ## Hermes on a server
 
@@ -61,6 +61,6 @@ When Hermes runs on the server next to the app:
 | `HERMES_HOME` | The machine's env | Hermes's home on this machine |
 | `ARCHIVE_SSH_HOST`, `REMOTE_HERMES_HOME`, `REMOTE_HERMES_USER` | Laptop `.env` | Pull the server's Hermes history over ssh; unset skips the pull |
 
-The guard and gate paths in the server's `config.yaml` point at the server's vault checkout, for example `/srv/vault/.secondbrain/harness/hooks/guard.py`.
+The guard and gate paths in the server's `config.yaml` point at the server's vault checkout, for example `/srv/vault/.zovo/harness/hooks/guard.py`.
 
 Next: [Connect another harness](05-other-harnesses.md), or [Connect servers and computers](06-connect-machines.md).

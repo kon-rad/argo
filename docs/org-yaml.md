@@ -11,18 +11,18 @@ This page is the reference. The agent-side behaviour (what a bot does once it is
 ```
 org.yaml  --(compile)-->  org-agents.json   (per-bot limits, tools, prompts)   read by the dispatchers
           --(compile)-->  .claude/agents/<name>.md                              identity files
-          --(compile)-->  import document   --(cli-org import)-->  org_agents, teams, org_channels,
+          --(compile)-->  import document   --(zovo org import)-->  org_agents, teams, org_channels,
                                                                     org_channel_members, org_wake_rules
 ```
 
 1. Edit `org.yaml` and commit it.
 2. Compile it. The compiler is part of your vault, not the engine; it refuses a file with errors and prints each one.
-3. Run `cli-org import <import document>` as the owner database role. It is idempotent: the file replaces the rows, and an agent dropped from the file is retired (never deleted, so its messages keep an author). To review a change before it lands, run `cli-org plan <import document>`, then `cli-org apply` instead: it retires a dropped agent only with `--prune` and drains it first.
+3. Run `zovo org import <import document>` as the owner database role. It is idempotent: the file replaces the rows, and an agent dropped from the file is retired (never deleted, so its messages keep an author). To review a change before it lands, run `zovo org plan <import document>`, then `zovo org apply` instead: it retires a dropped agent only with `--prune` and drains it first.
 4. Dispatchers pick up the new roster on their own; do not restart a dispatcher, its startup releases every claimed wakeup and strands runs in flight.
 
 A vault that ships the `org-runtime` skill does steps 2 and 3 on the server with its `refresh` command.
 
-When the full import document has an unrelated invalid runtime/model pair, the owner can sync one agent's capabilities from the compiled file with `cli-org capabilities sync <agent> <import document>`. This command validates that agent's capability names and updates only its `org_agents.capabilities` field. It leaves all other roster fields and agents untouched, and refuses bot-run calls. It is a narrow repair path; fix the invalid runtime/model entries before the next full import.
+When the full import document has an unrelated invalid runtime/model pair, the owner can sync one agent's capabilities from the compiled file with `zovo org capabilities sync <agent> <import document>`. This command validates that agent's capability names and updates only its `org_agents.capabilities` field. It leaves all other roster fields and agents untouched, and refuses bot-run calls. It is a narrow repair path; fix the invalid runtime/model entries before the next full import.
 
 ## Top-level keys
 
@@ -46,9 +46,9 @@ An agent may have a portrait. Two optional keys on its entry:
 | `avatar` | A vault-relative image (`.jpg`, `.png` or `.webp`). The app serves it at `GET /api/org/avatar/<name>` and shows it on `/org` (chart, agent pages, every author chip in the channels), on the `/usage` runs, wakes and running lists, in agent session views and in the Agents chat when a persona is chosen. An agent without one gets a round chip with its initial in its team colour |
 | `avatar_prompt` | What to draw: one or two sentences about this agent's motif and posture. The shared style goes in front of it (below), so the prompt only says what makes this agent different |
 
-Both reach the `org_agents` row through `cli-org import` (columns `avatar`, `avatar_prompt`).
+Both reach the `org_agents` row through `zovo org import` (columns `avatar`, `avatar_prompt`).
 
-**Drawing them.** `cli-org avatar generate <name>` (or `--all`) sends the style text, the reference image and the agent's prompt to a Gemini image model (`GEMINI_API_KEY` in the environment), writes the image under the vault and records the path on the row. A bot whose file already exists is skipped unless `--force`. `--dry-run` prints the prompt and writes nothing; `--org <org.json>` reads the bots from a compiled org file instead of the database (a vault whose roster is not imported yet) and `--no-db` skips the row update. `cli-org avatar show` lists the paths and prompts. The file it writes is named `<name>.<ext>` next to the agent's current `avatar`, else in `org.avatars.dir`; add the printed `avatar:` line to the agent's entry so the next import keeps it.
+**Drawing them.** `zovo org avatar generate <name>` (or `--all`) sends the style text, the reference image and the agent's prompt to a Gemini image model (`GEMINI_API_KEY` in the environment), writes the image under the vault and records the path on the row. A bot whose file already exists is skipped unless `--force`. `--dry-run` prints the prompt and writes nothing; `--org <org.json>` reads the bots from a compiled org file instead of the database (a vault whose roster is not imported yet) and `--no-db` skips the row update. `zovo org avatar show` lists the paths and prompts. The file it writes is named `<name>.<ext>` next to the agent's current `avatar`, else in `org.avatars.dir`; add the printed `avatar:` line to the agent's entry so the next import keeps it.
 
 `secondbrain.json`:
 
@@ -98,9 +98,9 @@ The import replaces the stored rules whole. Deleting the block returns every key
 ### Check it
 
 ```bash
-cli-org import <import document>
+zovo org import <import document>
 psql "$DATABASE_URL" -c "select rules, org_version, updated_at from org_wake_rules"
-cli-org wakeups --all          # open wakeups right after you post as the owner
+zovo org wakeups --all          # open wakeups right after you post as the owner
 ```
 
 The import fails, with a message, on an unknown key, a bad `owner_channel_post` value, a `channel_leads` channel that does not exist, or a lead that is the human or not in `agents`.
@@ -110,8 +110,8 @@ The import fails, with a message, on an unknown key, a bad `owner_channel_post` 
 | Change | Who can do it | What stops anyone else |
 |---|---|---|
 | Edit `org.yaml` | Anyone with write access to the vault repo: the owner, or a coding agent working on the vault | Review: commit it and read the diff. An edit alone changes nothing running |
-| Make it live (`cli-org import`) | Whoever holds the owner database role, in practice the owner or the server's refresh job | A bot's database role can read the roster but not write it, so a bot cannot import. The `capabilities` the wrappers check are the database rows, not the file a bot could edit |
-| Pause, resume or override one bot's runtime or model without a file edit | The owner through `cli-org pause`, `resume`, `set` | Stored as overrides; `set <bot> --clear` returns the bot to the file |
+| Make it live (`zovo org import`) | Whoever holds the owner database role, in practice the owner or the server's refresh job | A bot's database role can read the roster but not write it, so a bot cannot import. The `capabilities` the wrappers check are the database rows, not the file a bot could edit |
+| Pause, resume or override one bot's runtime or model without a file edit | The owner through `zovo org pause`, `resume`, `set` | Stored as overrides; `set <bot> --clear` returns the bot to the file |
 | Change the trigger itself (a new kind of wake) | A pull request to this repository with a migration and a test | `main` is protected |
 
 Keep the human the only author of `wake_rules`. A bot proposing a change should raise it as a card on the board, so the diff reaches the owner as something to read.
@@ -123,7 +123,7 @@ Keep the human the only author of `wake_rules`. A bot proposing a change should 
 | Bots to answer untagged owner posts in team channels | `owner_channel_post: wake_lead` |
 | The same for a shared channel | add `channel_leads: { build-room: <bot> }` |
 | Quiet the bot-to-bot chatter | lower `bot_wakes_per_target_per_day` |
-| Stop a bot waking on its team's tags during an outage | `cli-org pause <bot> --reason "..."` (no file edit) |
+| Stop a bot waking on its team's tags during an outage | `zovo org pause <bot> --reason "..."` (no file edit) |
 | More or fewer wakes for one bot | `wakes_per_day` and `cooldown_minutes` on that agent |
 
 ## Model floors

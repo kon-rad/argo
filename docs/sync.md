@@ -1,16 +1,16 @@
 # Vault sync
 
-Status: **works** - `secondbrain-vault sync` ships and keeps every checkout committed, pulled and pushed on a timer.
+Status: **works** - `zovo vault sync` ships and keeps every checkout committed, pulled and pushed on a timer.
 
-The vault is a git repo, and every machine that works in it (your laptop, a second computer, a server running agents) has its own checkout. `secondbrain-vault sync` keeps those checkouts in step without anyone pushing by hand: on a timer, each machine commits its own changes, scans them for secrets, pulls everyone else's and pushes. It is built to lose no work, leak no key, and give way to the agent sessions editing the same files.
+The vault is a git repo, and every machine that works in it (your laptop, a second computer, a server running agents) has its own checkout. `zovo vault sync` keeps those checkouts in step without anyone pushing by hand: on a timer, each machine commits its own changes, scans them for secrets, pulls everyone else's and pushes. It is built to lose no work, leak no key, and give way to the agent sessions editing the same files.
 
 ```
-.secondbrain/bin/secondbrain-vault sync run [--dry-run]       one pass, now
-.secondbrain/bin/secondbrain-vault sync install [--interval MIN] [--render DIR]
+.zovo/app/bin/zovo vault sync run [--dry-run]       one pass, now
+.zovo/app/bin/zovo vault sync install [--interval MIN] [--render DIR]
                                                                schedule it on this machine
-.secondbrain/bin/secondbrain-vault sync uninstall
-.secondbrain/bin/secondbrain-vault sync status [--json]       last run, last success, ahead/behind, problems
-.secondbrain/bin/secondbrain-vault sync resolve [--keep local|remote NOTE]
+.zovo/app/bin/zovo vault sync uninstall
+.zovo/app/bin/zovo vault sync status [--json]       last run, last success, ahead/behind, problems
+.zovo/app/bin/zovo vault sync resolve [--keep local|remote NOTE]
                                                                list conflict copies, pick a side
 ```
 
@@ -50,8 +50,8 @@ A run never force-pushes, never rewrites pushed history and never deletes a file
 
 ```bash
 cd <your vault>
-.secondbrain/bin/secondbrain-vault sync run --dry-run   # stage, scan, fetch, report; no commit, no push
-.secondbrain/bin/secondbrain-vault sync install          # every 60 minutes, and at login
+.zovo/app/bin/zovo vault sync run --dry-run   # stage, scan, fetch, report; no commit, no push
+.zovo/app/bin/zovo vault sync install          # every 60 minutes, and at login
 ```
 
 `install` schedules `sync run` with launchd on macOS and a systemd user timer on Linux, and writes a small shim to `~/.local/libexec/secondbrain/` that runs the engine's `tools/sbsync.py` from the vault, so moving the engine pin updates the sync too. `--interval` sets the minutes (default `SYNC_INTERVAL_MIN`, else 60). `--render DIR` writes the scheduler files to a folder without installing anything, so you can read them first.

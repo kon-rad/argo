@@ -42,6 +42,7 @@ const env: Env = {
   home: homedir(), user: userInfo().username, vaultDir: config.vaultRoot,
   templateDir: join(appRoot, 'deploy', 'telegram'),
   bridgeUnitTemplate: [join(appRoot, '..', 'addons', 'telegram-bridge', 'telegram-bridge.service'),
+    join(config.vaultRoot, '.zovo', 'addons', 'telegram-bridge', 'telegram-bridge.service'),
     join(config.vaultRoot, '.secondbrain', 'addons', 'telegram-bridge', 'telegram-bridge.service')].find((p) => existsSync(p))
     ?? join(config.vaultRoot, '.secondbrain', 'addons', 'telegram-bridge', 'telegram-bridge.service'),
   stateDir: config.env.SECONDBRAIN_TELEGRAM_DIR ?? join(homedir(), '.local', 'share', 'secondbrain', 'telegram'),

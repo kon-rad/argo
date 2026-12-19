@@ -117,7 +117,7 @@ function checkVault(): Check {
   if (!existsSync(agents)) return pass('vault', 'no AGENTS.md (fine for a bare engine checkout)', false);
   const stale = existsSync(local) && statSync(local).mtimeMs > statSync(agents).mtimeMs;
   if (stale) {
-    return fail('vault', 'AGENTS.local.md is newer than AGENTS.md', 'regenerate it: .secondbrain/bin/secondbrain-vault rules', false);
+    return fail('vault', 'AGENTS.local.md is newer than AGENTS.md', 'regenerate it: zovo vault rules', false);
   }
   return pass('vault', 'AGENTS.md is up to date');
 }

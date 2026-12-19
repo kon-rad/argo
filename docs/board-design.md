@@ -21,7 +21,7 @@ The board is two halves wearing one name.
 - **The record**: cards, comments, events, dependencies, run history. Every human, page and report needs it. It belongs in Postgres next to `teams`, `projects`, `features` and `org_agents`, where the org module's write path and row-level security already are.
 - **The execution**: the atomic claim, the crash reclaim, spawning a worker, its workspace, its budget, review dispatch, notifications, the tool set the worker's model sees. Only the thing that runs work needs it. Today Hermes does this (its `kanban_db.py` is some four thousand lines over seven tables, of which the org uses a tenth).
 
-Nobody should rebuild the second half to get the first. So the engine takes the record, and anything that runs work is a **lane**: a value of `org_agents.runtime` plus an adapter that claims cards, runs them and reports back. Hermes is the first lane. Claude Code (the `cc-*` dispatcher) is the second. zen-agent (in this repo since [#38](https://github.com/kon-rad/argo/pull/38)) is the third, and the reason the seam is a *runtime* value: a lane needs a roster value and a few hundred lines of adapter, not a board.
+Nobody should rebuild the second half to get the first. So the engine takes the record, and anything that runs work is a **lane**: a value of `org_agents.runtime` plus an adapter that claims cards, runs them and reports back. Hermes is the first lane. Claude Code (the `cc-*` dispatcher) is the second. zen-agent (in this repo since [#38](https://github.com/kon-rad/zovo/pull/38)) is the third, and the reason the seam is a *runtime* value: a lane needs a roster value and a few hundred lines of adapter, not a board.
 
 The split also answers robustness without a proxy: one writer, real transactions, `SELECT … FOR UPDATE SKIP LOCKED` for claims (SQLite has no equivalent), `pg_notify` behind the server's SSE instead of a five-second poll, no root SSH keys, no per-call subprocess.
 
@@ -140,7 +140,7 @@ CREATE TABLE board_tokens (                          -- a device or agent proces
 );
 ```
 
-Two things to notice. `org_agents.runtime` gains `zen-agent` and `session` (the vault session, which today is a pseudo-agent in TypeScript) so that *every* assignee is a roster row and the FK holds; the Claude Code lanes and the Hermes profiles become roster rows on import too, with no team and `runtime` `claude-code` or `hermes`. And `org_messages.task_id` gets a foreign key to `cards` in the last stage, after orphan ids are backfilled, so a status post about a card and the card can never disagree.
+Every assignee needs a roster row so the foreign key can resolve. Import the session and runtime profiles before adding that constraint. Backfill orphaned task IDs before linking `org_messages.task_id` to `cards`.
 
 ### 3.3 The status machine
 
@@ -194,7 +194,7 @@ Reads are plain `SELECT`s under row-level security. Cards are company work, so, 
 ```
  browser (phone, laptop, TV)      an agent on any machine           a process on the server
  ───────────────────────────      ───────────────────────            ────────────────────────
- login session (TOTP)             Authorization: Bearer <token>      psql / cli-board as sb_org
+ login session (TOTP)             Authorization: Bearer <token>      psql / zovo board as sb_org
  acts as ORG_OWNER                board_tokens → agent_name          SET org.agent = <name>
             │                               │                                  │
             └──────────────┬────────────────┘                                  │
@@ -203,7 +203,7 @@ Reads are plain `SELECT`s under row-level security. Cards are company work, so, 
 ```
 
 1. **Browser.** The app's existing login (`auth.requireSession`, origin check). The server acts as `ORG_OWNER`, as `/api/org` does today. The page can also "act as" another roster member only if the owner chooses to; the default is the owner, and that is a later feature, not this design.
-2. **Any device over HTTPS.** A bearer token from `board_tokens`, minted by the owner with `cli-org token create <agent> --label "<where it runs>"`, shown once, hashed at rest, revocable. The server resolves it to `agent_name`, opens a transaction, `SET LOCAL org.agent`, and every function and policy sees that caller. This is the same pattern as the usage ledger's `ingest_devices` (one token decides whose rows get written; a machine can never write another machine's rows). The token router is mounted before the session gate, like `/api/ingest`. An agent that holds a token can be anywhere: a laptop, a server, a phone running a script.
+2. **Any device over HTTPS.** A bearer token from `board_tokens`, minted by the owner with `zovo org token create <agent> --label "<where it runs>"`, shown once, hashed at rest, revocable. The server resolves it to `agent_name`, opens a transaction, `SET LOCAL org.agent`, and every function and policy sees that caller. This is the same pattern as the usage ledger's `ingest_devices` (one token decides whose rows get written; a machine can never write another machine's rows). The token router is mounted before the session gate, like `/api/ingest`. An agent that holds a token can be anywhere: a laptop, a server, a phone running a script.
 3. **On the server.** The `sb_org` role with `org.agent` in the connection, as `cli-org` already connects. No change.
 
 What this removes: the hub bearer token in the app's env, the hub's own allowlist, the SSH keys the remote kanban skills used, and the rate-limited port 22 path. What it does not add: any new outbound connection. The board is reachable only where the app is, behind the same login and origin check.
@@ -236,24 +236,24 @@ Mounted only when `board` is in `MODULES`; off by default like every module. Ids
 
 Errors use the app's `{ error: { message } }` shape. Nothing here is new machinery: `wrap`, `parseOr400`, zod schemas and the SSE pattern are already in `app/server/src/routes/`.
 
-### 5.2 CLI: `cli-board` (also `secondbrain board`)
+### 5.2 CLI: `cli-board` (also `zovo board`)
 
 ```
-cli-board list [--board b] [--status s] [--assignee a] [--area a] [--project p] [--json]
-cli-board show <card> [--json]
-cli-board create "<title>" --to <agent> --area a [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N] [--after t_…]... [--body "..."] [--contract file.json] [--ship-now] [--json]
-cli-board comment <card> "<body>"
-cli-board assign <card> <agent> [--area a --project p]
-cli-board move <card> <status> ["<note>"]
-cli-board link <card> --after <card>
-cli-board claim --runtime <r> [--agent a] [--json]
-cli-board heartbeat <card> [--tokens N --turns N]
-cli-board finish <card> --done "<result>" | --blocked <kind> "<why>" | --budget
-cli-board watch [--board b]                       SSE to stdout, one JSON line per event
-cli-board token create <agent> --label "..." | list | revoke <id>     (owner)
+zovo board list [--board b] [--status s] [--assignee a] [--area a] [--project p] [--json]
+zovo board show <card> [--json]
+zovo board create "<title>" --to <agent> --area a [--project p] [--kind k] [--type work] [--needs cap] [--repo r] [--priority N] [--after t_…]... [--body "..."] [--contract file.json] [--ship-now] [--json]
+zovo board comment <card> "<body>"
+zovo board assign <card> <agent> [--area a --project p]
+zovo board move <card> <status> ["<note>"]
+zovo board link <card> --after <card>
+zovo board claim --runtime <r> [--agent a] [--json]
+zovo board heartbeat <card> [--tokens N --turns N]
+zovo board finish <card> --done "<result>" | --blocked <kind> "<why>" | --budget
+zovo board watch [--board b]                       SSE to stdout, one JSON line per event
+zovo board token create <agent> --label "..." | list | revoke <id>     (owner)
 ```
 
-`cli-org task create|assign|list|redo` and `cli-org graph apply` keep their names and flags and call the same functions, so the `org-member` skill changes two lines: `hermes kanban show` becomes `cli-board show`, `hermes kanban complete` becomes `cli-board finish --done`.
+`zovo org task create|assign|list|redo` and `zovo org graph apply` keep their names and flags and call the same functions, so the `org-member` skill changes two lines: `hermes kanban show` becomes `zovo board show`, `hermes kanban complete` becomes `zovo board finish --done`.
 
 ### 5.3 Agent tools
 
@@ -301,12 +301,12 @@ The lane contract is small on purpose: claim, heartbeat, finish, plus "write you
 
 ## 8. Staged so nothing breaks
 
-Each stage is a pull request or two and has a measurable "done". **Stages 0 to 3 are done:** the cutover was 2026-10-26 (cc-dispatcher claims, runs and finishes cards through `cli-board`), and the Hermes projection (`hermesProjection`, `KanbanRunner`, `BOARD_HERMES_PROJECTION`, `ORG_KANBAN_CMD`, `cli-board import --hermes`) and the old surfaces (the hub's board routes and allowlist, `agents/Board.tsx`, zen-agent's `hub` and `cli` backends) were removed afterwards. The table below is the plan as it was staged. One item of stage 3 is still open: the `task_links` view and its two patch migrations stay, because `listTasks`, the dispatch store, `routes/usage.ts` and the `usage_facts` views still read the view.
+Each stage is a pull request or two and has a measurable "done". **Stages 0 to 3 are done:** the cutover was 2026-10-26 (cc-dispatcher claims, runs and finishes cards through `cli-board`), and the Hermes projection (`hermesProjection`, `KanbanRunner`, `BOARD_HERMES_PROJECTION`, `ORG_KANBAN_CMD`, `zovo board import --hermes`) and the old surfaces (the hub's board routes and allowlist, `agents/Board.tsx`, zen-agent's `hub` and `cli` backends) were removed afterwards. The table below is the plan as it was staged. One item of stage 3 is still open: the `task_links` view and its two patch migrations stay, because `listTasks`, the dispatch store, `routes/usage.ts` and the `usage_facts` views still read the view.
 
 | Stage | What lands | Done when |
 |---|---|---|
-| **0. Mirror, read-only** | The `board` migration (tables, functions, RLS, grants). An importer, `secondbrain board import --from hermes-json`, that reads `hermes kanban list --json` and `show --json` and upserts cards, comments, deps and status. The Board and Projects pages read `/api/board` behind a flag (`BOARD_SOURCE=engine`), falling back to the hub. | The engine's cards match the Hermes CLI's count and statuses for 24 hours; the page shows the same board from either source. |
-| **1. Engine writes, Hermes still runs** | `cli-board` and the token door. `cli-org task create|assign|redo` and `graph apply` write to the engine first and project the card into Hermes (`hermes kanban create` with the same id in the body header, so the two agree). The Hermes dispatcher keeps working untouched. zen-agent gets the `board` backend and `runtime: zen-agent` in the roster schema. | A card created from a laptop over door 2 is in Hermes and claimed by its bot within one dispatcher tick; no card exists on one side only after a day. |
+| **0. Mirror, read-only** | The `board` migration (tables, functions, RLS, grants). An importer, `zovo board import --from hermes-json`, that reads `hermes kanban list --json` and `show --json` and upserts cards, comments, deps and status. The Board and Projects pages read `/api/board` behind a flag (`BOARD_SOURCE=engine`), falling back to the hub. | The engine's cards match the Hermes CLI's count and statuses for 24 hours; the page shows the same board from either source. |
+| **1. Engine writes, Hermes still runs** | `cli-board` and the token door. `zovo org task create|assign|redo` and `graph apply` write to the engine first and project the card into Hermes (`hermes kanban create` with the same id in the body header, so the two agree). The Hermes dispatcher keeps working untouched. zen-agent gets the `board` backend and `runtime: zen-agent` in the roster schema. | A card created from a laptop over door 2 is in Hermes and claimed by its bot within one dispatcher tick; no card exists on one side only after a day. |
 | **2. Record authoritative** | Claim, heartbeat, finish and reclaim go live. cc-dispatcher and the Hermes dispatcher claim through the engine; Hermes keeps a projection for its own runner. `task_links` becomes a view. The hub router loses its board routes; the page's 5 s poll becomes SSE. | Seven days with zero drift between the engine and the Hermes projection; the hub's board routes see no traffic. |
 | **3. Runtime optional** | `runtime: zen-agent` carries real work. Hermes becomes one lane among three, or is retired for bots. Delete: the hub's board half, the board allowlist in `hub.ts`, the remote kanban skills and their SSH keys, the polling, the `task_links` view and its two patch migrations, the `hub` and `cli` backends in zen-agent. | Judged on the self-improvement proposal's metrics (10.4): tokens per finished card, first-wake finish rate, trace completeness, against the `claude -p` bots on the same graph nodes. |
 
@@ -315,15 +315,15 @@ Tests first, per `AGENTS.md`: the migration's functions get a suite like `org-po
 ## 9. What is deliberately not here
 
 - **No second board for humans.** The owner's own to-dos are notes; this board is where agents' commitments live. The owner uses it to give work and read status.
-- **No comments-as-messages.** A comment is on the card; a message is in a channel. "Ask the owner from a card" is `cli-org ask-owner --task <card>`, as today.
+- **No comments-as-messages.** A comment is on the card; a message is in a channel. "Ask the owner from a card" is `zovo org ask-owner --task <card>`, as today.
 - **No attachments table yet.** Paths and URLs in the body cover what the cards carry today.
 - **No per-card ACL.** Boards are company-wide or a team's. Finer than that is a `compartments` column later, mirroring `org_channels`.
 - **No reimplementation of Hermes's runner.** Workspaces, review dispatch, notify subscriptions and the worker tool set stay in the lanes.
 
 ## 10. Open questions
 
-1. **Roster rows for lanes and profiles.** The design makes every assignee an `org_agents` row, which means `cli-org import` creates rows for the Claude Code lanes (`cc-writer`, …) and the Hermes profiles with no team. Alternative: a nullable FK and a `lane` column. The FK is cleaner; the import is one loop more.
-2. **Where the Hermes projection lives in stage 1 and 2.** In the engine (`cli-org task create` shells out to `hermes kanban` as it does today, so the server needs the binary) or in Hermes (a small Hermes plugin that polls `/api/board/cards?board=…` and mirrors). The second keeps the server sandbox as it is; the first is less code. Proposed: the first for stage 1, the second if the sandbox blocks it.
+1. **Roster rows for lanes and profiles.** The design makes every assignee an `org_agents` row, which means `zovo org import` creates rows for the Claude Code lanes (`cc-writer`, …) and the Hermes profiles with no team. Alternative: a nullable FK and a `lane` column. The FK is cleaner; the import is one loop more.
+2. **Where the Hermes projection lives in stage 1 and 2.** In the engine (`zovo org task create` shells out to `hermes kanban` as it does today, so the server needs the binary) or in Hermes (a small Hermes plugin that polls `/api/board/cards?board=…` and mirrors). The second keeps the server sandbox as it is; the first is less code. Proposed: the first for stage 1, the second if the sandbox blocks it.
 3. **`org_messages.task_id` foreign key.** Wanted; needs a backfill of ids that never existed as cards. Stage 2 or 3.
 4. **Review as a status versus a card.** Today review is a card of kind `review` *and* Hermes has a `review` status. The design keeps both (status for the reviewed card, kind for the reviewer's card) because the page's columns and `redo` rely on them. Collapsing to one is possible later.
 5. **Lease length.** The agent's `max_runtime_minutes` (already in the roster's caps) plus a margin, or a board-wide default. Proposed: the agent's, default 60.
@@ -338,6 +338,6 @@ Tests first, per `AGENTS.md`: the migration's functions get a suite like `org-po
 | `app/server/src/routes/hub.ts` | Board routes removed in stage 2; chats and the Telegram toggle stay until they have their own home |
 | `app/web/src/routes/agents/Board.tsx`, `Projects.tsx`, `org/Org.tsx` | Read `/api/board`; SSE; filters; contract and runs on the panel |
 | `zen-agent/src/tools/kanban.ts`, `zen.example.json` | `kind: 'board'` backend; `runtime: zen-agent` |
-| `skills/org-member/SKILL.md` | Two lines: `cli-board show`, `cli-board finish` |
+| `skills/org-member/SKILL.md` | Two lines: `zovo board show`, `zovo board finish` |
 | `docs/modules.md`, `docs/configuration.md`, `docs/architecture.md`, `app/deploy/env.example` | The `board` module, `BOARD_URL`, `BOARD_TOKEN`, `BOARD_SOURCE`, `BOARD_LEASE_MINUTES` |
 | `scripts/check-public.sh` | Nothing new to deny: no hosts, no names |

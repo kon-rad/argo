@@ -9,7 +9,7 @@ A dashboard is `<warehouse.dir>/dashboards/<name>.json`. The `/warehouse` page l
 
 ## Steps
 
-1. **Know the tables.** Run `secondbrain warehouse tables`, and read the migrations in `<warehouse.dir>/migrations/` for column meanings. Only chart data that exists; if it doesn't, use the `warehouse-connector` skill first.
+1. **Know the tables.** Run `zovo warehouse tables`, and read the migrations in `<warehouse.dir>/migrations/` for column meanings. Only chart data that exists; if it doesn't, use the `warehouse-connector` skill first.
 2. **Write each query and run it** before saving, through the Database page or `psql "$SECONDBRAIN_DB_URL"` (read-only). Check the numbers are plausible.
 3. **Pick the chart:**
 
@@ -28,7 +28,7 @@ A dashboard is `<warehouse.dir>/dashboards/<name>.json`. The `/warehouse` page l
      "description": "Both accounts, from the instagram connector",
      "panels": [
        { "title": "Posts stored", "chart": "number", "sql": "select count(*) from data.instagram_media where parent_media_id is null" },
-       { "title": "Followers", "chart": "line", "sql": "select day, followers_count from data.instagram_account_daily where username = 'konradgnat' order by day", "x": "day", "y": ["followers_count"] }
+       { "title": "Followers", "chart": "line", "sql": "select day, followers_count from data.instagram_account_daily where username = 'example_user' order by day", "x": "day", "y": ["followers_count"] }
      ]
    }
    ```

@@ -29,7 +29,7 @@ alone cannot validate previously unknown launch evidence.
 Two supported transports carry the envelope:
 
 - Usage SSH wire: one JSONL object `{"t":"launch","launch":<envelope>}` into
-  `secondbrain usage-import <registered-host>`.
+  `zovo usage-import <registered-host>`.
 - Device ledger batches: a row with `kind: "launch"`, a stable key such as
   `codex|example-run-1`, and `data: <envelope>`. The registered device token decides
   the host; retries follow the existing batch acknowledgement protocol.
@@ -54,7 +54,7 @@ URLs establish launch origin. No private runner code is changed by this engine w
 
 ## Historical replay
 
-`secondbrain usage-backfill --provenance --sessions=101,102` is scoped to at most
+`zovo usage-backfill --provenance --sessions=101,102` is scoped to at most
 500 archive IDs and defaults to dry-run. Add `--apply` to persist associations.
 Run it again to verify `changed: 0`. Existing strict host/source/runtime run evidence
 and trusted launches are available immediately through `usage_session_tasks`.

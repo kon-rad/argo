@@ -29,7 +29,7 @@ The inventory of every variable, with a comment each, is `.env.example` in your 
 - The app reads `<vault>/.env` at start, validates every value and refuses to start with a clear message if one is invalid. Unknown module names are ignored; an unparsable `secondbrain.json` is reported and replaced by empty defaults.
 - **A value already in the process environment wins over the file.** `SECONDBRAIN_DB=local secondbrain` forces the local database for one run without editing anything.
 - `deploy.sh` reads only its own `DEPLOY_*` keys from the vault `.env`, literally: it never sources the file, so a `$` in some other value cannot break it.
-- The launcher finds the vault by walking up from `.secondbrain/app/bin/`. `VAULT_ROOT` points it elsewhere.
+- The launcher finds the vault by walking up from `.zovo/app/bin/`. `VAULT_ROOT` points it elsewhere.
 
 ## What goes where: a worked example
 
@@ -89,8 +89,8 @@ Flags that keep a file *out* of a transfer (`rsync --exclude .env.local`) are re
 
 | Secret | Made by | Lives | Notes |
 |---|---|---|---|
-| `AUTH_PASSWORD_HASH`, `AUTH_TOTP_SECRET` | `secondbrain auth-setup` on your laptop | Server env, your password manager | The password is never stored. Re-run `auth-setup` to change either |
-| Agent ledger token (`sbd_...`) | `secondbrain ingest-device add` on the server, shown once | `ledger.json`, mode 0600, in the machine's OS data folder | `SB_LEDGER_TOKEN` in the environment overrides it. Add a device per machine; revoke per machine |
+| `AUTH_PASSWORD_HASH`, `AUTH_TOTP_SECRET` | `zovo auth-setup` on your laptop | Server env, your password manager | The password is never stored. Re-run `auth-setup` to change either |
+| Agent ledger token (`sbd_...`) | `zovo ingest-device add` on the server, shown once | `ledger.json`, mode 0600, in the machine's OS data folder | `SB_LEDGER_TOKEN` in the environment overrides it. Add a device per machine; revoke per machine |
 | `PROJECTS_FEED_TOKEN` | `deploy.sh`, first run | Server env | Read-only; the only thing it opens is the projects feed |
 | `SOCIAL_TOKEN_ENC_KEY` | You: `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` | Server env | Encrypts stored OAuth tokens at rest. Losing it means reconnecting the accounts |
 | `REDACT_ENV_FILES` | You | Server env | Extra env files whose values are redacted from agent transcripts before they are archived |
@@ -100,11 +100,11 @@ Flags that keep a file *out* of a transfer (`rsync --exclude .env.local`) are re
 
 | Change | Then |
 |---|---|
-| Anything in `.env` on a laptop | `secondbrain restart` |
+| Anything in `.env` on a laptop | `zovo restart` |
 | Anything in `/etc/secondbrain/env` | `ssh my-server 'systemctl restart secondbrain'` |
 | `MODULES` on the server | Also `DEPLOY_MODULES` in the laptop `.env`, then `deploy.sh`, so the timers follow |
 | `secondbrain.json` | Commit and push; the server's pull brings it. The app reads it once at start, so restart on each machine |
-| `AGENTS.local.md` or `.agents/guard.local.json` | `secondbrain-vault rules` for the first; the guard reads the second on every call |
+| `AGENTS.local.md` or `.agents/guard.local.json` | `zovo vault rules` for the first; the guard reads the second on every call |
 | A key you suspect leaked | Rotate it at the provider first, then replace it in each env file, then restart. Never commit the old one to "fix" history |
 
 ## Rotating and auditing

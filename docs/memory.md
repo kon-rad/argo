@@ -1,8 +1,8 @@
 # Memory: what agents remember, where it is read, and how to check it works
 
-Status: **works** - maps the stores the engine reads today (the vault index and vectors, shared facts, bot memory, harness memory) and the `secondbrain memory recall` arms, with measured checks from one vault on 2026-10-26.
+Status: **works** - maps the stores the engine reads today (the vault index and vectors, shared facts, bot memory, harness memory) and the `zovo memory recall` arms, with measured checks from one vault on 2026-10-26.
 
-The shared memory is a **core feature** (`app/server/src/features/memory/`): `memory_facts` is the one store, a claim with a source and an optional `agent` tag for a bot's own memory, reached through `secondbrain memory recall|remember|list|retire|propose|stats` and shown on `/memory`. Finished session facts are saved automatically, without human approval. One row, one layer: the vault holds prose, `memory_facts` holds claims that cite it.
+The shared memory is a **core feature** (`app/server/src/features/memory/`): `memory_facts` is the one store, a claim with a source and an optional `agent` tag for a bot's own memory, reached through `zovo memory recall|remember|list|retire|propose|stats` and shown on `/memory`. Finished session facts are saved automatically, without human approval. One row, one layer: the vault holds prose, `memory_facts` holds claims that cite it.
 
 
 A second brain has no single "memory". It has several stores that were added for different jobs, written by different parties and loaded at different moments. This page maps them: what each holds, who writes it, **where it is invoked** (the exact call sites), how to look at what is recorded, and how to tell whether it helps or just fills the context window.
@@ -11,11 +11,11 @@ It describes what the engine and a vault do today. Numbers in the "Measured" sec
 
 ## The capture loop: how a bot's own memory gets written
 
-A bot's continuity between wakes is its memory file and the facts it saves. Two writers put a claim into `memory_facts`: a bot calls `secondbrain memory remember` mid-run (tagging its own name for its own memory), and the **capture loop** reads the episode log after the fact.
+A bot's continuity between wakes is its memory file and the facts it saves. Two writers put a claim into `memory_facts`: a bot calls `zovo memory remember` mid-run (tagging its own name for its own memory), and the **capture loop** reads the episode log after the fact.
 
 The capture loop (`app/server/src/memory-capture.ts`) reads the finished wakes in `org_agent_episodes` that the policy admits, asks one model pass per wake what durable lesson it taught, and writes those as facts tagged with the bot's name (`memory_facts.agent`). It is the writer the phase-6 persona retirement left without a producer: the reflect step and `org_agent_memory` are gone, and this replaces them.
 
-Every part of the decision is a knob under `memory.capture` in `secondbrain.json`, and the prompt is a file, so a vault can tune the loop and later build a self-improvement cycle on it (a captured fact can already become a proposal card with `secondbrain memory propose`):
+Every part of the decision is a knob under `memory.capture` in `secondbrain.json`, and the prompt is a file, so a vault can tune the loop and later build a self-improvement cycle on it (a captured fact can already become a proposal card with `zovo memory propose`):
 
 | Knob | Says | Default |
 |---|---|---|
@@ -33,16 +33,16 @@ Every part of the decision is a knob under `memory.capture` in `secondbrain.json
 | `promptFile` | vault path of the prompt template | the engine's `app/config/memory-capture-prompt.md` |
 | `systemPrompt` | inline replacement for the whole template | unset |
 
-Run it by hand with `secondbrain memory capture` (`--dry-run` asks and reports but writes nothing, `--agent a` for one bot, `--limit N`, `--all` ignores the age window, `--force` the cadence). The timer `secondbrain-memory-capture` runs it on the server. Each wake it reads is stamped (`reflected_at`, `reflect_model`), so an episode is never read twice and `secondbrain memory stats` shows coverage.
+Run it by hand with `zovo memory capture` (`--dry-run` asks and reports but writes nothing, `--agent a` for one bot, `--limit N`, `--all` ignores the age window, `--force` the cadence). The timer `secondbrain-memory-capture` runs it on the server. Each wake it reads is stamped (`reflected_at`, `reflect_model`), so an episode is never read twice and `zovo memory stats` shows coverage.
 
 ## The stores at a glance
 
 | # | Store | What it holds | Written by | Loaded or searched when |
 |---|---|---|---|---|
-| 1 | **Vault markdown** | All prose: notes, research, plans, dev logs, the `## Resume` handoff blocks | People and agents editing files | `grep`/`find`, the search API, `cli-org recall` (as its vault arm) |
-| 2 | **Vault index and vectors** (`vault_files`, `vault_links`, `vault_tags`, `vault_chunks`) | A derived copy of the markdown, with chunk embeddings | The scanner and `secondbrain embed`; never by hand | Search (`keyword`, `semantic`, `hybrid`), chat, recall |
-| 3 | **Shared facts** (`memory_facts`) | One sourced claim per row: subject, claim (at most 1000 characters), source, author, confidence, validity window, supersession | Any agent through `cli-org remember` | `cli-org recall`, `cli-org facts`, the facts list on the `/org` page |
-| 4 | **Bot memory files** (under `.agents/org/memory/`) | Hand-written notes about a bot's own work, one `<bot>.md` per bot | The bot, or you | The bot's definition can tell it to read the file; line-matched by `cli-org recall`; shown read-only on `/org/agents/<name>` |
+| 1 | **Vault markdown** | All prose: notes, research, plans, dev logs, the `## Resume` handoff blocks | People and agents editing files | `grep`/`find`, the search API, `zovo memory recall` (as its vault arm) |
+| 2 | **Vault index and vectors** (`vault_files`, `vault_links`, `vault_tags`, `vault_chunks`) | A derived copy of the markdown, with chunk embeddings | The scanner and `zovo vault embed`; never by hand | Search (`keyword`, `semantic`, `hybrid`), chat, recall |
+| 3 | **Shared facts** (`memory_facts`) | One sourced claim per row: subject, claim (at most 1000 characters), source, author, confidence, validity window, supersession | Any agent through `zovo memory remember` | `zovo memory recall`, `zovo memory list`, the facts list on the `/org` page |
+| 4 | **Bot memory files** (under `.agents/org/memory/`) | Hand-written notes about a bot's own work, one `<bot>.md` per bot | The bot, or you | The bot's definition can tell it to read the file; line-matched by `zovo memory recall`; shown read-only on `/org/agents/<name>` |
 | 5 | **Harness memory** (Claude Code's per-project `memory/` folder with a `MEMORY.md` index; Hermes' `memories/MEMORY.md` and `USER.md`) | Short notes the interactive agent keeps about you, your preferences and the project | The agent, when you ask it to remember or it decides to | The index is loaded into the context at the start of every session of that project |
 | 6 | **Standing instructions** (`AGENTS.md`, `CLAUDE.md`, scoped `AGENTS.md` files) | Rules, not memories, but they are loaded every session and compete for the same context | You, through `AGENTS.local.md` and the compiler | Every session; scoped files when an agent first touches their folder |
 
@@ -60,19 +60,19 @@ Two history trails sit under these and are the main way to observe them:
 |---|---|---|
 | Session start (Claude Code, Hermes) | The harness reads `CLAUDE.md`/`AGENTS.md`, and the project's `MEMORY.md` index, into the context before your first message | 5, 6 |
 | A scoped `AGENTS.md` | Loaded the first time an agent touches a file in that folder | 6 |
-| A vault's `org-member` skill | Can tell a bot to `cli-org recall` what a card is about before it starts. A convention in a skill, not enforced code. The engine's copy only mentions recall in passing; a vault adds the explicit step | 1, 3, 4 |
+| A vault's `org-member` skill | Can tell a bot to `zovo memory recall` what a card is about before it starts. A convention in a skill, not enforced code. The engine's copy only mentions recall in passing; a vault adds the explicit step | 1, 3, 4 |
 | A vault skill such as `shared-memory` (a vault's own skill, not shipped in the engine) | Teaches every runtime when to `recall` (before a card, before a factual answer) and when to `remember` (a decision, a measured number, a gotcha that cost time) | 3 |
 | A compiled bot definition | The vault's compiler can name the bot's memory file in its definition, and the bot reads it with a normal file read | 4 |
-| `zen-agent` wake | The optional `recall` fetcher runs `cli-org recall` with the card's title (limit 6) and puts the hits in the system prompt as a capped part. Tools `org_recall` and `org_remember` are also available mid-run | 1, 3, 4 |
+| `zen-agent` wake | The optional `recall` fetcher runs `zovo memory recall` with the card's title (limit 6) and puts the hits in the system prompt as a capped part. Tools `org_recall` and `org_remember` are also available mid-run | 1, 3, 4 |
 | Search API `GET /api/search` and the app's search page | `mode=keyword|semantic|hybrid` over the index | 1, 2 |
 | Chat module | One retrieval per turn, every source shown (see [Retrieval and the chat module](rag.md)) | 2 |
 | Archive run | Copies harness memory files into `archive_memory_versions` when their hash changes | 5 |
 
 No automatic call to `recall` was found for an interactive Claude Code or Hermes session in the engine, its harness hooks or the vault's hooks; the `zen-agent` fetcher above covers headless wakes only. Interactive agents use recall only when a skill or their instructions say to.
 
-## How `cli-org recall` works
+## How `zovo memory recall` works
 
-`cli-org recall "<question>" [--area a] [--limit N] [--json]` merges three arms into one list, each hit labelled with its source:
+`zovo memory recall "<question>" [--area a] [--limit N] [--json]` merges three arms into one list, each hit labelled with its source:
 
 | Arm | Label | How it matches |
 |---|---|---|
@@ -82,7 +82,7 @@ No automatic call to `recall` was found for an interactive Claude Code or Hermes
 
 **Why vector-only hits are not trusted.** On a vault embedded with `multilingual-e5-large-instruct`, cosine similarity does not separate good matches from noise: gibberish queries scored 0.80 to 0.85, an off-topic query 0.79, and a relevant query's best vector-only hit 0.82. No fixed floor works on that model, so recall asks for a second signal instead, a shared word. If your embedder spreads more widely, measure it (run a few nonsense queries and a few real ones through `hybridSearch`) and set `ORG_RECALL_MIN_SIMILARITY` above the nonsense scores.
 
-Writing: `cli-org remember "<subject>" "<claim>" --source <path|#message|t_card|url> [--area a] [--inferred] [--supersedes id]`. A bot may only insert rows as itself (row-level security: `author = org_me()`), cannot update or delete, A fact is retired with `cli-org forget <id> "<why>"`, which sets `valid_to`; only its author, the author's team lead or the owner may do it. Nothing is deleted, so history stays.
+Writing: `zovo memory remember "<subject>" "<claim>" --source <path|#message|t_card|url> [--area a] [--inferred] [--supersedes id]`. A bot may only insert rows as itself (row-level security: `author = org_me()`), cannot update or delete, A fact is retired with `zovo memory retire <id> "<why>"`, which sets `valid_to`; only its author, the author's team lead or the owner may do it. Nothing is deleted, so history stays.
 
 A row can carry `via <runtime>@<host>` (flag `--via` or `ORG_VIA`). A vault can give agents on other machines the same verbs through a thin wrapper that runs `cli-org` on the server.
 
@@ -90,16 +90,16 @@ A row can carry `via <runtime>@<host>` (flag `--via` or `ORG_VIA`). A vault can 
 
 | To see | Do this |
 |---|---|
-| Every shared fact, current and retired | `cli-org facts --all` (add `--json`, `--subject`, `--area`, `--author`) |
+| Every shared fact, current and retired | `zovo memory list --all` (add `--json`, `--subject`, `--area`, `--author`) |
 | Shared facts in the app | The `/org` page, Approvals tab, "Shared facts" list (current facts only, up to 100) |
 | One bot's memory | Open `.agents/org/memory/<bot>.md`, or the bot's page `/org/agents/<name>` (read-only) |
-| What `recall` returns for a question | `cli-org recall "<question>" --limit 8` and read the labels; add `--json` for scores |
+| What `recall` returns for a question | `zovo memory recall "<question>" --limit 8` and read the labels; add `--json` for scores |
 | The interactive agent's memory | Claude Code: type `/memory`, or read `~/.claude/projects/<project>/memory/`. Hermes: `~/.hermes/memories/MEMORY.md` and `USER.md` |
 | How a harness memory changed over time | `SELECT path, captured_at, length(content) FROM archive_memory_versions WHERE path = 'MEMORY.md' ORDER BY captured_at;` |
 | Which sessions used memory | The query in "Is it being used?" below, or the Sessions view under `/usage` |
 | What the index sees | The `/database` page, or `psql "$SECONDBRAIN_DB_URL"` on `vault_files`, `vault_chunks` |
 
-`memory_facts` has row-level security with a read policy for the bot role only. Observed on one vault: the app's general database role could query the table and got 0 rows with no error. If `SELECT count(*) FROM memory_facts` says 0 and you expect facts, use `cli-org facts --all` instead of concluding the table is empty.
+`memory_facts` has row-level security with a read policy for the bot role only. Observed on one vault: the app's general database role could query the table and got 0 rows with no error. If `SELECT count(*) FROM memory_facts` says 0 and you expect facts, use `zovo memory list --all` instead of concluding the table is empty.
 
 ## Is it being used?
 
@@ -140,7 +140,7 @@ Build a **golden set**: 15 to 30 questions whose answer you already know, each w
 ```sh
 # questions.txt: one per line, "question|expected substring"
 while IFS='|' read -r q expect; do
-  out=$(cli-org recall "$q" --limit 8 </dev/null)      # </dev/null: ssh wrappers swallow the loop's stdin
+  out=$(zovo memory recall "$q" --limit 8 </dev/null)      # </dev/null: ssh wrappers swallow the loop's stdin
   hit=$(printf '%s\n' "$out" | grep -E '^\[' | grep -n -i -F -- "$expect" | head -1 | cut -d: -f1)
   printf '%s | first match at hit %s | %s chars\n' "$q" "${hit:-MISS}" "$(printf '%s' "$out" | wc -c)"
 done < questions.txt
@@ -166,7 +166,7 @@ Track three numbers: **hit@8** (share of questions where the expected string app
 | Size of those answers | 4.2 to 5.0 KB | 3.1 to 5.1 KB (median about 12 percent smaller) |
 | Two nonsense queries | 8 hits each, 2.1 to 3.6 KB | 0 hits, 62 bytes ("nothing found") |
 | "how do I render video": memory lines returned | 4, all about a board outage | 2, both mention video work |
-| Fact lookup "why does cli-board return 401" | no fact | the fact (unit test; not run against the live table) |
+| Fact lookup "why does zovo board return 401" | no fact | the fact (unit test; not run against the live table) |
 
 The expected strings in that check are loose, so read it as "no loss found", not as a precision score. The fact arm cannot be run from a machine whose database role cannot read `memory_facts`.
 

@@ -255,7 +255,7 @@ No contract field can carry a secret, a command line or a path outside the vault
 Use the owner's board HTTPS credential instead of calling the service against a laptop database role:
 
 ```sh
-exoc board execution <card-id> /tmp/task-contract.json
+zovo board execution <card-id> /tmp/task-contract.json
 ```
 
 The command posts the task contract to `POST /api/board/cards/:id/execution`. The server accepts only the owner identity (browser session, owner board token, or owner workstation credential). Persona tokens cannot register contracts. Repeating the same contract returns its original digest; a different contract is refused. The separate board `--contract` option is descriptive card metadata and does not register an execution contract.
@@ -265,7 +265,7 @@ Set optional `targetMachine` in the task contract to pin execution to one regist
 ### Finish an owner-reviewed coding smoke ticket
 
 ```sh
-exoc board execution-decision <card> approved <exact-pr-head> --note "Smoke checked; PR left unmerged"
+zovo board execution-decision <card> approved <exact-pr-head> --note "Smoke checked; PR left unmerged"
 ```
 
 This uses the owner HTTPS identity and the same decision service as the browser. It checks the finished attempt's exact head, refuses duplicate or stale decisions, and records the authenticated owner as the decider. An approval can finish a smoke ticket without claiming a merge. A rejection requires a note. Persona and ordinary host credentials cannot use the route.

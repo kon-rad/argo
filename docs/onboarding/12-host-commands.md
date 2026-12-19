@@ -19,8 +19,8 @@ that their installed engine does not contain.
 | Capability | Revision prerequisite | Acceptance status |
 |---|---|---|
 | YAML generator, registry preview/apply, owner HTTP API, foreground worker, artifacts, durable receipts and revocation | `d23796a713e9397d48a5153a798f894eeaeaff8c` or later | Available in this runbook |
-| `secondbrain host-command list`, `describe`, `submit`, `status`, `result`, `history`, `authorize` | Source landed through `21a32c47d032ef03467a9f3c6fee1d7996056b05`. The launcher registers it from the revision that adds the Commands page | Available from that revision. The audited revision above cannot invoke it |
-| `secondbrain host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Source landed through `b973139ad3b77ef3c9c5cde40bfa6557feae0785`. The launcher registers it from the same revision | Available from that revision. The audited revision above cannot invoke it |
+| `zovo host list`, `describe`, `submit`, `status`, `result`, `history`, `authorize` | Source landed through `21a32c47d032ef03467a9f3c6fee1d7996056b05`. The launcher registers it from the revision that adds the Commands page | Available from that revision. The audited revision above cannot invoke it |
+| `zovo host enroll`, `install`, `start`, `status`, `logs`, `drain`, `stop`, `revoke` | Source landed through `b973139ad3b77ef3c9c5cde40bfa6557feae0785`. The launcher registers it from the same revision | Available from that revision. The audited revision above cannot invoke it |
 | Agent identity, agent command grants, ticket-bound submission, filtered discovery and attempt history | Merged after the audited revision (ticket-bound authority) and covered by `host-agent-authority.test.ts` and `host-commands-fresh-workflow.test.ts` | Implemented and tested. An explicit reconcile/retry operation is still absent; a live agent run is not yet recorded |
 | Host Commands web page | `/commands` (Work menu), `app/web/src/routes/HostCommands.tsx`; see [Hosts and commands](../hosts-and-commands.md) | Available from the revision that adds it; on the audited revision inspect HTTP evidence instead |
 
@@ -35,8 +35,8 @@ revision:
 
 | Instruction | Implementation |
 |---|---|
-| `secondbrain host-config` | `app/server/src/cli-host-config.ts`, registered by `app/server/src/addons/host-pilot/manifest.ts` |
-| `secondbrain host-worker` | `app/server/src/cli-host-worker.ts`, `app/server/src/hosts/worker.ts` and the same manifest |
+| `zovo host config` | `app/server/src/cli-host-config.ts`, registered by `app/server/src/addons/host-pilot/manifest.ts` |
+| `zovo host worker` | `app/server/src/cli-host-worker.ts`, `app/server/src/hosts/worker.ts` and the same manifest |
 | Owner CLI | `app/server/src/cli-host-command.ts` and `app/server/src/hosts/owner-client.ts`; registered as `host-command` from the Commands page revision |
 | Managed worker CLI | `app/server/src/cli-host.ts` and `app/server/src/hosts/lifecycle.ts`; registered as `host` from the same revision |
 | Registry preview and apply | `app/server/src/addons/host-pilot/routes.ts` and `app/server/src/hosts/registry.ts` |
@@ -65,16 +65,16 @@ OWNER_COOKIE='session=<signed-in-owner-cookie>'
 API="$BOARD_ORIGIN/api/host-pilot"
 ```
 
-Use the engine checkout pinned in the vault. If `secondbrain` is not on `PATH`,
-replace it with `.secondbrain/app/bin/secondbrain` from the vault root.
+Use the engine checkout pinned in the vault. If `zovo` is not on `PATH`,
+replace it with `.zovo/app/bin/zovo` from the vault root.
 
 ## 1. Generate two hosts without losing the first
 
 On the server, generate the command and machine A definitions:
 
 ```sh
-secondbrain host-config command count-words --handler word-count
-secondbrain host-config machine machine-a
+zovo host config command count-words --handler word-count
+zovo host config machine machine-a
 ```
 
 Edit the generated private machine file to this shape:
@@ -89,7 +89,7 @@ commands: [count-words]
 Run setup again for machine B:
 
 ```sh
-secondbrain host-config machine machine-b
+zovo host config machine machine-b
 ```
 
 Edit its file to the same shape with `id: machine-b`. Then repeat all three
@@ -145,7 +145,7 @@ worker restarts because it holds unacknowledged receipts. Start both workers in
 separate foreground terminals:
 
 ```sh
-secondbrain host-worker "$BOARD_ORIGIN"
+zovo host worker "$BOARD_ORIGIN"
 ```
 
 There is no heartbeat or host-status route at the audited revision. A quiet worker means no

@@ -25,7 +25,7 @@ when their cached metadata is refetched, including a cleared setting falling bac
 
 The server's own zone is never used: it says where the machine is, not where you are. Travel is never inferred.
 The [weekly review](modules.md#weekly-review) cuts its week at midnight in this zone, and its Sunday 20:00 timer is
-generated with it (UTC when unset); a changed zone reaches the timer on the next deploy or `secondbrain apply`.
+generated with it (UTC when unset); a changed zone reaches the timer on the next deploy or `zovo apply`.
 The Usage ledger shows the chosen zone and its source (`vault setting` or `this browser`).
 Usage charts bucket hours and days in that zone. When the effective zone changes after initial metadata loading,
 the selected bucket is recalculated and its old session interval is cleared. An initial bookmarked session range
@@ -34,10 +34,10 @@ is preserved. See [Usage configuration](configuration.md#usage-page-providers-an
 ## Change it
 
 ```sh
-secondbrain timezone                         # show it
-secondbrain timezone set Asia/Singapore      # set it (validated; the file's other keys are kept)
-secondbrain timezone clear                   # back to each browser's zone
-secondbrain timezone show --json
+zovo timezone                         # show it
+zovo timezone set Asia/Singapore      # set it (validated; the file's other keys are kept)
+zovo timezone clear                   # back to each browser's zone
+zovo timezone show --json
 ```
 
 Geographic IANA names (`America/Los_Angeles`, `America/New_York`, `Europe/Berlin`) and `UTC` are accepted.
@@ -54,7 +54,7 @@ Tell your agent where you are and it runs the command. For example, flying from 
 
 > I'm in Singapore now, switch the app's time zone.
 
-The agent runs `secondbrain timezone set Asia/Singapore` and replies with the line it printed,
+The agent runs `zovo timezone set Asia/Singapore` and replies with the line it printed,
 `timezone: America/Los_Angeles -> Asia/Singapore`. Put the rule in your vault's `AGENTS.local.md` if you want every
 agent to do this when you mention travelling (your own zone belongs in your vault, never in the engine).
 

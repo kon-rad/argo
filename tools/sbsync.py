@@ -1007,7 +1007,7 @@ def cmd_uninstall(platform: str, home: Path) -> int:
 # ---- main ----
 
 def default_vault() -> Path:
-    if ENGINE.name == ".secondbrain":
+    if ENGINE.name in {".zovo", ".secondbrain"}:
         return ENGINE.parent
     return Path.cwd()
 

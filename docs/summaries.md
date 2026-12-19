@@ -10,12 +10,12 @@ Module: `summaries` (its own since the feature manifests; it reads the `usage` l
 
 | Piece | Where |
 |---|---|
-| A summary per session: `request`, `done`, `learned`, `open_items`, `outcome` | table `agent_summaries`, written by `secondbrain summarize` |
+| A summary per session: `request`, `done`, `learned`, `open_items`, `outcome` | table `agent_summaries`, written by `zovo summarize` |
 | Counts the model cannot invent: files edited, cards, tools, skills, tokens, tool calls, failed tool results, duration | same row, `touched` and `metrics`, computed from the archive and the usage ledger |
 | Facts a session proposes | table `agent_summary_facts`, status `proposed`, `promoted` or `rejected` |
 | A page | `/usage?view=summaries` |
-| A digest for a stand-up | `secondbrain summarize --digest 24`, or `GET /api/summaries/digest?hours=24` |
-| Quality checks | `secondbrain summarize-eval` (below) |
+| A digest for a stand-up | `zovo summarize --digest 24`, or `GET /api/summaries/digest?hours=24` |
+| Quality checks | `zovo summarize-eval` (below) |
 
 Tokens by hour or day, by model, by provider and by harness are on the Usage tab. `provider` is a dimension there next to `model`, `runtime` (the harness) and `host`; Claude Code calls are `anthropic`, Hermes calls carry the provider Hermes billed.
 
@@ -67,15 +67,15 @@ Change any of it in the vault's `secondbrain.json`:
 }
 ```
 
-A chain entry is a preset provider id from `llm-presets.json`, a model, and optionally `baseUrl` or `baseUrlEnv`, `timeoutMs`, and `body` (extra request fields). With no model reachable, `secondbrain summarize` exits 1 and the timer unit shows as failed; the sessions are tried again on the next tick.
+A chain entry is a preset provider id from `llm-presets.json`, a model, and optionally `baseUrl` or `baseUrlEnv`, `timeoutMs`, and `body` (extra request fields). With no model reachable, `zovo summarize` exits 1 and the timer unit shows as failed; the sessions are tried again on the next tick.
 
 ## Run it
 
 | Command | Does |
 |---|---|
-| `secondbrain summarize` | Summarize finished sessions from the last 48 hours (`--since H`, `--limit N`) |
-| `secondbrain summarize --session ID --force --dry-run` | Re-run one archive session and print the result without saving |
-| `secondbrain summarize --digest 24` | Print the markdown digest of the last 24 hours |
+| `zovo summarize` | Summarize finished sessions from the last 48 hours (`--since H`, `--limit N`) |
+| `zovo summarize --session ID --force --dry-run` | Re-run one archive session and print the result without saving |
+| `zovo summarize --digest 24` | Print the markdown digest of the last 24 hours |
 
 Install the timer: add `summaries` to `DEPLOY_MODULES` (and set `SUMMARIES_M1_URL` if you use a home server) and run the deploy script. It runs every 30 minutes, 50 sessions at most per run. Summaries run on the machine that holds the archive.
 
@@ -85,7 +85,7 @@ The model extracts up to five facts per session. The database saves them into `m
 
 ## Checking the quality
 
-`secondbrain summarize-eval` has three modes.
+`zovo summarize-eval` has three modes.
 
 | Mode | Model used | What it proves |
 |---|---|---|

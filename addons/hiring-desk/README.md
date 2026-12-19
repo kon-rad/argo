@@ -8,7 +8,7 @@ The Hiring Desk is an optional Second Brain service. Its operator console combin
 cd app
 npm install @secondbrain/hiring-desk
 npm run build
-secondbrain doctor
+zovo doctor
 ```
 
 Add `desk` to the enabled modules. Configure the ordinary Desk runtime separately if its private work queue is needed. Cybazaar marketplace polling uses only the settings below and does not require Cybazaar tables in the Second Brain database.

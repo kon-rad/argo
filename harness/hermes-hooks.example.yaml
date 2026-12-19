@@ -3,10 +3,10 @@
 hooks:
   pre_tool_call:
     - matcher: "terminal|read_file|write_file|patch|search_files"
-      command: "python3 /path/to/vault/.secondbrain/harness/hooks/guard.py"
+      command: "python3 /path/to/vault/.zovo/harness/hooks/guard.py"
       timeout: 5
   pre_verify:
-    - command: "python3 /path/to/vault/.secondbrain/harness/hooks/devlog_gate.py"
+    - command: "python3 /path/to/vault/.zovo/harness/hooks/devlog_gate.py"
       timeout: 10
 
 skills:

@@ -15,9 +15,9 @@ Apply the additive migration and deploy parser/API support before replaying. `re
 Run on the trusted importer host using its usual database configuration. First select one archive session ID and source sequence from the private incident record. Generic examples:
 
 ```bash
-secondbrain archive-steps --results --runtime codex --session 100 --seq 20 --dry-run
-secondbrain archive-steps --results --runtime codex --session 100 --seq 20 --apply
-secondbrain archive-steps --results --runtime codex --session 100 --seq 20 --apply
+zovo archive-steps --results --runtime codex --session 100 --seq 20 --dry-run
+zovo archive-steps --results --runtime codex --session 100 --seq 20 --apply
+zovo archive-steps --results --runtime codex --session 100 --seq 20 --apply
 ```
 
 Choose exactly one of `--dry-run` and `--apply`. Select either a session (optionally one sequence) or a bounded UTC source-timestamp window. Runtime is mandatory. `hermes` includes its profiles. Batches default to 500 for the replay API and 2000 for the existing archive-steps CLI; `--batch` accepts 1 through 10000.
@@ -29,10 +29,10 @@ After applying, compare those snapshots exactly and read the session through the
 After the two operator canaries pass, use a bounded runtime/date replay, separately per runtime:
 
 ```bash
-secondbrain archive-steps --results --runtime codex --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --dry-run
-secondbrain archive-steps --results --runtime codex --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --apply
-secondbrain archive-steps --results --runtime hermes --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --dry-run
-secondbrain archive-steps --results --runtime hermes --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --apply
+zovo archive-steps --results --runtime codex --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --dry-run
+zovo archive-steps --results --runtime codex --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --apply
+zovo archive-steps --results --runtime hermes --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --dry-run
+zovo archive-steps --results --runtime hermes --from 2026-01-01T00:00:00Z --to 2026-01-02T00:00:00Z --apply
 ```
 
 Use the selected incident window, not the example dates. NULL source timestamps require a session scope. Roll back the reader/parser release if necessary, retain the additive schema and raw archive, and deliberately rebuild derived fields with the selected parser version. Never delete historical transcripts or change tokens to repair error counts.

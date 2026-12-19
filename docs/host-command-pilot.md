@@ -14,10 +14,10 @@ Ready board tickets that a host runs (research with a versioned task contract) u
 After building the app, run the engine CLI for the vault you want to configure. Use the same commands for a fresh vault and when adding a host later. For a standalone engine checkout, set `VAULT_ROOT` to the existing vault directory.
 
 ```sh
-secondbrain host-config setup sample-host count-words
+zovo host config setup sample-host count-words
 # or one definition at a time:
-secondbrain host-config machine sample-host
-secondbrain host-config command count-words --handler word-count
+zovo host config machine sample-host
+zovo host config command count-words --handler word-count
 ```
 
 `setup` is the repeatable form: it creates the command and an enabled machine that offers it, and reports `kept` for anything that already exists.
@@ -69,7 +69,7 @@ If the YAML changes after preview, or someone applies a different revision, appl
 Transfer the enrollment code privately to the target machine. Exchange it there for the worker token, then supply the token through the worker environment as `SECONDBRAIN_HOST_TOKEN`. Keep credentials out of vault YAML, command history and logs. Once the sample request is queued, run this on the enrolled machine using your own board origin:
 
 ```sh
-secondbrain host-worker https://board.example --once
+zovo host worker https://board.example --once
 ```
 
 Read the request again as the owner. A successful sample returns a count of three. Reusing its request key with identical input returns the existing ID, including after command removal. Reusing it with different input returns HTTP 409. Omitting `--once` keeps the worker polling. Stop the worker process to stop polling. Revoke the machine to invalidate its worker access.
@@ -78,11 +78,11 @@ Read the request again as the owner. A successful sample returns a count of thre
 
 Use a stable built engine installation on the machine. On macOS run these commands from the logged-in user account. On Linux use an account with a systemd user manager. A Linux host that must run between logins also needs its administrator to enable lingering for that account.
 
-1. Issue a one-use enrollment code for the enabled machine using the owner API above. Pipe that code from a private source to `secondbrain host enroll https://board.example` on the worker. Enrollment saves the machine identity, board origin and token in `~/.config/secondbrain/host-worker/enrollment.json` with mode 0600 in a 0700 directory. A second enrollment preserves the existing identity.
-2. Run `secondbrain host install` then `secondbrain host start`. The installation creates a per-user macOS LaunchAgent or Linux systemd unit that calls the built Node worker. The generated unit references the current engine and Node paths. Keep both available to the service.
-3. Run `secondbrain host status` for process state and `secondbrain host logs` for recent worker output. Use the board's request ID to retrieve the result.
-4. For maintenance, run `secondbrain host drain`. The service supervisor sends SIGTERM. The worker finishes any active command and its receipt, then exits. Both `drain` and `stop` disable automatic startup until `start`. Upgrade the engine, reinstall the service if its paths changed, and start again.
-5. For retirement, drain first. From a trusted owner session, pipe the session's private Cookie header value to `secondbrain host revoke https://board.example sample-host`. The API invalidates the machine credential. Once revocation is confirmed, the operator can remove the local enrollment file and generated service file. To enroll a replacement, issue a fresh one-use code. If the enrollment exchange was interrupted and its outcome is unknown, revoke the machine before repeating enrollment.
+1. Issue a one-use enrollment code for the enabled machine using the owner API above. Pipe that code from a private source to `zovo host enroll https://board.example` on the worker. Enrollment saves the machine identity, board origin and token in `~/.config/secondbrain/host-worker/enrollment.json` with mode 0600 in a 0700 directory. A second enrollment preserves the existing identity.
+2. Run `zovo host install` then `zovo host start`. The installation creates a per-user macOS LaunchAgent or Linux systemd unit that calls the built Node worker. The generated unit references the current engine and Node paths. Keep both available to the service.
+3. Run `zovo host status` for process state and `zovo host logs` for recent worker output. Use the board's request ID to retrieve the result.
+4. For maintenance, run `zovo host drain`. The service supervisor sends SIGTERM. The worker finishes any active command and its receipt, then exits. Both `drain` and `stop` disable automatic startup until `start`. Upgrade the engine, reinstall the service if its paths changed, and start again.
+5. For retirement, drain first. From a trusted owner session, pipe the session's private Cookie header value to `zovo host revoke https://board.example sample-host`. The API invalidates the machine credential. Once revocation is confirmed, the operator can remove the local enrollment file and generated service file. To enroll a replacement, issue a fresh one-use code. If the enrollment exchange was interrupted and its outcome is unknown, revoke the machine before repeating enrollment.
 
 A service uses the local enrollment file directly. The service definition contains the executable path and startup policy. Worker logs contain lifecycle messages and errors. A rejected credential stops the supervised worker; network failures use the supervisor's restart delay.
 
@@ -95,11 +95,11 @@ The worker sends its bearer credential to `POST /poll`, `POST /start` and `POST 
 Set `SECONDBRAIN_OWNER_SESSION_FILE` to the path of a user-owned file readable only by its owner (mode 0600). Supply the signed-in owner's origin and session cookie as two JSON string fields, `origin` and `cookie`. The cookie field contains the single session cookie name/value pair. Store the file outside the vault. The CLI sends it only to that origin, requires HTTPS except on loopback, and refuses redirects.
 
 ```sh
-secondbrain host-command list
-secondbrain host-command describe count-words
-printf 'one two three' | secondbrain host-command submit count-words example-1
-secondbrain host-command status <run-id>
-secondbrain host-command result <run-id>
+zovo host list
+zovo host describe count-words
+printf 'one two three' | zovo host submit count-words example-1
+zovo host status <run-id>
+zovo host result <run-id>
 ```
 
 List and describe read the applied registry revision. Submit reads text from stdin and returns a run ID. After a lost response, reuse the same request key and text. Result exits unsuccessfully until the run has succeeded.
@@ -181,14 +181,14 @@ mapping, or other effective policy changes the deterministic revision.
 An agent needs a current board claim and permission for the command in its private agent YAML. With the agent’s configured `BOARD_URL` and `BOARD_TOKEN`, run:
 
 ```sh
-secondbrain host-command authorize <ticket-id> <board-run-id> <new-private-session-file>
+zovo host authorize <ticket-id> <board-run-id> <new-private-session-file>
 export SECONDBRAIN_HOST_SESSION_FILE=<new-private-session-file>
-secondbrain host-command list
-secondbrain host-command describe count-words
-printf 'one two three\n' | secondbrain host-command submit count-words <stable-key>
-secondbrain host-command status <run-id>
-secondbrain host-command result <run-id>
-secondbrain host-command history
+zovo host list
+zovo host describe count-words
+printf 'one two three\n' | zovo host submit count-words <stable-key>
+zovo host status <run-id>
+zovo host result <run-id>
+zovo host history
 ```
 
 Use the numeric attempt ID from the active board claim. The exchange verifies the board credential, assignment, attempt and lease. Its token lasts up to fifteen minutes and expires earlier if the board lease ends. To renew an active session, exchange into another new private file. The CLI also accepts hosted sessions issued by the trusted ticket launcher. A fresh credential for the same agent and attempt can retrieve earlier results. Command access ends when the owner removes the permission or the claim ends. Keep session files outside the vault.

@@ -17,7 +17,7 @@ For a harness that reads a different filename, make that file a one-line import 
 | `.cursorrules`, `.windsurfrules`, a system prompt field | Paste "Read and follow `AGENTS.md` in the vault root before anything else." Many of these also read `AGENTS.md` directly now |
 | Your own script around an API | Put the contents of `AGENTS.md` in the system prompt, or tell the model to read it with its first tool call |
 
-Regenerate `AGENTS.md` with `secondbrain-vault rules` whenever `AGENTS.local.md` or the engine changes. It is the same text for every agent, which is the point.
+Regenerate `AGENTS.md` with `zovo vault rules` whenever `AGENTS.local.md` or the engine changes. It is the same text for every agent, which is the point.
 
 ## Layer 2: the skills (most harnesses)
 
@@ -49,7 +49,7 @@ Input, one JSON object on stdin:
 | `tool_name` | One of the shell tools (`Bash`, `terminal`), read tools (`Read`, `Grep`, `Glob`, `read_file`, `search_files`) or write tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `write_file`, `patch`). Any other name is allowed through untouched |
 | `tool_input.command` | For a shell tool: the command text |
 | `tool_input.file_path`, `.path` or `.notebook_path` | For a read or write tool: the target path |
-| `cwd` | Where the agent is working. Used to find `.agents/guard.local.json` when the engine is not at `<vault>/.secondbrain/` |
+| `cwd` | Where the agent is working. Used to find `.agents/guard.local.json` when the engine is not at `<vault>/.zovo/` |
 
 If your harness names its tools differently, map them in a wrapper before calling the guard. A ten-line shell wrapper with `jq` is enough:
 
@@ -61,7 +61,7 @@ jq '{hook_event_name: "pre_tool_call",
      tool_name: (if .tool == "shell" then "terminal" elif .tool == "read" then "read_file" else "write_file" end),
      tool_input: {command: .args.cmd, file_path: .args.path},
      cwd: .dir}' \
-  | python3 /path/to/vault/.secondbrain/harness/hooks/guard.py
+  | python3 /path/to/vault/.zovo/harness/hooks/guard.py
 ```
 
 Treat a `{"decision": "block", ...}` answer as a refusal and show the agent the reason. The reason always starts with `guard:`, and the base rules tell agents not to work around it.
@@ -84,7 +84,7 @@ Pipe a payload by hand and read the answer:
 
 ```bash
 printf '%s' '{"hook_event_name":"pre_tool_call","tool_name":"terminal","tool_input":{"command":"cat .env"},"cwd":"."}' \
-  | python3 .secondbrain/harness/hooks/guard.py
+  | python3 .zovo/harness/hooks/guard.py
 # {"decision": "block", "reason": "guard: ..."}
 ```
 

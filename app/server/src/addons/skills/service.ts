@@ -40,8 +40,12 @@ export function defaultEngineSkills(vaultRoot: string, checkoutCandidate = ENGIN
     try { const st = lstatSync(path); return st.isDirectory() && !st.isSymbolicLink(); } catch { return false; }
   };
   if (regularDirectory(checkoutCandidate)) return checkoutCandidate;
-  const root = resolve(vaultRoot), pinned = resolve(root, '.secondbrain'), skills = resolve(pinned, 'skills');
-  return [root, pinned, skills].every(regularDirectory) ? skills : null;
+  const root = resolve(vaultRoot);
+  for (const name of ['.zovo', '.secondbrain']) {
+    const pinned = resolve(root, name), skills = resolve(pinned, 'skills');
+    if ([root, pinned, skills].every(regularDirectory)) return skills;
+  }
+  return null;
 }
 export const DEFAULT_MANAGED_ROOT = '~/.local/share/secondbrain/skills';
 

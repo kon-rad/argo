@@ -32,8 +32,8 @@ Everything lives in one vault folder, `warehouse.dir` in `secondbrain.json` (def
 Your tables live in the Postgres schema `data`. They're created and changed only by SQL files in `<warehouse.dir>/migrations/`, named `NNNN_slug.sql`:
 
 ```sh
-secondbrain warehouse migrate --dry-run   # what would run
-secondbrain warehouse migrate             # apply, in name order
+zovo warehouse migrate --dry-run   # what would run
+zovo warehouse migrate             # apply, in name order
 ```
 
 - Each file runs in its own transaction, with `search_path = data`, so `CREATE TABLE instagram_media` lands in `data.instagram_media`.
@@ -61,8 +61,8 @@ A connector is a folder with a `connector.json` and a script:
   "schedule": { "every": "1d", "at": "03:10" },
   "timeoutSec": 1800,
   "tables": ["instagram_accounts", "instagram_media"],
-  "env": ["INSTAGRAM_KONRADGNAT_ACCESS_TOKEN"],
-  "config": { "accounts": [{ "username": "konradgnat", "tokenEnv": "INSTAGRAM_KONRADGNAT_ACCESS_TOKEN" }] },
+  "env": ["INSTAGRAM_EXAMPLE_USER_ACCESS_TOKEN"],
+  "config": { "accounts": [{ "username": "example_user", "tokenEnv": "INSTAGRAM_EXAMPLE_USER_ACCESS_TOKEN" }] },
   "enabled": true
 }
 ```
@@ -80,7 +80,7 @@ A connector is a folder with a `connector.json` and a script:
 
 ### Runner contract
 
-`secondbrain warehouse run <name> [-- args]` runs one connector now; `secondbrain warehouse run --due` runs every enabled connector whose schedule is due. The `secondbrain-warehouse-run` timer calls the second every 15 minutes.
+`zovo warehouse run <name> [-- args]` runs one connector now; `zovo warehouse run --due` runs every enabled connector whose schedule is due. The `secondbrain-warehouse-run` timer calls the second every 15 minutes.
 
 **The script gets:**
 - its folder as the working directory;
@@ -89,7 +89,7 @@ A connector is a folder with a `connector.json` and a script:
   - `DATA_RAW_DIR`, a fresh folder for this run's raw files;
   - `DATA_CONFIG`, the `config` as JSON;
   - `DATA_STATE`, the JSON state the last successful run saved, or `{}`;
-- any arguments after `--`, e.g. `secondbrain warehouse run instagram -- --backfill`.
+- any arguments after `--`, e.g. `zovo warehouse run instagram -- --backfill`.
 
 **The script prints JSON lines on stdout:**
 
@@ -105,7 +105,7 @@ A connector is a folder with a `connector.json` and a script:
 - Exit 0 is `ok`. A non-zero exit, a timeout or a refused line is `failed`, with the error and the last 2 KB of stderr. The values of the `env` keys are redacted.
 - Runs are recorded in `sources` (`kind = 'warehouse-connector'`) and `ingest_runs`.
 
-Exit codes of `secondbrain warehouse`: 0 ok, 1 error, 2 a connector failed.
+Exit codes of `zovo warehouse`: 0 ok, 1 error, 2 a connector failed.
 
 ## The /warehouse page
 
@@ -140,7 +140,7 @@ API, behind the login: `GET /api/warehouse/overview`, `/tables`, `/tables/:schem
 
 ## Skills
 
-The engine's `skills/` folder has one per move. Each ends by checking its work with `secondbrain warehouse`.
+The engine's `skills/` folder has one per move. Each ends by checking its work with `zovo warehouse`.
 
 | Skill | Does |
 |---|---|
@@ -151,11 +151,11 @@ The engine's `skills/` folder has one per move. Each ends by checking its work w
 ## CLI
 
 ```sh
-secondbrain warehouse migrate [--dry-run]
-secondbrain warehouse run <connector> [-- args]
-secondbrain warehouse run --due
-secondbrain warehouse status
-secondbrain warehouse tables [--all]
+zovo warehouse migrate [--dry-run]
+zovo warehouse run <connector> [-- args]
+zovo warehouse run --due
+zovo warehouse status
+zovo warehouse tables [--all]
 ```
 
 ## Not covered yet

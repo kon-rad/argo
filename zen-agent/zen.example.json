@@ -15,14 +15,14 @@
     "keepTurns": 6,
     "parts": { "rules": 6000, "persona": 3000, "playbook": 2000, "skills": 1500, "handoff": 500, "task": 4000, "thread": 2000, "tracker": 1500, "github": 1500, "recall": 2000 },
     "fetchers": {},
-    "$fetchers_example": "context fetchers per card work type, team or default, e.g. { \"default\": [\"recall\"], \"coding\": [\"tracker\", \"github\"], \"team:research\": [\"recall\"] }; names: tracker (cli-projects list rows for the card's project), github (gh pr view / run list for the card's branch), recall (cli-org recall for the card's title). All off by default; a wake is always a fresh session"
+    "$fetchers_example": "context fetchers per card work type, team or default, e.g. { \"default\": [\"recall\"], \"coding\": [\"tracker\", \"github\"], \"team:research\": [\"recall\"] }; names: tracker (zovo projects list rows for the card's project), github (gh pr view / run list for the card's branch), recall (zovo memory recall for the card's title). All off by default; a wake is always a fresh session"
   },
   "guard": {
     "local": ".agents/guard.local.json",
     "log": "~/.cache/agent-guard.log",
     "hooks": {
       "preToolUse": [],
-      "stop": ["python3 .secondbrain/harness/hooks/devlog_gate.py"]
+      "stop": ["python3 .zovo/harness/hooks/devlog_gate.py"]
     }
   },
   "shell": { "timeoutS": 120, "maxOutput": 12000 },

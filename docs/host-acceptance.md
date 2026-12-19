@@ -8,7 +8,7 @@ Unit and service tests do not complete the host-commands milestone. This page is
 
 1. The coding adapter, the task contracts and the runbook are merged on the base you deploy, and CI is green on that exact revision.
 2. Two machines are enrolled with distinct credentials, and an earlier two-machine and recovery canary exists as receipts (not a unit test).
-3. You can reach each host. Check before you start: from the coordinator, `secondbrain host status`; from each worker, the worker log shows `Polling as <machine>`.
+3. You can reach each host. Check before you start: from the coordinator, `zovo host status`; from each worker, the worker log shows `Polling as <machine>`.
 4. Production changes go through the registered trusted procedure. No ad hoc installs or deploys.
 
 ## Enable the coding poll

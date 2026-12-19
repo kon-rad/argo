@@ -7,7 +7,7 @@ set -euo pipefail
 APP_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENGINE_ROOT="$(cd "$APP_ROOT/.." && pwd)"
 # Inside a vault the engine is <vault>/.secondbrain; standalone, the vault is the folder above app/.
-if [[ "$(basename "$ENGINE_ROOT")" == ".secondbrain" ]]; then VAULT_ROOT="$(dirname "$ENGINE_ROOT")"; else VAULT_ROOT="$ENGINE_ROOT"; fi
+if [[ "$(basename "$ENGINE_ROOT")" == ".secondbrain" || "$(basename "$ENGINE_ROOT")" == ".zovo" ]]; then VAULT_ROOT="$(dirname "$ENGINE_ROOT")"; else VAULT_ROOT="$ENGINE_ROOT"; fi
 VAULT_ROOT="${SB_VAULT_ROOT:-$VAULT_ROOT}"
 BUNDLE="$APP_ROOT/dist/SecondBrain.app"
 ICON_SRC="${ICON_SRC:-$VAULT_ROOT/.secondbrain-icon.png}"   # any 1024 px PNG; none = default icon

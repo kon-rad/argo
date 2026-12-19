@@ -23,7 +23,7 @@ Enable the nodes module with `MODULES=nodes`.
 
 Set `ownerWorkstation: true` on an enabled machine and apply the registry to let its paired CLI list commands and submit jobs. Both legacy and current host credentials work. This flag also grants access to owner workstation features such as board and memory. Treat the entire machine as trusted. Any process holding its credential can assert a roster persona. The server records that persona and the authenticated host. Pairing, registry changes and approval decisions remain owner operations.
 
-Set `ORG_AGENT` to the requesting persona. Run `secondbrain host-command list`, then pipe a JSON object into `secondbrain host-command submit <command> <stable-key>`. Use `status <id>` and `result <id>` with the returned job ID and same persona. JSON objects use the node queue for ticket callers too. Workstation plain text becomes a text field. Command payloads stay separate from attribution.
+Set `ORG_AGENT` to the requesting persona. Run `zovo host list`, then pipe a JSON object into `zovo host submit <command> <stable-key>`. Use `status <id>` and `result <id>` with the returned job ID and same persona. JSON objects use the node queue for ticket callers too. Workstation plain text becomes a text field. Command payloads stay separate from attribution.
 
 The applied persona grant determines approval. In advisory mode, tickets can request commands executed on another machine within the token's requested scopes. The worker still needs the configured tools, credentials and pinned executable.
 
@@ -38,7 +38,7 @@ You need a built engine, a vault, and a running board server with `host-pilot` i
 1. Create the definitions. One command, safe to repeat:
 
    ```sh
-   secondbrain host-config setup sample-host count-words writer
+   zovo host config setup sample-host count-words writer
    ```
 
    First run prints `created command count-words` and `created machine sample-host`, then the line to put in the agent's roster file. A second run prints `kept ...` for both and changes nothing, so your edits and any other definitions survive. Setup never edits an agent file.
@@ -51,20 +51,20 @@ You need a built engine, a vault, and a running board server with `host-pilot` i
 
 3. Preview and apply the registry. As the signed-in owner, `POST /api/host-pilot/registry/preview`, check the change, then `POST /api/host-pilot/registry/apply` with the revisions it returned (details in the [pilot reference](host-command-pilot.md#enroll-and-run-the-example)). Edits in YAML take effect only after you apply them.
 
-4. Pair the machine. On the host run `secondbrain host pair <origin> sample-host`; it prints a code like `ABCD-EFGH` and a link. Open the link in your signed-in browser (`/pair`), check the code matches the terminal, and approve. The host collects its credential itself, so no cookie or code is copied. Then `secondbrain host install` and `secondbrain host start`. The older route still works: issue a one-use code (`POST /enrollment-codes {"machine":"sample-host"}`) and `secondbrain host enroll <origin>` with the code on stdin.
+4. Pair the machine. On the host run `zovo host pair <origin> sample-host`; it prints a code like `ABCD-EFGH` and a link. Open the link in your signed-in browser (`/pair`), check the code matches the terminal, and approve. The host collects its credential itself, so no cookie or code is copied. Then `zovo host install` and `zovo host start`. The older route still works: issue a one-use code (`POST /enrollment-codes {"machine":"sample-host"}`) and `zovo host enroll <origin>` with the code on stdin.
 
    **Pairing without a browser (self-hosted).** If you can open a shell on the server (directly, over SSH or over Tailscale SSH), that shell is the authorization and the web page is not needed. Both commands below run on the server and use its database credentials:
 
-   - One line from the new machine, with no code shown on screen: `ssh <server> secondbrain host issue-code sample-host | secondbrain host enroll <origin>`. The code works once and expires in 10 minutes.
-   - For a machine that can only show a code (`host pair` on an edge device): on the server run `secondbrain host approve ABCD-EFGH`. It prints the machine that is asking and waits for `y`. Pass `--yes` only after you have compared the code yourself.
+   - One line from the new machine, with no code shown on screen: `ssh <server> zovo host issue-code sample-host | zovo host enroll <origin>`. The code works once and expires in 10 minutes.
+   - For a machine that can only show a code (`host pair` on an edge device): on the server run `zovo host approve ABCD-EFGH`. It prints the machine that is asking and waits for `y`. Pass `--yes` only after you have compared the code yourself.
 
    Both refuse to run inside an agent run (`ORG_AGENT` or `SECONDBRAIN_AGENT_TOKEN` set). That guard prevents accidents; the real boundary is that agent accounts on the server must not be able to read its database credentials. A hosted installation has no server shell, so it keeps approving at `/pair`.
 
-   **Client credential.** `secondbrain host-command` reads an agent token from `SECONDBRAIN_AGENT_TOKEN` first, then `~/.secondbrain/node/node.json`, then the worker's own enrollment written by `host pair` or `host enroll`. The server accepts an agent token or the owner's session for commands. A machine's paired identity alone is accepted for polling and reporting, and `host-command` says so when the server refuses it.
+   **Client credential.** `zovo host` reads an agent token from `SECONDBRAIN_AGENT_TOKEN` first, then `~/.secondbrain/node/node.json`, then the worker's own enrollment written by `host pair` or `host enroll`. The server accepts an agent token or the owner's session for commands. A machine's paired identity alone is accepted for polling and reporting, and `host-command` says so when the server refuses it.
 
 5. Open **Commands** in the Work menu (or `/commands`). Once the worker has polled, `count-words` shows **Available** and `sample-host` shows online with its last-seen time. That is your proof the first poll worked.
 
-To add a second host or command, run `setup` again with new IDs, or `secondbrain host-config machine <id>` / `command <id> --handler word-count`, then apply again. Existing files are never overwritten.
+To add a second host or command, run `setup` again with new IDs, or `zovo host config machine <id>` / `command <id> --handler word-count`, then apply again. Existing files are never overwritten.
 
 ## Policy: enforced or advisory
 
@@ -104,7 +104,7 @@ Optional: runs on any host; no special tools needed.
 
 The agent follows the shared `host-commands` skill: it lists the commands it may use, describes one, uploads the input file, submits with a stable request key, polls its run, downloads the output, checks the digest, and comments the run ID and result on the ticket. If no authorized route exists it reports the specific blocker instead of improvising.
 
-From a terminal the same flow is `secondbrain host-command`:
+From a terminal the same flow is `zovo host`:
 
 | Command | What it does |
 |---|---|
@@ -120,7 +120,7 @@ Expected result for a file containing `one two three`: `{"count": 3}`, and for t
 
 ## Owner controls over HTTPS
 
-From an owner workstation, `cli-board` (or `exoc board`) drives the node queue through the board's HTTPS door with the owner's board credential (`BOARD_URL`, `BOARD_TOKEN`). No database connection is opened on the laptop.
+From an owner workstation, `cli-board` (or `zovo board`) drives the node queue through the board's HTTPS door with the owner's board credential (`BOARD_URL`, `BOARD_TOKEN`). No database connection is opened on the laptop.
 
 | Command | What it does |
 |---|---|
@@ -134,7 +134,7 @@ The routes behind them are `POST /api/board/cards/:id/node-commands`, `GET /api/
 
 ## The host worker loop
 
-An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enrolled`) runs three loops in turn on every pass:
+An enrolled worker (`zovo host start`, which runs `zovo host worker --enrolled`) runs three loops in turn on every pass:
 
 1. The legacy command lease (`/api/host-pilot/poll`), which first redelivers any receipt left from a restart.
 2. The core node queue (`/api/nodes/poll`), when the machine is listed in the vault's registry. It sends tool and credential readiness probes (`ok`, `ready`, `missing` and so on, never a value) and `acceptedTypes: ["command"]`, so the server reserves only command items for it. Ticket items stay queued for their own protocol. A failed core poll (an older server, a registry not yet applied) is logged and the other loops keep running; a rejected machine credential stops the worker.
@@ -152,7 +152,7 @@ An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enro
 
 | You see | Likely cause | Do this |
 |---|---|---|
-| Queued, *Waiting: every eligible host is offline* | The worker is stopped or revoked | `secondbrain host status` and `host logs` on the machine |
+| Queued, *Waiting: every eligible host is offline* | The worker is stopped or revoked | `zovo host status` and `host logs` on the machine |
 | Queued, *No host configured* | No enabled machine lists the command | Add it to the machine YAML, apply |
 | Failed, *permission* | The grant was removed before a host claimed the request | Re-grant in the agent YAML, apply, resubmit with a new key |
 | Failed, *staging or preflight* | Input digest or size mismatch, changed executable | The failing check is in the reason; fix the input and resubmit |
@@ -160,7 +160,7 @@ An enrolled worker (`secondbrain host start`, which runs `cli-host-worker --enro
 
 ## Drain and revoke
 
-`secondbrain host drain` lets the active run finish and stops claiming. To retire a machine, drain, then revoke its credential (`secondbrain host revoke`); a revoked worker is refused on its next call.
+`zovo host drain` lets the active run finish and stops claiming. To retire a machine, drain, then revoke its credential (`zovo host revoke`); a revoked worker is refused on its next call.
 
 ## Removing a grant
 
@@ -168,4 +168,4 @@ Delete the command from the agent's `host_commands` and apply. From the next req
 
 ### Comments in paired board runs
 
-A paired board claim includes the ticket body and its comments ordered by ID, with each comment author, timestamp and body. Agent Dock includes this context in every supported runtime prompt. Workers refresh `secondbrain board show <id> --json` before reporting a blocker and before finishing to pick up corrections posted during a run. Comments retain their authorship and do not grant additional permissions. An older worker payload without comments remains accepted.
+A paired board claim includes the ticket body and its comments ordered by ID, with each comment author, timestamp and body. Agent Dock includes this context in every supported runtime prompt. Workers refresh `zovo board show <id> --json` before reporting a blocker and before finishing to pick up corrections posted during a run. Comments retain their authorship and do not grant additional permissions. An older worker payload without comments remains accepted.

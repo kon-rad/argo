@@ -12,7 +12,7 @@ const appRoot = resolve(here, '..', '..');
 // The engine is a submodule at <vault>/.secondbrain, so the app is <vault>/.secondbrain/app.
 // A standalone checkout (no vault around it) falls back to the folder above app/.
 const engineRoot = resolve(appRoot, '..');
-const defaultVaultRoot = basename(engineRoot) === '.secondbrain' ? resolve(engineRoot, '..') : engineRoot;
+const defaultVaultRoot = ['.zovo', '.secondbrain'].includes(basename(engineRoot)) ? resolve(engineRoot, '..') : engineRoot;
 
 // Secrets live in the vault-root .env — never a copy inside app/.
 const vaultEnv = resolve(process.env.VAULT_ROOT ?? defaultVaultRoot, '.env');

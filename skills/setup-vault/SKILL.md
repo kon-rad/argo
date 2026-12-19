@@ -5,7 +5,7 @@ description: Take someone from an empty folder to a running private vault. Ask a
 
 # Set up your vault
 
-A vault is an empty folder that becomes a private git repo of plain markdown, with the engine plugged in as a submodule at `.secondbrain/` and a web app indexing it. This skill walks a new user there by asking four questions and then running the steps, one at a time, checking each before the next.
+A vault is an empty folder that becomes a private git repo of plain markdown, with the engine plugged in as a submodule at `.zovo/` and a web app indexing it. This skill walks a new user there by asking four questions and then running the steps, one at a time, checking each before the next.
 
 It stops once the vault runs and search works. Connecting an agent harness (Claude Code, Hermes, another tool) is the next page, not this skill.
 
@@ -71,7 +71,7 @@ sudo -u postgres createuser --superuser "$USER"
 There is a scripted path too, which installs all five and nothing else:
 
 ```bash
-curl -fsSL https://kon-rad.github.io/argo/install.sh | sh
+curl -fsSL https://kon-rad.github.io/zovo/install.sh | sh
 ```
 
 **Check:** `psql -c 'select 1'` answers, and `node --version` prints 22 or later.
@@ -81,8 +81,8 @@ curl -fsSL https://kon-rad.github.io/argo/install.sh | sh
 ```bash
 mkdir -p <path> && cd <path>
 git init
-git submodule add https://github.com/kon-rad/argo.git .secondbrain
-.secondbrain/bin/secondbrain-vault init .
+git submodule add https://github.com/kon-rad/zovo.git .zovo
+.zovo/app/bin/zovo init .
 cp .env.example .env
 git add -A && git commit -m "new vault"
 ```
@@ -91,12 +91,12 @@ What `init` writes: the PARA folders (`Projects/`, `Areas/`, `Research/`, `Archi
 
 **Check:** `git status` is clean and `head -3 AGENTS.md` shows the generated header.
 
-Two rules to state once, now: never make the vault repo public, and never commit inside `.secondbrain/` (it is a pinned checkout of the engine).
+Two rules to state once, now: never make the vault repo public, and never commit inside `.zovo/` (it is a pinned checkout of the engine).
 
 ## Step 3: Run the app
 
 ```bash
-.secondbrain/app/bin/secondbrain
+.zovo/app/bin/zovo start
 ```
 
 The first run installs dependencies, creates the `secondbrain` database, runs the migrations, builds the server and web UI, starts on `http://127.0.0.1:5123` and opens the browser (a headless machine prints the URL). Later runs just start it.
@@ -104,17 +104,17 @@ The first run installs dependencies, creates the `secondbrain` database, runs th
 Offer to put the launcher on PATH so the docs read naturally:
 
 ```bash
-ln -s "$PWD/.secondbrain/app/bin/secondbrain" ~/.local/bin/secondbrain
+ln -s "$PWD/.zovo/app/bin/zovo" ~/.local/bin/zovo
 ```
 
-**Check:** the browser shows the app, and `secondbrain status` reports it running.
+**Check:** the browser shows the app, and `zovo status` reports it running.
 
 ## Step 4: Add notes and build the index
 
 Move a folder of existing markdown into `Projects/`, `Areas/` or `Research/`, or write a few notes, then:
 
 ```bash
-secondbrain scan
+zovo vault scan
 ```
 
 The scanner skips credential-shaped files (`.env*`, `*.pem`, `*.key`), so they are never indexed or served. PARA is a convention, not a requirement: the app indexes every markdown file under the vault.
@@ -132,7 +132,7 @@ Keyword search needs no keys. For semantic and hybrid search, pick one and set i
 | Together AI | Note chunks go to Together's embedding API | Add `TOGETHER_API_KEY=` to `.env` |
 | Ollama | Nothing leaves the machine | Run Ollama with `nomic-embed-text` or `bge-m3`, then set the embeddings provider to `ollama` on the Sources page |
 
-Then run `secondbrain embed`.
+Then run `zovo vault embed`.
 
 **Check:** `semantic` mode finds a note by meaning, using different words than the note uses. If it returns 503, there is no embedding provider yet.
 
@@ -170,7 +170,7 @@ Report what runs, then point the user at the page for their answer in the last q
 The setup is done when all of these hold, on the machine where the vault will live:
 
 1. `git -C <path> status` is clean.
-2. `secondbrain status` reports the server running, and the app loads on `http://127.0.0.1:5123`.
+2. `zovo status` reports the server running, and the app loads on `http://127.0.0.1:5123`.
 3. Keyword search returns a note the user wrote or moved in.
 4. `git check-ignore .env` prints `.env`, and the remote is private.
 

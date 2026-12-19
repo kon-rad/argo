@@ -30,7 +30,7 @@ For a fresh instance, follow [Set up your vault](onboarding/02-set-up-your-vault
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `VAULT_ROOT` | The folder that holds `.secondbrain/` | Which vault to index |
+| `VAULT_ROOT` | The folder that holds `.zovo/` | Which vault to index |
 | `DATABASE_URL` | `postgres://localhost:5432/secondbrain` | The index database |
 | `PORT` | `5123` | HTTP port (always bound to `127.0.0.1`) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
@@ -81,7 +81,7 @@ Required when `DEPLOYMENT=server`; the app refuses to start without them.
 | Variable | Purpose |
 |---|---|
 | `PUBLIC_ORIGIN` | The browser-visible origin, for example `https://brain.example.com`. Every mutating request must carry it as `Origin` |
-| `AUTH_PASSWORD_HASH`, `AUTH_TOTP_SECRET` | Printed by `secondbrain auth-setup`, which you run on your own machine |
+| `AUTH_PASSWORD_HASH`, `AUTH_TOTP_SECRET` | Printed by `zovo auth-setup`, which you run on your own machine |
 | `B2_SERVE_URL` | Optional: a local object-storage file server for big files kept only in object storage |
 
 Deploy settings (`DEPLOY_*`) are read by `deploy.sh` only: see [deployment.md](deployment.md#settings).
@@ -92,9 +92,9 @@ A server's `/etc/secondbrain/env` and its systemd units are generated from `seco
 
 | Command | Does |
 |---|---|
-| `secondbrain plan` | Prints the env file and units this server should have and how they differ from what is on disk. **Writes nothing** |
-| `secondbrain apply` | Writes that plan. Refused unless `server.generate` is `true` |
-| `secondbrain upgrade` | The same plan as a dry run; `--yes` writes it. Re-fetching and moving the engine pin are not wired yet |
+| `zovo plan` | Prints the env file and units this server should have and how they differ from what is on disk. **Writes nothing** |
+| `zovo apply` | Writes that plan. Refused unless `server.generate` is `true` |
+| `zovo upgrade` | The same plan as a dry run; `--yes` writes it. Re-fetching and moving the engine pin are not wired yet |
 
 Generation is **off by default** (`server.generate: false`), so a merge never changes a running server's units by itself; turning it on and running `apply` is the owner's step. `SB_UNIT_DIR` and `SB_ENV_FILE` override where the units and the env file are written (a dry run or a test). `test/env-schema.test.ts` fails the build when the code reads a `process.env` key that is neither in the schema nor on its documented worklist, so a setting cannot appear without a default and a line in this page.
 
@@ -129,7 +129,7 @@ These settings are optional strings in the global environment schema and are val
 | `DESK_MAX_RESPONSE_BYTES`, `DESK_MAX_ARTIFACT_BYTES` | unset | RPC and public Markdown response limits |
 | `DESK_PUBLICATION_DESTINATION` | unset | Allowed release reference prefix; must be `swarm://` |
 
-The engine supplies a real JSON-RPC reader, the explicitly selected settlement adapter and PostgreSQL receipt reservation. The runtime module supplies the remaining production services through the existing Phase 1 contracts. All adapters must be live, including capabilities and provider wallet transaction preparation. This is a production composition boundary, not a shipped host runtime: a deployment without concrete live host services is blocked. See [desk boot contract](https://github.com/kon-rad/argo/blob/0c96d254d517e0203f4e98813cd95569336eb5d9/app/server/src/addons/desk/README.md#production-boot-contract).
+The engine supplies a real JSON-RPC reader, the explicitly selected settlement adapter and PostgreSQL receipt reservation. The runtime module supplies the remaining production services through the existing Phase 1 contracts. All adapters must be live, including capabilities and provider wallet transaction preparation. This is a production composition boundary, not a shipped host runtime: a deployment without concrete live host services is blocked. See [desk boot contract](https://github.com/kon-rad/zovo/blob/0c96d254d517e0203f4e98813cd95569336eb5d9/app/server/src/addons/desk/README.md#production-boot-contract).
 
 ## Module settings
 
@@ -147,10 +147,10 @@ The engine supplies a real JSON-RPC reader, the explicitly selected settlement a
 | `ORG_VAULT_ASSIGNEE` | `org` | `vault-session` | The kanban assignee for vault work: a Claude Code session on your machine that no dispatcher spawns (lowercase, `a-z0-9-`). Cards on boards that still use the older assignee slug keep working |
 | `ORG_SESSION_MAX_RUNS` | `org` | `3` | Runs one remembered `claude-code` agent session carries before the next wake starts fresh. `1` never resumes. Not used by the `zen-agent` lane, whose wakes are always fresh |
 | `BOARD_LEASE_MINUTES` | `board` | `60` | How long a claimed card stays a lane's without a heartbeat before the `board-reclaim` sweep puts it back to ready |
-| `BOARD_URL`, `BOARD_TOKEN` | `board` | unset | On a machine that is not the server: `cli-board` and agents reach the board over HTTPS as the roster member the token names (`cli-board token create <agent>`). Unset: the database connection is used |
+| `BOARD_URL`, `BOARD_TOKEN` | `board` | unset | On a machine that is not the server: `cli-board` and agents reach the board over HTTPS as the roster member the token names (`zovo board token create <agent>`). Unset: the database connection is used |
 | `ORG_TASK_WAKE_RETRIES`, `ORG_TASK_WAKE_BACKOFF_MINUTES` | `org` | `2`, `15` | A card that keeps waking its bot waits 15, then 30 minutes between wakes, and after 2 re-wakes in 24 h is held until a person wakes it (`wake-add --reason owner`) |
 | `ORG_TZ` | `org` | `UTC` | The local day for "one routine wakeup per day" and the dispatcher's quiet hours (an IANA zone name) |
-| `ORG_DISPATCH` | `org` | `off` | `on`: the engine's dispatcher runs bots whose roster `runtime` is `zen-agent` (`secondbrain dispatch`; a timer on the server). `off`: wakeups are left to your own dispatcher |
+| `ORG_DISPATCH` | `org` | `off` | `on`: the engine's dispatcher runs bots whose roster `runtime` is `zen-agent` (`zovo dispatch`; a timer on the server). `off`: wakeups are left to your own dispatcher |
 | `ORG_DISPATCH_TICK_SECONDS`, `ORG_DISPATCH_PARALLEL` | `org` | `120`, `2` | How often the dispatcher looks, and how many bots run at once |
 | `ORG_DISPATCH_QUIET` | `org` | unset | Local hours with no wakes, `HH-HH` (e.g. `01-07`) |
 | `ORG_DISPATCH_DAILY_TOKENS` | `org` | `0` (off) | Tokens all bots together may spend in one local day before the rest of the day's wakes are held |
@@ -197,15 +197,15 @@ These are schema-validated too. Most are set by launchers, installers, agent run
 
 ## Doctor
 
-`secondbrain doctor` checks the whole install and exits non-zero when a critical check fails. The same checks answer at `GET /api/health` (`{"ok": true, "checks": [...]}`), so a monitor and a person read one answer. It checks Node's major version, Postgres, the `vector` extension, pending migrations, unknown names in `MODULES`, a stale `AGENTS.md`, an unparsable `secondbrain.json`, the sync state, and each core feature's tables (the feature's manifest names them).
+`zovo doctor` checks the whole install and exits non-zero when a critical check fails. The same checks answer at `GET /api/health` (`{"ok": true, "checks": [...]}`), so a monitor and a person read one answer. It checks Node's major version, Postgres, the `vector` extension, pending migrations, unknown names in `MODULES`, a stale `AGENTS.md`, an unparsable `secondbrain.json`, the sync state, and each core feature's tables (the feature's manifest names them).
 
-The CLI (not `/api/health`) also prints one advisory line per agent CLI wrapper the manifests name (`cli:cli-board`, `cli:cli-org`, ...): **installed** (the server's own wrapper, or `cli-board`'s HTTPS client with `BOARD_URL` and `BOARD_TOKEN` set), **server-only** (the one-line notice `secondbrain-vault clis install` writes off the server) or **missing**, with the command that fixes it.
+The CLI (not `/api/health`) also prints one advisory line per agent CLI wrapper the manifests name (`cli:cli-board`, `cli:cli-org`, ...): **installed** (the server's own wrapper, or `cli-board`'s HTTPS client with `BOARD_URL` and `BOARD_TOKEN` set), **server-only** (the one-line notice `zovo vault clis install` writes off the server) or **missing**, with the command that fixes it.
 
 `--deep` adds the checks that only make sense on the deployed server (failed `secondbrain-*` units, the last backup); `?deep=1` does the same over HTTP. `--json` prints the checks as JSON. The doctor is additive: a failed non-critical check (a stale doc, a missing backup) is a warning, not an error.
 
 ## Agent CLIs on a client machine
 
-`secondbrain-vault clis install` ([connect machines](onboarding/06-connect-machines.md#the-agent-clis-on-the-laptop-and-every-other-machine)) reads these from the shell environment when it runs. They are per machine and optional; nothing goes in the vault `.env` except `BOARD_URL` and `BOARD_TOKEN` (module settings, above).
+`zovo vault clis install` ([connect machines](onboarding/06-connect-machines.md#the-agent-clis-on-the-laptop-and-every-other-machine)) reads these from the shell environment when it runs. They are per machine and optional; nothing goes in the vault `.env` except `BOARD_URL` and `BOARD_TOKEN` (module settings, above).
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -215,7 +215,7 @@ The CLI (not `/api/health`) also prints one advisory line per agent CLI wrapper 
 
 ## Vault sync
 
-Per-machine settings for `secondbrain-vault sync` ([sync.md](sync.md)); the shared policy lives in `secondbrain.json`, below.
+Per-machine settings for `zovo vault sync` ([sync.md](sync.md)); the shared policy lives in `secondbrain.json`, below.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -235,7 +235,7 @@ Per-machine settings for `secondbrain-vault sync` ([sync.md](sync.md)); the shar
 
 ## `secondbrain.json`
 
-The **instance configuration** holds settings that do not fit on one env line. Every section is optional. A missing file uses defaults. Invalid JSON is reported and ignored; if one section fails schema validation, that section uses its defaults and every valid section still loads. `secondbrain doctor` names the section and field without printing its value. `init` copies `vault-template/secondbrain.example.json` into a new vault as a reference, not as the active file.
+The **instance configuration** holds settings that do not fit on one env line. Every section is optional. A missing file uses defaults. Invalid JSON is reported and ignored; if one section fails schema validation, that section uses its defaults and every valid section still loads. `zovo doctor` names the section and field without printing its value. `init` copies `vault-template/secondbrain.example.json` into a new vault as a reference, not as the active file.
 
 Start with `secondbrain.json` containing `{}` and add only the sections you need. Alternatively, copy `secondbrain.example.json` to `secondbrain.json`, then remove unwanted sections and replace placeholder paths, handles and models before starting the app. Do not overwrite an existing instance configuration when following setup instructions again.
 
@@ -247,8 +247,8 @@ The reference below lists shipped settings. It is not a generic registry for arb
 
 | Key | Module | Holds |
 |---|---|---|
-| `server.*` | server | The `server` block: `generate` (default `false`), `host`, `publicOrigin`, `user`, `dir`, `vaultDir`, `hermesHome`, and `backup` (`schedule`, `keepDaily`, `keepWeekly`). Source for `secondbrain plan\|apply`; see "Generated config" above |
-| `timezone` | core | The owner's current IANA time zone, e.g. `Asia/Singapore`. Usage buckets, session inspection, Running/Live, Org message/token times and TV episode labels use it. Default unset: each browser's own zone. Change it with `secondbrain timezone set <Area/City>`; no restart needed ([timezone.md](timezone.md)) |
+| `server.*` | server | The `server` block: `generate` (default `false`), `host`, `publicOrigin`, `user`, `dir`, `vaultDir`, `hermesHome`, and `backup` (`schedule`, `keepDaily`, `keepWeekly`). Source for `zovo plan\|apply`; see "Generated config" above |
+| `timezone` | core | The owner's current IANA time zone, e.g. `Asia/Singapore`. Usage buckets, session inspection, Running/Live, Org message/token times and TV episode labels use it. Default unset: each browser's own zone. Change it with `zovo timezone set <Area/City>`; no restart needed ([timezone.md](timezone.md)) |
 | `usage.subscriptions` | `usage` | Ordered quota panels: `codex`, `claude-code`. Default `[]`: no subscription readers are polled |
 | `usage.credits` | `usage` | Ordered prepaid credit panels: `openrouter`, `fal`, `gemini`. Default `[]` |
 | `usage.sections` | `usage` | Visible sections: `running`, `ledger`, `sessions`, `summaries`. Default all four; `[]` hides all four |
@@ -262,8 +262,8 @@ The reference below lists shipped settings. It is not a generic registry for arb
 | `tv.shows` | `tv` | `{ "slug": "Show name" }` |
 | `livestream.youtube`, `.twitch`, `.kick` | `livestream` | Your channel handle on each platform |
 | `fund.dir`, `fund.txService`, `fund.explorer` | `fund` | Vault folder of the fund's state (default `fund`), the Safe Transaction Service URL and the block explorer for its chain (defaults: Base) |
-| `areas.reviewDir` | `projects` | Vault folder `cli-areas review` and its Sunday timer write the weekly review to, one file per ISO week (default `Areas/weekly-review`) ([modules.md](modules.md#weekly-review)) |
-| `projects.reportFile` | `projects` | Where `cli-areas render` writes the markdown report (default `projects.md`). The key and its default kept their names when the tracker was renamed to areas and projects ([modules.md](modules.md#projects)) |
+| `areas.reviewDir` | `projects` | Vault folder `zovo areas review` and its Sunday timer write the weekly review to, one file per ISO week (default `Areas/weekly-review`) ([modules.md](modules.md#weekly-review)) |
+| `projects.reportFile` | `projects` | Where `zovo areas render` writes the markdown report (default `projects.md`). The key and its default kept their names when the tracker was renamed to areas and projects ([modules.md](modules.md#projects)) |
 | `summaries.chain`, `summaries.minSteps`, `summaries.quietMinutes`, `summaries.maxInputChars` | `usage` | Which providers write session summaries and in what order, the shortest session worth summarizing, how long a session must be quiet, and how much transcript is sent. Defaults in `app/config/summaries.json`; see [summaries.md](summaries.md) |
 | `chat.defaultProvider` | `chat` | The preset provider the chat starts on, when its key is set |
 | `chat.systemPrompt` | `chat` | Replaces the engine's base system prompt (still editable in the app's settings modal) |
@@ -284,7 +284,7 @@ The reference below lists shipped settings. It is not a generic registry for arb
 | `skills.privateRoot`, `skills.legacyRoot` | `skills` | The private skill folder (`.agents/skills`) and the older categorized tree (`.hermes/skills`; `null` leaves it out) |
 | `skills.externalRoots` | `skills` | Extra roots to catalogue, `[{ "id", "path", "label"? }]`, lowest precedence. Empty: home folders and plugin caches are never scanned |
 | `skills.draftsDir`, `skills.changesDir` | `skills` | Where drafts are edited (`.agents/skill-drafts`) and proposed changes exported (`.agents/skill-changes`); outside every skill root |
-| `skills.managedRoot` | `skills` | The machine-local folder `secondbrain skills sync` deploys into (default `~/.local/share/secondbrain/skills`) |
+| `skills.managedRoot` | `skills` | The machine-local folder `zovo skills sync` deploys into (default `~/.local/share/secondbrain/skills`) |
 | `skills.staleAfterHours` | `skills` | Hours after which a machine's last acknowledgement is shown as stale (24) |
 | `warehouse.dir` | `warehouse` | The vault folder holding `migrations/`, `connectors/` and `dashboards/` (default `warehouse`). See [warehouse.md](warehouse.md) |
 | `warehouse.rawDir` | `warehouse` | Where connectors keep raw files (default `<app>/data/warehouse-raw`) |
@@ -306,7 +306,7 @@ Example:
 }
 ```
 
-The `agentDock` section is read by the [Agent Dock](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#settings) add-on, not by the app: the terminal to open and the model each harness starts with. The app ignores it.
+The `agentDock` section is read by the [Agent Dock](https://github.com/kon-rad/zovo/blob/main/addons/agent-dock/README.md#settings) add-on, not by the app: the terminal to open and the model each harness starts with. The app ignores it.
 
 ## Model fallback
 

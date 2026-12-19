@@ -1,18 +1,18 @@
-# Argo
+# Zovo
 
 ### Run your own company of AI agents.
 
-[![CI](https://github.com/kon-rad/argo/actions/workflows/ci.yml/badge.svg)](https://github.com/kon-rad/argo/actions/workflows/ci.yml)
-[![Docs](https://github.com/kon-rad/argo/actions/workflows/docs.yml/badge.svg)](https://kon-rad.github.io/argo/)
+[![CI](https://github.com/kon-rad/zovo/actions/workflows/ci.yml/badge.svg)](https://github.com/kon-rad/zovo/actions/workflows/ci.yml)
+[![Docs](https://github.com/kon-rad/zovo/actions/workflows/docs.yml/badge.svg)](https://kon-rad.github.io/zovo/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 [![Node 22+](https://img.shields.io/badge/node-22%2B-339933.svg)](docs/onboarding/02-set-up-your-vault.md)
 [![PostgreSQL 15+ with pgvector](https://img.shields.io/badge/postgres-15%2B%20%2B%20pgvector-336791.svg)](docs/onboarding/02-set-up-your-vault.md)
 
-> **Documentation: [kon-rad.github.io/argo](https://kon-rad.github.io/argo/)**
+> **Documentation: [kon-rad.github.io/zovo](https://kon-rad.github.io/zovo/)**
 >
-> [Onboarding](https://kon-rad.github.io/argo/onboarding/) · [Getting started](https://kon-rad.github.io/argo/onboarding/02-set-up-your-vault/) · [Architecture](https://kon-rad.github.io/argo/architecture/) · [Configuration](https://kon-rad.github.io/argo/configuration/) · [Modules](https://kon-rad.github.io/argo/modules/) · [Contributing](CONTRIBUTING.md)
+> [Onboarding](https://kon-rad.github.io/zovo/onboarding/) · [Getting started](https://kon-rad.github.io/zovo/onboarding/02-set-up-your-vault/) · [Architecture](https://kon-rad.github.io/zovo/architecture/) · [Configuration](https://kon-rad.github.io/zovo/configuration/) · [Modules](https://kon-rad.github.io/zovo/modules/) · [Contributing](CONTRIBUTING.md)
 
-Argo is an **exocortex you own**: your notes, your projects, your agents and your body's data in one private place. Plain markdown in a git repo you control, a web app that searches and maps it, and AI agents that work inside it under rules you write.
+Zovo is an **exocortex you own**: your notes, your projects, your agents and your body's data in one private place. Plain markdown in a git repo you control, a web app that searches and maps it, and AI agents that work inside it under rules you write.
 
 Computing is turning into an exocortex: memory, perception and judgment running partly outside your head. The open question is who holds the keys. If the exocortex belongs to an ad company, it is the most complete record of your inner life ever kept, and it isn't yours. If it belongs to you, it is the biggest upgrade to human agency since writing. This repo is the engine for the second kind.
 
@@ -44,20 +44,20 @@ Computing is turning into an exocortex: memory, perception and judgment running 
 
 ## Quick start
 
-You need git, Python 3.9+, Node.js 22+ and PostgreSQL 15+ with [pgvector](https://github.com/pgvector/pgvector) 0.8+. Install steps for macOS and Ubuntu are in [docs/onboarding/02-set-up-your-vault.md](docs/onboarding/02-set-up-your-vault.md), or run `curl -fsSL https://kon-rad.github.io/argo/install.sh | sh`.
+You need git, Python 3.9+, Node.js 22+ and PostgreSQL 15+ with [pgvector](https://github.com/pgvector/pgvector) 0.8+. Install steps for macOS and Ubuntu are in [docs/onboarding/02-set-up-your-vault.md](docs/onboarding/02-set-up-your-vault.md), or run `curl -fsSL https://kon-rad.github.io/zovo/install.sh | sh`.
 
 **Or hand it to an agent.** The [`setup-vault`](skills/setup-vault/SKILL.md) skill asks four questions (where the vault lives, your OS, whether you want semantic search, which harness comes next) and then runs the steps below, checking each before the next. It is the same path, executed by something that can adapt when your machine differs from the one in these instructions.
 
 ```bash
 mkdir my-vault && cd my-vault && git init
-git submodule add https://github.com/kon-rad/argo.git .secondbrain
-.secondbrain/app/bin/zovo init .
+git submodule add https://github.com/kon-rad/zovo.git .zovo
+.zovo/app/bin/zovo init .
 cp .env.example .env
 printf '{}\n' > secondbrain.json
 git add -A && git commit -m "new vault"
 
-.secondbrain/app/bin/zovo start
-.secondbrain/app/bin/zovo vault scan
+.zovo/app/bin/zovo start
+.zovo/app/bin/zovo vault scan
 ```
 
 `secondbrain.json` is your **instance configuration**: non-secret settings for this vault. The command above starts it with `{}`, which uses the defaults. `init` supplies `secondbrain.example.json` as a reference; copy only the sections you need and replace its example values. Keys stay in `.env`, never in this file. See [Configuration and secrets](docs/onboarding/08-config-and-secrets.md) and the [instance configuration reference](docs/configuration.md#secondbrainjson).
@@ -67,7 +67,7 @@ The engine also contains **feature manifests** (`manifest.ts`). Those describe h
 The local app runs on `http://127.0.0.1:5123`. Open **Org** to view the starter roster and **Board** to see tasks. From the vault directory, try the same workflow in the terminal:
 
 ```bash
-zovo_bin="$PWD/.secondbrain/app/bin/zovo"
+zovo_bin="$PWD/.zovo/app/bin/zovo"
 "$zovo_bin" org apply .agents/org.json
 "$zovo_bin" org agents
 "$zovo_bin" board create "Review the starter vault" --to bolt
@@ -87,11 +87,11 @@ The [local setup guide](docs/onboarding/02-set-up-your-vault.md#step-3-run-the-a
 
 ## How it fits together
 
-Your notes live in **your own vault**, a private git repo. This repo is the **engine**, added to the vault as a git submodule at `.secondbrain/`. You pull engine updates by moving the pin; the engine never sees your notes.
+Your notes live in **your own vault**, a private git repo. This repo is the **engine**, added to the vault as a git submodule at `.zovo/`. You pull engine updates by moving the pin; the engine never sees your notes.
 
 ```
 my-vault/                      private
-├── .secondbrain/              this repo, pinned
+├── .zovo/              this repo, pinned
 ├── AGENTS.local.md            your rules for agents
 ├── AGENTS.md                  generated: shared rules + yours
 ├── CLAUDE.md                  @AGENTS.md
@@ -122,7 +122,7 @@ Markdown holds your notes. PostgreSQL holds the index and operational records su
 | `bin/secondbrain-vault` | Starts a vault, compiles its `AGENTS.md`, links the skills, puts the agent CLIs on PATH (`clis install`) |
 | [`addons/tv-kiosk/`](addons/tv-kiosk/README.md) | Flash a Raspberry Pi that shows the app full screen on a TV |
 | [`addons/agent-dock/`](addons/agent-dock/README.md) | A macOS app and CLI: click an agent to open it in a terminal on Claude Code, Codex or Hermes, and see what runs on this machine |
-| [`docs/`](docs/README.md) | How it all works, how to set it up, every setting. Published at [kon-rad.github.io/argo](https://kon-rad.github.io/argo/) |
+| [`docs/`](docs/README.md) | How it all works, how to set it up, every setting. Published at [kon-rad.github.io/zovo](https://kon-rad.github.io/zovo/) |
 
 ## Modules
 
@@ -168,7 +168,7 @@ This is a minimal example, not a replacement for your settings file. On a server
 
 Open the vault in Claude Code, or point Hermes or another harness at it, and they work under the same rules:
 
-- **One rulebook.** `AGENTS.md` is the engine's shared rules plus your `AGENTS.local.md`, compiled by `secondbrain-vault rules`. `CLAUDE.md` imports it.
+- **One rulebook.** `AGENTS.md` is the engine's shared rules plus your `AGENTS.local.md`, compiled by `zovo vault rules`. `CLAUDE.md` imports it.
 - **A guard before every tool call.** It blocks reading your secrets, force pushes and deploys without a dry run, plus whatever you add in `.agents/guard.local.json`.
 - **A dev log before "done".** If an agent changed skills, scripts or config, it's sent back once to write down what it did.
 - **A company, when you're ready.** Named agents with their own prompts, skills, memory and budgets, waking for cards, mentions and DMs, reporting to you on a board and over Telegram.
@@ -182,18 +182,18 @@ Setup for each harness: [docs/agent-harness.md](docs/agent-harness.md). The comp
 ## Updating
 
 ```bash
-git -C .secondbrain fetch origin
-git -C .secondbrain checkout origin/main        # or a tag, or a commit
-.secondbrain/bin/secondbrain-vault rules        # refresh AGENTS.md
-.secondbrain/bin/secondbrain-vault link-skills  # pick up new shared skills
-git add .secondbrain AGENTS.md .agents/skills && git commit -m "engine: update"
+git -C .zovo fetch origin
+git -C .zovo checkout origin/main        # or a tag, or a commit
+.zovo/app/bin/zovo vault rules        # refresh AGENTS.md
+.zovo/app/bin/zovo vault link-skills  # pick up new shared skills
+git add .zovo AGENTS.md .agents/skills && git commit -m "engine: update"
 ```
 
 The launcher rebuilds and runs new migrations on the next start. More in [docs/vault.md](docs/vault.md#updating-the-engine).
 
 ## Documentation
 
-The full documentation is a site with search and navigation: **[kon-rad.github.io/argo](https://kon-rad.github.io/argo/)**, built from [`docs/`](docs/README.md) on every change to `main`.
+The full documentation is a site with search and navigation: **[kon-rad.github.io/zovo](https://kon-rad.github.io/zovo/)**, built from [`docs/`](docs/README.md) on every change to `main`.
 
 **Onboarding** (start here):
 
@@ -201,7 +201,7 @@ The full documentation is a site with search and navigation: **[kon-rad.github.i
 |---|---|
 | [From zero to an agent company](docs/onboarding/00-from-zero.md) | You want the whole path on one page, with a check at every stage |
 | [What you get, and what to borrow](docs/onboarding/01-what-you-get.md) | You are deciding whether it fits, or want the patterns without installing anything |
-| [Set up your vault](docs/onboarding/02-set-up-your-vault.md) | You want a vault and the app, step by step. The [`setup-vault`](https://github.com/kon-rad/argo/blob/main/skills/setup-vault/SKILL.md) skill runs it for you |
+| [Set up your vault](docs/onboarding/02-set-up-your-vault.md) | You want a vault and the app, step by step. The [`setup-vault`](https://github.com/kon-rad/zovo/blob/main/skills/setup-vault/SKILL.md) skill runs it for you |
 | [Connect Claude Code](docs/onboarding/03-claude-code.md), [Hermes](docs/onboarding/04-hermes.md), [another harness](docs/onboarding/05-other-harnesses.md) | You want an agent working in the vault under the guard |
 | [Connect servers and computers](docs/onboarding/06-connect-machines.md) | You want a server behind a login, several agent machines, a screen on the wall |
 | [Privacy](docs/onboarding/07-privacy.md), [Configuration and secrets](docs/onboarding/08-config-and-secrets.md) | You want to know what leaves your machine, and where every key lives |
@@ -242,7 +242,7 @@ You don't need Exo to use Argo: it runs the same on a laptop or a small server. 
 
 ## Status
 
-Early and moving fast. It runs one person's second brain every day, on a laptop and a server, with a company of agents working in it. Expect rough edges for anyone else's setup, and please [open an issue](https://github.com/kon-rad/argo/issues) when you hit one: what you ran, what you expected, what happened, your OS, Node and Postgres versions, with paths and note contents scrubbed.
+Early and moving fast. It runs one person's second brain every day, on a laptop and a server, with a company of agents working in it. Expect rough edges for anyone else's setup, and please [open an issue](https://github.com/kon-rad/zovo/issues) when you hit one: what you ran, what you expected, what happened, your OS, Node and Postgres versions, with paths and note contents scrubbed.
 
 Every push to `main` runs the app tests against a real Postgres, the harness and tooling tests, the zen-agent tests, a public-content scan and a secrets scan ([ci.yml](.github/workflows/ci.yml)). There is no release cadence yet: pin the engine to a commit and move the pin when you want to.
 
@@ -253,7 +253,7 @@ Bug reports, fixes, docs and skills are welcome. Read **[CONTRIBUTING.md](CONTRI
 The short version:
 
 ```bash
-git clone https://github.com/kon-rad/argo.git && cd argo
+git clone https://github.com/kon-rad/zovo.git && cd argo
 cd app && npm ci && npm run build && npm test && cd ..     # needs a local Postgres
 python3 -m pip install pytest && python3 -m pytest harness tools addons
 cd zen-agent && npm ci && npm test && cd ..
@@ -262,7 +262,7 @@ cd zen-agent && npm ci && npm test && cd ..
 - Branch from `main` (`feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `skill/<name>`) and open a pull request. CI must be green.
 - Open an issue first for anything bigger than a bug fix, so we agree on the shape before you build it. Optional features become modules, off by default.
 - Never commit anything from a real vault: no paths with your name, no hostnames, no note contents. `scripts/check-public.sh` runs in CI and catches most of it.
-- Develop against a throwaway vault (`bin/secondbrain-vault init /tmp/dev-vault`), never your real one.
+- Develop against a throwaway vault (`app/bin/zovo init /tmp/dev-vault`), never your real one.
 
 ## Security
 

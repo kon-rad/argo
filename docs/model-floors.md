@@ -1,6 +1,6 @@
 # Model floors: an optional check on which model an agent runs
 
-Status: **optional, off by default** - a vault-side check in the org compiler (`.agents/org/compile.py`, `routing_config.py`). The engine's own `secondbrain org compile` does not run it. You can run a full company without ever turning it on.
+Status: **optional, off by default** - a vault-side check in the org compiler (`.agents/org/compile.py`, `routing_config.py`). The engine's own `zovo org compile` does not run it. You can run a full company without ever turning it on.
 
 A model floor is a rule about the least capable model an agent may be pinned to, given what the agent is allowed to do. The check reads each agent's `capabilities` and `model` in [org.yaml](org-yaml.md), looks the model up in `models.yaml`, and reports an agent that breaks a floor. It only reports. It never changes a model or blocks a run.
 
@@ -44,6 +44,6 @@ The generated org overview page lists the findings under "Violations" when the c
 ## Not covered
 
 - The router's own floors (`floors:` in `routing.yaml`, such as `coding_default: t2`) decide which tier a card needs. They are a separate mechanism and are not affected by this setting.
-- The engine's TypeScript compiler (`secondbrain org compile`) does not read `routing.yaml`, so it never reports floors.
+- The engine's TypeScript compiler (`zovo org compile`) does not read `routing.yaml`, so it never reports floors.
 
 See also: [org.yaml reference](org-yaml.md), [configuration](configuration.md).

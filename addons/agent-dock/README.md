@@ -5,7 +5,7 @@ A small macOS app, and the CLI under it, for talking to your org's agents in a t
 | | |
 |---|---|
 | Runs on | macOS 14 or later for the app and for `launch`. The rest of the CLI (`run`, `ps`, `history`, `roster`) also runs on Linux |
-| Needs | A vault with a compiled roster (`secondbrain org compile` writes `.agents/org/org-agents.json`), Python 3.9+, and at least one of `claude`, `codex`, `hermes`, `zen-agent`, `agy` |
+| Needs | A vault with a compiled roster (`zovo org compile` writes `.agents/org/org-agents.json`), Python 3.9+, and at least one of `claude`, `codex`, `hermes`, `zen-agent`, `agy` |
 | Build | Xcode or its command line tools (`swift build`). No other dependency |
 | Talks to | Nothing over the network, apart from an Ollama server on this machine if there is one |
 | Stores | An append-only run log in `~/.local/state/secondbrain/agent-dock/` |
@@ -63,7 +63,7 @@ Build on the Mac where you will use it, including an Apple silicon M4. Install X
 Use a checkout containing the merged Agent Dock code. In a vault, follow your normal engine submodule update process first; do not build from an older pin that lacks this directory. From the vault root:
 
 ```bash
-cd .secondbrain/addons/agent-dock/app
+cd .zovo/addons/agent-dock/app
 ./build.sh --vault ../../../.. --install
 open /Applications/AgentDock.app
 ```
@@ -73,7 +73,7 @@ This compiles locally, bundles the Python CLI and copies the app to `/Applicatio
 On first launch:
 
 1. Choose the vault with **File > Choose Vault** if it is not already selected.
-2. Confirm the compiled roster exists at `.agents/org/org-agents.json`. Compile it with `secondbrain org compile` on your configured org host if necessary, then sync the generated roster and persona files to this Mac.
+2. Confirm the compiled roster exists at `.agents/org/org-agents.json`. Compile it with `zovo org compile` on your configured org host if necessary, then sync the generated roster and persona files to this Mac.
 3. Confirm an installed harness is available, click an agent and allow terminal automation when macOS prompts. If the terminal cannot open, check **System Settings > Privacy & Security > Automation**. Allow Documents access if macOS requests it for a vault there.
 4. Confirm the chat can list vault folders and appears under **Running**. Each harness needs its own login; verifying Claude does not verify Codex, Hermes or zen-agent.
 
@@ -81,7 +81,7 @@ The GUI and terminal can have different PATH values. If a harness is greyed out 
 
 ### Board access from chats
 
-Board access is a separate setup step, documented in [Kanban board](../../docs/kanban-board.md). On a fresh Mac, install the engine's CLI wrappers with `bin/secondbrain-vault --vault /path/to/vault clis install` from the engine root, then inspect `bin/secondbrain-vault --vault /path/to/vault clis status`. The board client needs Node.js 22+, the client bundle build dependencies in `app/`, and `BOARD_URL` and `BOARD_TOKEN` in the environment or vault `.env`. Keep credentials out of `secondbrain.json`.
+Board access is a separate setup step, documented in [Kanban board](../../docs/kanban-board.md). On a fresh Mac, install the engine's CLI wrappers with `app/bin/zovo vault --vault /path/to/vault clis install` from the engine root, then inspect `app/bin/zovo vault --vault /path/to/vault clis status`. The board client needs Node.js 22+, the client bundle build dependencies in `app/`, and `BOARD_URL` and `BOARD_TOKEN` in the environment or vault `.env`. Keep credentials out of `secondbrain.json`.
 
 The generic installer gives `cli-board` an HTTPS client; `cli-org` and `cli-projects` report that they are server-only. Existing custom SSH wrappers are preserved, not replaced. If status reports a conflicting wrapper, review it before replacing it. The token determines the board identity. The app does not choose whether a chat writes as its bot or as the owner.
 
@@ -259,6 +259,6 @@ The route displayed is the system default audio input. A fixture replay or signe
 
 Claude board runs use the local Claude permission policy by default. Setting `agentDock.runtimes.claude.boardPermissionMode` to `"bypassPermissions"` in secondbrain.json adds `--dangerously-skip-permissions` to unattended Claude board runs. This gives tasks the worker account's full access without Claude approval prompts. Use only where all ticket authors and inputs are trusted. Omit the setting to restore normal permission checks. Interactive launches and other harnesses are unchanged.
 
-Set `org.ticketMachine` in secondbrain.json to the default paired machine ID. Override it with the paired machine field on the board or `cli-board create "Draft an episode" --to writer --host studio`. A ticket is a fresh Agent Dock run. Coding is the common queue label for every task, including writing and media. Repo is optional context. The worker uses the machine account's permissions, installed tools, roster and runtime settings. Only give board assignment access to people and agents you trust to run those tools.
+Set `org.ticketMachine` in secondbrain.json to the default paired machine ID. Override it with the paired machine field on the board or `zovo board create "Draft an episode" --to writer --host studio`. A ticket is a fresh Agent Dock run. Coding is the common queue label for every task, including writing and media. Repo is optional context. The worker uses the machine account's permissions, installed tools, roster and runtime settings. Only give board assignment access to people and agents you trust to run those tools.
 
 A machine polls with its pairing credential. The board leases a ready card only to that machine and records the result. Offline machines leave cards queued. No other dispatcher should launch the same work. An agent can report a blocker by starting its reply with BLOCKED. A process failure blocks the ticket. A successful process exit records the agent's reply, without independently checking the deliverable.

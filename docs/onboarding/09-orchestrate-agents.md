@@ -29,7 +29,7 @@ Three properties make this hold together:
 
 | Piece | Where | What to write |
 |---|---|---|
-| Your rules | `AGENTS.local.md` | How you name things, which folders hold what, your projects, your voice, what is off limits. Regenerate with `secondbrain-vault rules` |
+| Your rules | `AGENTS.local.md` | How you name things, which folders hold what, your projects, your voice, what is off limits. Regenerate with `zovo vault rules` |
 | A skill per repeatable job | `.agents/skills/<name>/SKILL.md` | The trigger phrases in `description`, then the procedure, its inputs, its output path and format, and the check it ends with. Look at `skills/ingest/SKILL.md` for the shape |
 | A contract per long task | The prompt | Outcome (files or message), Verification (command and expected result), Constraints, Boundaries, Stop when (a turn budget or `BLOCKED: <reason>`) |
 | A reviewer | `.claude/agents/fact-checker.md` and the `fact-check` skill | Run it as the last step of any skill whose output you read without checking. It reports; it never edits |
@@ -38,11 +38,11 @@ A first skill most people write: a weekly review that reads the week's dev logs 
 
 ## Layer 2: a paper trail (dev logs and the `projects` module)
 
-**Dev logs** are the record humans read. Per project, under `Projects/<project>/`: a design note, a `dev-log/README.md` that starts with the six-field `Resume` block, and one dated entry per session that says what changed, why, what broke, how it was tested, which commits. The format is in the "Dev logs" section of [`AGENTS.base.md`](https://github.com/kon-rad/argo/blob/main/vault-template/AGENTS.base.md); the gate enforces the entry, not the quality, so read them.
+**Dev logs** are the record humans read. Per project, under `Projects/<project>/`: a design note, a `dev-log/README.md` that starts with the six-field `Resume` block, and one dated entry per session that says what changed, why, what broke, how it was tested, which commits. The format is in the "Dev logs" section of [`AGENTS.base.md`](https://github.com/kon-rad/zovo/blob/main/vault-template/AGENTS.base.md); the gate enforces the entry, not the quality, so read them.
 
-**The tracker** (`MODULES=projects`) is the record agents update. Areas (what you run, `active` or `parked`) hold projects (what you finish) with stages (`idea`, `designing`, `building`, `testing`, `live`, `parked`, `done`), and verifications: a project goes `live` or `done` only after a passing check is recorded. Agents use `cli-projects` (`report`, `list`, `add`, `set`, `verify`, `archive`) and `cli-areas` (`list`, `add`, `set`, `archive`, `render`), and the `company-report` skill teaches them when: at the end of any build session, and whenever you ask "how are the projects?" or "what's blocked on me?". `cli-areas render` writes a markdown report into the vault, so the tracker is searchable like everything else, and a goals table in `goalsFile` ties features to goals.
+**The tracker** (`MODULES=projects`) is the record agents update. Areas (what you run, `active` or `parked`) hold projects (what you finish) with stages (`idea`, `designing`, `building`, `testing`, `live`, `parked`, `done`), and verifications: a project goes `live` or `done` only after a passing check is recorded. Agents use `cli-projects` (`report`, `list`, `add`, `set`, `verify`, `archive`) and `cli-areas` (`list`, `add`, `set`, `archive`, `render`), and the `company-report` skill teaches them when: at the end of any build session, and whenever you ask "how are the projects?" or "what's blocked on me?". `zovo areas render` writes a markdown report into the vault, so the tracker is searchable like everything else, and a goals table in `goalsFile` ties features to goals.
 
-Turn it on, then ask your agent for a company report. The first one is empty; `cli-areas import` brings in what already exists.
+Turn it on, then ask your agent for a company report. The first one is empty; `zovo areas import` brings in what already exists.
 
 ## Layer 3: a company of agents (the `org` module)
 
@@ -50,10 +50,10 @@ When more than one agent works for you, give each a name, a role, a team and som
 
 A **dispatcher** turns wakes into runs. It is not included, because it is the part that depends most on your machines and your harness, but it is small. Its loop:
 
-1. Ask the board for open wakeups: `cli-org wakeups --all` lists them with the agent, the reason and the card.
-2. For each agent with one, claim its wakeups with `cli-org wake-claim <agent> --by <run id>` and start one run of that agent with `ORG_AGENT=<name>`, in the vault, under the hooks. For a `runtime: zen-agent` bot that is `zen-agent wake <card> --json` for a card wake and `zen-agent run --task "<standing orders>" --thread <message id> "<prompt>"` for a DM, handoff or mention wake (the wakeup's `ref` is the message id); for a `claude-code` bot, `claude -p "You are <name>. Follow the org-member skill."`.
-3. Never carry a session from one wake to the next. Every zen-agent wake is a fresh run by construction (the thread a reply answers is the only board history it gets); a `claude-code` bot may resume a remembered session only through `cli-org session`, which drops it after `ORG_SESSION_MAX_RUNS` runs so a resumed conversation cannot grow without bound. A bot's memory between wakes is its memory file and `secondbrain memory remember`/`recall`.
-4. When the run ends, `cli-org wake-done <ids> --run <run id> --exit <code>`; after a dispatcher restart, `cli-org wake-release` un-claims what died. Then let the backoff do its job: a card that keeps waking its agent waits `ORG_TASK_WAKE_BACKOFF_MINUTES`, doubling each time, and after `ORG_TASK_WAKE_RETRIES` re-wakes in a day it is held until you wake it yourself with `wake-add --reason owner`.
+1. Ask the board for open wakeups: `zovo org wakeups --all` lists them with the agent, the reason and the card.
+2. For each agent with one, claim its wakeups with `zovo org wake-claim <agent> --by <run id>` and start one run of that agent with `ORG_AGENT=<name>`, in the vault, under the hooks. For a `runtime: zen-agent` bot that is `zen-agent wake <card> --json` for a card wake and `zen-agent run --task "<standing orders>" --thread <message id> "<prompt>"` for a DM, handoff or mention wake (the wakeup's `ref` is the message id); for a `claude-code` bot, `claude -p "You are <name>. Follow the org-member skill."`.
+3. Never carry a session from one wake to the next. Every zen-agent wake is a fresh run by construction (the thread a reply answers is the only board history it gets); a `claude-code` bot may resume a remembered session only through `zovo org session`, which drops it after `ORG_SESSION_MAX_RUNS` runs so a resumed conversation cannot grow without bound. A bot's memory between wakes is its memory file and `zovo memory remember`/`recall`.
+4. When the run ends, `zovo org wake-done <ids> --run <run id> --exit <code>`; after a dispatcher restart, `zovo org wake-release` un-claims what died. Then let the backoff do its job: a card that keeps waking its agent waits `ORG_TASK_WAKE_BACKOFF_MINUTES`, doubling each time, and after `ORG_TASK_WAKE_RETRIES` re-wakes in a day it is held until you wake it yourself with `wake-add --reason owner`.
 
 Row-level security in Postgres gives each agent its own view of the board through a dedicated `sb_org` role, so an agent cannot read another's DMs by writing SQL.
 
