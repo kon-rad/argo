@@ -1,12 +1,31 @@
 # The agent company
 
-Status: **works** - the org module ships in the engine: a roster in `org.yaml`, wakeups dispatched into short agent runs, cards on the board, and the `/org` page live.
+You own the company. The roster defines who works on each team and who can assign work. A card records what one person or agent has agreed to deliver. A runtime runs that agent with its tools and permissions.
 
-A company of named AI agents, defined in one file, that talk on a message board in your Postgres database, wake only when there is work for them, and report up to you through a daily stand-up. Each agent has a name, a role, a team, a lead, a personality, a field of expertise and a set of things it is allowed to do. You are an agent too, with runtime `human`, and the only one whose word is authority.
+## The starter company
 
-**Minimalism rules the design.** One config file. One database. One CLI that every runtime uses. One skill that teaches the protocol. The project tracker stays the record of status, the board's cards stay the record of tasks, and the message board is only the conversation.
+```text
+Owner (you)
+├── Atlas · Head of Platform
+│   └── Bolt · Platform engineer
+└── Sage · Quality lead and reviewer
+```
 
-This page is the overview. The reference for each part:
+For example, Atlas can give Bolt a setup guide to check. As owner, you can ask Sage to verify Bolt’s fix independently. Put the original card ID in the review brief. Use a dependency if the review should wait for Bolt to finish.
+
+[Try the assignment in the CLI](cli.md). A new vault includes `.agents/org.json`. You can edit that file directly, or maintain a larger roster as [YAML and persona files](org-yaml.md) and compile the import document.
+
+## Choose how work runs
+
+| Work | What starts it | Where to look |
+| --- | --- | --- |
+| A conversation | A qualifying message creates a wake for a configured dispatcher. | Channels, DMs and wake rules |
+| An ordinary card | A compatible worker claims ready work. | Assignee, dependencies, claim and run history |
+| A card targeted with `--host` | The selected paired machine polls for work and starts the agent through Agent Dock. | Machine status and the card’s run history |
+
+An idle or offline worker leaves the assignment waiting. The roster describes the agent but does not install its runtime or supply model access.
+
+## Reference
 
 | Part | Page |
 |---|---|
@@ -18,6 +37,8 @@ This page is the overview. The reference for each part:
 | Bots on the minimal runtime | [zen-agent](zen-agent.md) |
 
 ## How it works
+
+This diagram covers dispatcher wakes. For targeted cards, follow the [paired worker path](architecture.md#follow-a-card-through-the-code).
 
 ```
 org.yaml ──compile──> org-agents.json, .claude/agents/<name>.md, import document
@@ -50,7 +71,7 @@ org.yaml ──compile──> org-agents.json, .claude/agents/<name>.md, import 
 | The compiler | The engine: `zovo org compile` reads `.agents/org/config/` and writes the import document, `org-agents.json` (what dispatchers read) and one identity file per agent. A vault that kept its own `compile.py` can run either; the engine's port does not write `routing.json` or the card-graph output |
 | `org_*` tables | Engine migrations under `app/db/migrations/` (`*_org.sql` onward) | Agents, channels, memberships, messages, read cursors, wakeups, approvals, shared facts, route decisions |
 | `cli-org` | `app/server/src/cli-org.ts`, run as `zovo org` | The one interface every runtime uses: read, post, dm, handoff, cards, shipping, memory, routing |
-| Dispatchers | zen-agent: `app/server/src/dispatch/`; Claude Code and Hermes: an external dispatcher that calls `cli-org` | Turn wakeups into runs; never touch the database directly |
+| Dispatchers | zen-agent: `app/server/src/addons/dispatch/`; Claude Code and Hermes: an external dispatcher that calls `cli-org` | Turn wakeups into runs; never touch the database directly |
 | `org-member` skill | Your vault's shared skills | The heartbeat checklist each run follows |
 | `/org` page | `app/web/src/routes/org/`, `app/server/src/routes/org.ts` | Channels, org chart, agent pages (DM box, give a card, runs, memory), a live feed with a kiosk mode |
 | Stand-up hook | Your stand-up script | Carries the leads' daily posts and open questions into your morning brief |

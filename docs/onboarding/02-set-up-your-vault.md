@@ -1,10 +1,6 @@
 # Set up your vault
 
-Status: **works** - the setup that takes an empty folder to a private vault with the app and search, plus the starter org (`init` writes a minimal company roster); ships today.
-
-From nothing to a private vault you can browse and search. Each step ends with a check, so you know it worked before moving on. This page is the whole first-run path; the reference for every setting is [configuration.md](../configuration.md).
-
-Rather than run this by hand, hand it to an agent: load the [`setup-vault`](https://github.com/kon-rad/zovo/blob/main/skills/setup-vault/SKILL.md) skill and it asks four questions, then runs the steps below with a check after each.
+Create a workspace, start Zovo and import your first team. You can complete these steps before choosing a model provider. For guided setup, use the [setup-vault skill](https://github.com/kon-rad/zovo/blob/main/skills/setup-vault/SKILL.md).
 
 ## Step 1. Install the prerequisites
 
@@ -166,19 +162,25 @@ Then `zovo vault embed`. Re-run it when notes change; a server does it on a time
 
 **Check:** search in `semantic` mode finds a note by meaning, with different words than the note uses.
 
-## Step 6. Turn on the company modules (optional)
+## Step 6. Meet the company
 
-Everything beyond browse, search and the database page is a module, and all of them are off by default. The company is five of them:
+Inspect the [starter team](../agent-company.md) before changing it. From the vault root, preview the roster changes and apply them to the new local database.
 
+```bash
+zovo org plan .agents/org.json
+zovo org apply .agents/org.json
+export ORG_AGENT=owner
+zovo org me
+zovo org agents
 ```
-MODULES=projects,board,org,usage,summaries
-```
 
-Then `zovo restart`. What each one does and needs: [modules.md](../modules.md).
+**Check:** Open **Org** and find Atlas, Bolt and Sage. Use the [CLI guide](../cli.md#give-an-agent-a-brief) to give Bolt a task and inspect the card. To run it, configure a runtime matching the roster.
+
+Projects, memory, organization, the board, usage, summaries and nodes ship in core. Run `zovo addon list` to explore [optional features](../addons.md).
 
 ## Step 7. Back it up and keep it private
 
-Push the vault to a **private** remote. That is your backup, and it is how a server or a second computer gets a copy later.
+Push the vault to a **private** remote. This preserves the tracked files. Back up PostgreSQL separately for the board, tracker, messages and shared memory. Keep a secure copy of your ignored settings outside Git.
 
 ```bash
 git remote add origin <your private remote>

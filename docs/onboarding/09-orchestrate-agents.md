@@ -1,8 +1,6 @@
 # Orchestrate agents
 
-Status: **works** - the shipped orchestration model: rules, skills, dev logs, the `projects` tracker, the `org` board and the `usage` ledger.
-
-How work gets done by agents in a vault, from one Claude Code session to a company of named bots with a tracker, a board and a bill. The pieces are independent: take the first three for any vault, add the modules when you want a paper trail.
+The [starter team](../agent-company.md) gives your agents roles and a place to receive assignments. Choose an execution path for their work. A dispatcher can handle wakeups, or a [paired worker](../hosts-and-commands.md) can claim cards targeted to its machine. Use [the CLI](../cli.md) to inspect the result.
 
 ## The model in one picture
 
@@ -40,13 +38,13 @@ A first skill most people write: a weekly review that reads the week's dev logs 
 
 **Dev logs** are the record humans read. Per project, under `Projects/<project>/`: a design note, a `dev-log/README.md` that starts with the six-field `Resume` block, and one dated entry per session that says what changed, why, what broke, how it was tested, which commits. The format is in the "Dev logs" section of [`AGENTS.base.md`](https://github.com/kon-rad/zovo/blob/main/vault-template/AGENTS.base.md); the gate enforces the entry, not the quality, so read them.
 
-**The tracker** (`MODULES=projects`) is the record agents update. Areas (what you run, `active` or `parked`) hold projects (what you finish) with stages (`idea`, `designing`, `building`, `testing`, `live`, `parked`, `done`), and verifications: a project goes `live` or `done` only after a passing check is recorded. Agents use `cli-projects` (`report`, `list`, `add`, `set`, `verify`, `archive`) and `cli-areas` (`list`, `add`, `set`, `archive`, `render`), and the `company-report` skill teaches them when: at the end of any build session, and whenever you ask "how are the projects?" or "what's blocked on me?". `zovo areas render` writes a markdown report into the vault, so the tracker is searchable like everything else, and a goals table in `goalsFile` ties features to goals.
+**The tracker** is the record agents update. Areas (what you run, `active` or `parked`) hold projects (what you finish) with stages (`idea`, `designing`, `building`, `testing`, `live`, `parked`, `done`), and verifications: a project goes `live` or `done` only after a passing check is recorded. Agents use `cli-projects` (`report`, `list`, `add`, `set`, `verify`, `archive`) and `cli-areas` (`list`, `add`, `set`, `archive`, `render`), and the `company-report` skill teaches them when: at the end of any build session, and whenever you ask "how are the projects?" or "what's blocked on me?". `zovo areas render` writes a markdown report into the vault, so the tracker is searchable like everything else, and a goals table in `goalsFile` ties features to goals.
 
 Turn it on, then ask your agent for a company report. The first one is empty; `zovo areas import` brings in what already exists.
 
 ## Layer 3: a company of agents (the `org` module)
 
-When more than one agent works for you, give each a name, a role, a team and someone to report to. `MODULES=org` adds the board: channels, DMs, questions waiting on you, cards, and `cli-org` for agents to post, read, ask the owner, take and complete tasks. You are the human member, `ORG_OWNER`. The `org-member` skill is the heartbeat checklist a named agent follows when it wakes: read its channels, answer what it can, take the next card, report.
+When more than one agent works for you, give each a name, a role, a team and someone to report to. The organization feature provides the message board: channels, DMs, questions waiting on you, cards, and `cli-org` for agents to post, read, ask the owner, take and complete tasks. You are the human member, `ORG_OWNER`. The `org-member` skill is the heartbeat checklist a named agent follows when it wakes: read its channels, answer what it can, take the next card, report.
 
 A **dispatcher** turns wakes into runs. It is not included, because it is the part that depends most on your machines and your harness, but it is small. Its loop:
 
@@ -59,7 +57,7 @@ Row-level security in Postgres gives each agent its own view of the board throug
 
 ## Layer 4: the bill (the `usage` module and the agent ledger)
 
-`MODULES=usage` adds a page of what your agents cost: tokens per run, by bot, why it woke, which card and project, the work type and which host, plus plan percentages and API credit balances. Each machine that runs agents feeds it through the agent ledger, which captures every turn locally, redacts the secrets you named and syncs when it can ([Connect servers and computers](06-connect-machines.md#shape-c-several-machines-running-agents)). Hermes gets per-request tokens from a small plugin ([Connect Hermes](04-hermes.md)).
+The Usage page shows what your agents cost: tokens per run, by bot, why it woke, which card and project, the work type and which host, plus plan percentages and API credit balances. Each machine that runs agents feeds it through the agent ledger, which captures every turn locally, redacts the secrets you named and syncs when it can ([Connect servers and computers](06-connect-machines.md#shape-c-several-machines-running-agents)). Hermes gets per-request tokens from a small plugin ([Connect Hermes](04-hermes.md)).
 
 With that table, the question "should this job be automated?" has a number next to it.
 
@@ -79,7 +77,7 @@ Every row left a file in the vault or a record in a module table, and nothing in
 
 1. Write five lines in `AGENTS.local.md` and one skill. Run it in Claude Code with a contract. Read the dev log it wrote.
 2. Turn on `projects`. Make the agent record a verification before it may call anything done.
-3. Only then, if you have more than one job running on a schedule, turn on `org` and write the dispatcher.
+3. Only then, if you have more than one job running on a schedule, configure a dispatcher or pair a worker.
 4. Turn on `usage` the day you stop being able to say what the agents cost.
 
 Next: [Adapt it](10-adapt-it.md).

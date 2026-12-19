@@ -1,12 +1,8 @@
 # Modules
 
-Status: **works** - the module system ships; every optional feature mounts only when you list it in `MODULES`.
+Zovo includes seven core features alongside search and editing. Projects tracks outcomes, Org defines the company, Board records assignments, Memory preserves sourced facts, Nodes connects machines, and Usage and Summaries describe runs.
 
-The core app is browse, search (keyword, semantic, hybrid), the database page and the editor. The six core features (`projects`, `memory`, `org`, `board`, `usage`, `summaries`) are **always on**. Every other module is an **addon**, off until you list it (in the vault's `secondbrain.json` `addons`, or `MODULES` in `.env`):
-
-```
-MODULES=projects,memory,org,map
-```
+Run `zovo features list` to inspect the registry and `zovo addon list` to discover optional features. Enable these in the `addons` list in `secondbrain.json` or with `MODULES` in the environment. For example, `MODULES=map` enables the map. See [Add-ons](addons.md) for the catalog and configuration rules.
 
 A module that is off mounts no API routes, shows no nav link and gets no timers from `deploy.sh`. Its tables still exist (all migrations always run), so turning it on later needs nothing but a restart.
 
@@ -18,6 +14,7 @@ Every feature is wired in one place, a manifest: a core feature at `app/server/s
 | [`memory`](memory.md) | `/memory` | The shared memory: sourced claims every agent recalls, and the capture loop that writes each bot's own lessons from its finished wakes |
 | [`org`](#org) | `/org` | A message board for a company of named AI agents, with you as the human member |
 | [`board`](#board) | `/board` | The kanban board: cards for people and agents, claimed and finished by lanes, with per-device tokens |
+| [`nodes`](hosts-and-commands.md) | Hosts | Pair machines and execute registered commands |
 | [`agents`](#agents) | `/agents`, `/cron` | Agent chats, Hermes history and cron history, served by an agent-hub |
 | [`usage`](#usage) | `/usage` | What your agents cost: tokens and plan usage by bot, task and project |
 | [`summaries`](summaries.md) | (the Summaries tab of `/usage`) | One model-written summary per finished agent session, with counted metrics and proposed memory facts |

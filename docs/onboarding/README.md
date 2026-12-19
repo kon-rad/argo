@@ -1,10 +1,8 @@
-# Onboarding: your own second brain
+# Start your company of AI agents
 
-Status: **works** - the guided overview of the shipped onboarding path, from a private vault to a connected agent.
+Start with a single outcome you can check. The [local setup](02-set-up-your-vault.md) creates a private workspace and introduces the starter roster. The [CLI guide](../cli.md) walks through a setup review with Bolt and Sage.
 
-A guided path from "I have notes somewhere" to a private knowledge base with agents working in it under your rules. Each page is short, builds on the one before, and links to the reference docs for every detail.
-
-You do not need all of it. The first three pages give you a vault, the app and one agent. The rest you add when you want it.
+You can create the roster and inspect a card before connecting a model. To have agents act on work, choose a [runtime and dispatcher](09-orchestrate-agents.md) or [pair a machine](../hosts-and-commands.md).
 
 | Step | Page | You get | Time |
 |---|---|---|---|
@@ -26,11 +24,9 @@ An agent can do step 1 for you: load the [`setup-vault`](https://github.com/kon-
 
 ## Before you start
 
-Three things to know, because everything else follows from them:
-
-1. **Your notes are plain markdown in a git repo you own.** The app is an index over them, and the agents work in them. Delete the app and you still have your notes.
-2. **The engine is public and your vault is private.** This repo plugs into your vault as a git submodule at `.zovo/`. Nothing about you is ever in the engine.
-3. **Agents take the overhead, you stay the author.** They read one rulebook, every tool call goes through a guard, and they write a dev log before they can call a job done.
+1. **Keep the vault private.** It contains your company’s files, roster and local rules. The public engine lives at `.zovo/`.
+2. **Back up PostgreSQL separately.** It holds operational records such as assignments, messages and shared facts.
+3. **Define authority explicitly.** Assign each agent its own capabilities and configure the runtime that will execute its work.
 
 ## If you only have five minutes
 
@@ -43,6 +39,9 @@ printf '{}\n' > secondbrain.json
 git add -A && git commit -m "new vault"
 .zovo/app/bin/zovo start          # installs, migrates, builds, starts, opens the browser
 .zovo/app/bin/zovo vault scan     # builds the index
+.zovo/app/bin/zovo org plan .agents/org.json
+.zovo/app/bin/zovo org apply .agents/org.json
+ORG_AGENT=owner .zovo/app/bin/zovo org agents
 ```
 
 `secondbrain.json` is the active **instance configuration**, started here with `{}`. `init` supplies `secondbrain.example.json` as a reference. It is separate from the engine's **feature manifests**, which register features in code. See [Configuration and secrets](08-config-and-secrets.md#instance-configuration-is-not-a-feature-manifest).

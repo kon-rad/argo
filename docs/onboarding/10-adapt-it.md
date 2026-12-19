@@ -70,7 +70,7 @@ You are building a product that includes agents, memory or a knowledge base for 
 | Public engine, private data, joined by a pinned submodule | Your product code can be open or audited, your users' data never touches it, and an update is a pin move your users control |
 | Nothing personal in code, enforced by CI | A leak check on every PR, gitleaks over all history, a private denylist per developer. Make it a rule on day one; it is far harder to add later |
 | Modules off by default | Every feature past the core is behind one list. Off means no routes, no nav, no timers. Your surface area is what the user asked for |
-| Source of truth in files, database as a disposable index, index as the allowlist | Your users can leave with their data, you can rebuild the index after any bug, and a path is served only if the indexer saw it |
+| Markdown for documents, a rebuildable search index and separate database backups for operational data | Your users can leave with their data, you can rebuild the index after any bug, and a path is served only if the indexer saw it |
 | No "auth off" on anything internet-facing | The server refuses to start without both factors and an origin. Make the unsafe configuration impossible, not discouraged |
 | Deploys that restore the previous build | Keep the running build, deploy, health-check, restore on failure, exit codes a script can read |
 | A guard that fails open and a gate that asks once | Guardrails that never block legitimate work are guardrails people keep on |

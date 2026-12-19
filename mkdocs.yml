@@ -2,7 +2,7 @@
 # Built from docs/ by .github/workflows/docs.yml. Preview locally with:
 #   pip install mkdocs-material && mkdocs serve
 site_name: Zovo
-site_description: An exocortex you own. Plain markdown in a git repo you control, an app that searches and maps it, and agents that work inside it under rules you write.
+site_description: Run a company of AI agents with a team directory, a shared board, project tracking and a private Markdown vault.
 site_url: https://kon-rad.github.io/zovo/
 repo_url: https://github.com/kon-rad/zovo
 repo_name: kon-rad/zovo
@@ -54,6 +54,7 @@ validation:
 
 nav:
   - Home: README.md
+  - CLI guide: cli.md
   - Onboarding:
       - Overview: onboarding/README.md
       - From zero to an agent company: onboarding/00-from-zero.md
