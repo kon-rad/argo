@@ -1,12 +1,11 @@
-# What you get, and what to borrow
+# Overview
 
-Status: **works** - a tour of what the shipped engine gives you (knowledge base, agent orchestrator, infrastructure) and the patterns worth borrowing.
 
 secondbrain is two things in one repo: a **knowledge base** you own outright, and an **agent orchestrator** that works inside it under rules you write. This page is for someone deciding whether it fits, and for someone who wants to steal the good parts for their own notes, app or company without installing any of it.
 
 ## The knowledge base
 
-| You get | How |
+| Feature | How |
 |---|---|
 | Notes that outlive every tool | Plain markdown in a git repo, organised with [PARA](https://github.com/kon-rad/zovo/blob/main/vault-template/PARA%20Guide.md) (Projects, Areas, Research, Archives). Open it in Obsidian, VS Code, a phone editor or `cat` |
 | Search that finds things you forgot the words for | Keyword search (Postgres full text), semantic search (embeddings in pgvector) and a hybrid of both. Semantic search can run fully local with Ollama |
@@ -20,7 +19,7 @@ secondbrain is two things in one repo: a **knowledge base** you own outright, an
 
 The agents are not in the app. They are Claude Code, Hermes or any other harness you already use, pointed at the vault. What the engine adds is the **operating rules** they all share:
 
-| You get | How |
+| Feature | How |
 |---|---|
 | One rulebook for every agent | `AGENTS.md` is compiled from the engine's shared base plus your own `AGENTS.local.md`. `CLAUDE.md` is one line that imports it, so Claude Code, Hermes, Codex and others read the same text |
 | A guard before every tool call | A stdlib Python hook that blocks reading secret files, force pushes, `rsync --delete` without a dry run, and whatever you add: protected folders, no-delete paths, read-only files |
@@ -35,7 +34,7 @@ The agents are not in the app. They are Claude Code, Hermes or any other harness
 
 ## The infrastructure around it
 
-| You get | How |
+| Feature | How |
 |---|---|
 | Public engine, private data | The engine is a git submodule inside your private vault, pinned to one commit. Updating is moving the pin |
 | One command to run it | `secondbrain` installs, migrates, builds and starts. `scan`, `embed`, `status`, `logs`, `dev`, and a subcommand per module CLI |
@@ -44,7 +43,7 @@ The agents are not in the app. They are Claude Code, Hermes or any other harness
 | Privacy enforced by CI | A leak check for IPs, emails and chat IDs, gitleaks over the full history, and a private denylist for your own names and hosts |
 | A screen on the wall | An add-on that flashes a Raspberry Pi into a kiosk showing the app on a TV |
 
-## What to borrow right away
+## Features
 
 You can adopt these one at a time, in any codebase or note folder, with no dependency on the rest. They are listed in the order most people get value from them.
 
