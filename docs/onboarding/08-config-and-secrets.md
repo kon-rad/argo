@@ -27,7 +27,7 @@ The inventory of every variable, with a comment each, is `.env.example` in your 
 ## How the app reads them
 
 - The app reads `<vault>/.env` at start, validates every value and refuses to start with a clear message if one is invalid. Unknown module names are ignored; an unparsable `secondbrain.json` is reported and replaced by empty defaults.
-- **A value already in the process environment wins over the file.** `SECONDBRAIN_DB=local secondbrain` forces the local database for one run without editing anything.
+- **A value already in the process environment wins over the file.** `SECONDBRAIN_DB=local zovo start` forces the local database for one run without editing anything.
 - `deploy.sh` reads only its own `DEPLOY_*` keys from the vault `.env`, literally: it never sources the file, so a `$` in some other value cannot break it.
 - The launcher finds the vault by walking up from `.zovo/app/bin/`. `VAULT_ROOT` points it elsewhere.
 

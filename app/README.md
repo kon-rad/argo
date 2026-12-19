@@ -1,21 +1,22 @@
-# Second Brain
+# Zovo application
 
-A local web app that indexes, browses and searches an [Obsidian](https://obsidian.md) vault — with full-text search, wikilink navigation, backlinks, and semantic search over embedded note chunks.
+The app runs the company workspace. Use the React UI or the [Zovo CLI](../docs/cli.md) to organize teams, assign work, inspect runs and find the decisions behind them.
 
-Markdown files on disk are the source of truth. Postgres is a disposable index over them: drop the database, re-scan, lose nothing.
-
+```bash
+zovo start
+zovo status
+zovo org agents
+zovo board list
+zovo projects report
 ```
-zovo          start the server and open the browser
-zovo vault scan     re-index the vault
-zovo vault embed    embed new and changed notes for semantic search
-zovo status   is it running, and how big is the index?
-```
 
----
+These commands assume a configured vault and roster. See [local setup](../docs/onboarding/02-set-up-your-vault.md) for a new installation.
+
+Markdown holds the team’s documents. PostgreSQL holds both a rebuildable search index and operational records including cards, messages and memory. **Back up both stores.**
 
 ## Relationship to the vault
 
-This app is part of the **secondbrain engine** repo. Your notes live in your own vault, usually a private git repo, which includes the engine as a submodule at `.zovo/`:
+This app is part of the **Zovo engine** repo. Your notes live in your own vault, usually a private git repo, which includes the engine as a submodule at `.zovo/`:
 
 ```
 my-vault/                    ← your vault (private). Notes, .env, your own rules and skills.
@@ -92,7 +93,7 @@ Never hide a column to make a table fit. A small table that fits a phone as it i
 
 ### Testing
 
-Vitest 4 + Supertest, running against a **real** `secondbrain_test` database — no mocked `pg`. The schema is rebuilt from migrations on every run.
+Use `npm run test:all` for the full Vitest suite. It rebuilds the test schema from migrations, so use an isolated PostgreSQL test database. The default `npm test` runs a placeholder. See [suite status](../docs/disabled-tests.md).
 
 The table layouts are also checked in a real browser, at 375, 390, 800 and 1440 px, with no server and no database (Vite plus fake `/api` answers from `web/test/fixtures/`). Besides each table, every view must not scroll sideways: any box inside `<main>` that does has to hold one table, code block or tab strip, or carry `data-scroll-scope` (the board's columns). Not part of `npm test` or CI:
 
@@ -161,15 +162,15 @@ Configuration comes from the **vault-root** `.env`, never a copy inside the engi
 
 ### Modules
 
-Everything beyond browse, search and the database page is a module. A module that is off mounts no API routes and shows no nav link.
+The [seven core features](../docs/addons.md) ship with the app. Optional add-ons mount routes and navigation when enabled. This table covers both groups.
 
 | Module | What it adds |
 |---|---|
 | `ring` | The Ring page: wearable ring data a client pushes in |
 | `agents` | Agents and Cron pages over an agent-hub (Claude chats and Hermes history) and over `zen-agent serve` (zen-agent chats with a live trace; `ZEN_AGENT_URL`, `ZEN_AGENT_TOKEN`) |
-| `projects` | A tracker of areas and projects (divisions, stages, verifications, archive) on `/areas` and `/projects`, `cli-areas` and `cli-projects`, a kiosk feed and a rendered markdown report |
-| `org` | An agent company's message board on `/org` (`cli-org`): channels, DMs, wakeups for a dispatcher, row-level security per agent |
-| `board` | The kanban board on `/board` (`cli-board`): cards next to the tracker and the org, written through `board_*` SQL functions, claimed and finished by lanes, reachable from any machine with a per-device token (see `docs/board-design.md`) |
+| `projects` | A tracker of areas and projects (divisions, stages, verifications, archive) on `/areas` and `/projects`, `zovo areas` and `zovo projects`, a kiosk feed and a rendered markdown report |
+| `org` | An agent company's message board on `/org` (`zovo org`): channels, DMs, wakeups for a dispatcher, row-level security per agent |
+| `board` | The kanban board on `/board` (`zovo board`): cards next to the tracker and the org, written through `board_*` SQL functions, claimed and finished by lanes, reachable from any machine with a per-device token (see `docs/board-design.md`) |
 | `usage` | A ledger on `/usage`, with manifest-selected Claude Code/Codex subscription quotas, API credit balances and configurable sections; also the ingest route each machine's agent ledger syncs to (below) |
 | `observatory` | Optional evidence coverage/window/detail API and pure deterministic replay; see `docs/observatory.md` |
 | `skills` | Skill library, agent x skill assignments from a Git policy, reviewed draft/change workflow, verified per-machine deployments and acknowledgements on `/skills` (`cli-skills`); legacy behaviour until the policy says `mode: managed`; see `docs/skills.md` |
@@ -273,6 +274,10 @@ These are enforced by tests and hold across the codebase.
 
 | Path | |
 |---|---|
+| `server/src/features/` | Core manifests, commands and HTTP routes. Start at `registry.ts`. |
+| `server/src/addons/` | Optional app modules, activation and extension loading |
+| `server/src/hosts/` | Pairing, command execution and board workers |
+| `shared/` | Contracts shared between UI and server |
 | `server/src/connectors/vault/` | `walk` → `parse` → `scan` → `resolve` |
 | `server/src/embeddings/` | `chunk` → `provider` → `embed` |
 | `server/src/search.ts` | Keyword ranking |

@@ -4,9 +4,7 @@ Run `zovo init` to create the vault, then `zovo start` to build and run the app.
 
 The whole path on one page: an empty folder becomes a private vault, the vault gets an app with search, one agent starts working in it under your rules, and then a named company of agents takes the repeatable work and reports to you every morning. Every stage ends with a check. Stop at any stage and what you have still works on its own.
 
-**Status (2026-11-05):** every command on this page runs on `main` today, except where a stage says so. The org compiler is in the engine: `zovo org compile` (phase 7, `app/server/src/org-compile.ts`) ported the vault's `compile.py`, so stage 7's by-hand JSON is the fallback rather than the only path (it does not write `routing.json` or the card graphs, and it does not yet check the routing pilot's model floors). Memory moved out of `zovo org` into `zovo memory` with a `/memory` page (phase 6), `init` writes the starter org, and `doctor`, `plan` and `apply` ship. Still to come: one command that creates the vault and starts the app, so stages 1 to 3 are one step instead of four. When it lands this page gets shorter, not different.
-
-The pages after this one go deeper on each stage; this page is the spine.
+For a shorter path, [set up the starter team](02-set-up-your-vault.md) and [assign a card](../cli.md). This longer guide also covers compiling a custom roster, configuring runtimes and deploying to a server.
 
 | Stage | You get | Time |
 |---|---|---|
@@ -15,7 +13,7 @@ The pages after this one go deeper on each stage; this page is the spine.
 | 3 | The app: index, keyword and semantic search, the editor | 10 min |
 | 4 | Your rules, your first skill, your guard rules | 15 min |
 | 5 | One agent (Claude Code) working under them | 5 min |
-| 6 | The company modules turned on: projects, board, org, usage, summaries | 5 min |
+| 6 | Inspect the seven core features | 5 min |
 | 7 | The company defined: owner, a lead, a coder, a reviewer, two teams | 20 min |
 | 8 | Each agent's identity and the protocol it follows | 10 min |
 | 9 | Wakes turned into runs: a dispatcher | 20 min to 1 hour |
@@ -161,13 +159,7 @@ You could stop here. A vault, search, one agent under rules. The rest of the pag
 
 ## Stage 6. The company modules
 
-The company is five modules on top of the base. Turn them on in `.env`:
-
-```
-MODULES=projects,board,org,usage,summaries
-```
-
-then `zovo restart`. The next start runs their migrations and adds their pages to the nav.
+Seven core features ship together. Run `zovo features list` to inspect the registry. A feature can still require configuration, such as a model for summaries or a paired machine for remote work.
 
 | Module | Adds | Door |
 |---|---|---|
@@ -176,8 +168,8 @@ then `zovo restart`. The next start runs their migrations and adds their pages t
 | `org` | Teams, agents, channels, DMs, wakeups, the ship gate, shared facts | `/org`, `zovo org` (`cli-org` on a server) |
 | `usage` | Every run's tokens by bot, reason, card, project and host; live agents; every session as steps | `/usage` |
 | `summaries` | One row per finished session: what was asked, done, learned, left open | the Summaries tab on `/usage`, `zovo summarize --digest` |
-
-`summaries` is a module name on `main` now ([#103](https://github.com/kon-rad/zovo/pull/103) merged); `SUMMARIES=on` next to `MODULES=usage` still works for one release and prints a notice.
+| `memory` | Sourced facts and vault recall | `zovo memory recall` |
+| `nodes` | Machine pairing and registered commands | `zovo host status` |
 
 Name yourself for the org module, in `.env`:
 
@@ -413,7 +405,7 @@ Everything so far runs on a laptop and stops when it sleeps. A server runs the d
 DEPLOY_HOST=my-server
 DEPLOY_PUBLIC_HOST=brain.example.com
 DEPLOY_VAULT_DIR=/srv/vault
-DEPLOY_MODULES=projects,board,org,usage,summaries
+DEPLOY_MODULES=dispatch
 ORG_DISPATCH=on
 ```
 
@@ -454,7 +446,7 @@ So you know which commands exist before you type them.
 | Dispatcher | the engine's for `zen-agent` bots; your loop for Claude Code and Hermes | the `dispatch` tiers and budgets stay a pilot addon |
 | `init`, `start`, `doctor`, one config file | four commands, `.env` plus `secondbrain.json`, with `doctor` running the checks | one command to create the vault and start the app (phases 3 and 4) |
 | Telegram | `zovo telegram add&#124;status&#124;allow&#124;remove`, shipped 2026-11-03 | - |
-| Map, TV, voice, livestream, ring, social, uploads, agents hub | addons under `addons/`, off by default, same manifest | keep them out of onboarding (phase 5) |
+| Map, TV, voice, livestream, ring, social, uploads, agents hub | add-ons under `app/server/src/addons/`, off by default, same manifest | keep them out of onboarding (phase 5) |
 
 The plan and the decisions behind it are in the engine's design notes; the phases land as tagged releases from `v2.0`.
 
@@ -463,7 +455,7 @@ The plan and the decisions behind it are in the engine's design notes; the phase
 1. Stages 1 to 3: vault, app, search. Commit.
 2. Stage 4: five lines of rules, one skill. Stage 5: one Claude Code session that writes a dev log.
 3. Live with that for a week. Write the second skill when you catch yourself repeating a prompt.
-4. Stage 6 and 10: turn on `projects` and make the agent record a verification before it may say "done".
+4. Stage 6 and 10: use `zovo projects` and have the agent record a verification before it may say "done".
 5. Stages 7 to 9: the starter org, four identity files, one bot on the engine's dispatcher. DM it. Read its status post.
 6. Stage 12: the stand-up script and a Telegram bot. Stage 13 the week you stop wanting to leave the laptop open.
 7. Stage 11 and 14 as they come up: when a bot repeats a question, make it `remember`; when one gets noisy, `pause` it.

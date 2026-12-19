@@ -30,10 +30,10 @@ You need git, Node.js 22+, Python 3.9+ (3.11+ recommended), and PostgreSQL 15+ w
 
 ```bash
 git clone https://github.com/kon-rad/zovo.git
-cd secondbrain/app
+cd zovo/app
 npm ci
 npm run build
-npm test
+npm run test:all  # requires an isolated local test database
 cd ..
 python3 -m pip install pytest
 python3 -m pytest harness tools addons
@@ -52,6 +52,8 @@ VAULT_ROOT=/tmp/dev-vault app/bin/zovo dev    # server + web UI in watch mode
 Put a few fake notes in it. If you want a realistic shape, write fake notes in that shape; never copy real ones.
 
 ## Repo layout
+
+Read [the lifecycle of a card](docs/architecture.md#follow-a-card-through-the-code) to follow one assignment across the CLI, server and worker. Start in `app/server/src/features/` for a core command, `app/server/src/addons/` for an optional module and `app/shared/` for shared contracts.
 
 | Path | What | Language |
 |---|---|---|
@@ -75,7 +77,7 @@ Put a few fake notes in it. If you want a realistic shape, write fake notes in t
 | What | Command | In CI |
 |---|---|---|
 | App typecheck and build | `cd app && npm run build` | `app` job |
-| App tests (Vitest + Supertest, real Postgres with pgvector) | `cd app && npm test` | `app` job |
+| App tests (Vitest + Supertest, real Postgres with pgvector) | `cd app && npm run test:all` | Local suite. The app job builds the app. See [suite status](docs/disabled-tests.md). |
 | Table layouts in a browser at phone and desktop widths (when you touch a table or `index.css`) | `cd app && npm run e2e:install -w web && npm run e2e:tables -w web` | no |
 | Python tests (harness, vault CLI, add-ons) | `python3 -m pytest harness tools addons` | `python` job |
 | Leak check | `scripts/check-public.sh` | `leaks` job |

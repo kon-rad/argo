@@ -1,8 +1,23 @@
 # Architecture
 
-Status: **works** - the end-to-end picture of the engine, your vault, the app, its index and the agent harness as built today.
+Zovo coordinates a company of AI agents. A human owner defines the roster and rules. The CLI and web app give people and agents access to the same work. Runtimes execute assignments, PostgreSQL stores their history and the private vault holds the files the team works on.
 
-How the pieces fit: the engine and your vault, the app and its index, the agent harness, and where each kind of data lives.
+## Follow a card through the code
+
+Consider [Bolt’s setup review](cli.md#give-an-agent-a-brief). Paths below are relative to the public repository, or to `.zovo/` inside a vault.
+
+| Step | Source | Responsibility |
+| --- | --- | --- |
+| 1. Parse the command | `app/bin/zovo` and `app/bin/secondbrain` | Route the command, resolve the vault and prepare the required build. Vault setup uses `bin/secondbrain-vault` and `tools/sbvault.py`. |
+| 2. Find the feature | Under `app/server/src/`: `cli-features.ts`, `features/registry.ts`, `features/board/manifest.ts` | Map the board command to its entry point. The manifest also describes the feature’s HTTP routes and navigation. |
+| 3. Resolve the caller | `app/server/src/features/board/cli.ts` and `cli-core.ts` | Parse the brief and assignee. Use the database connection or send a request through the HTTPS board client, depending on configuration. |
+| 4. Create the assignment | `app/server/src/features/board/routes.ts`, `mutations.ts` and `app/server/src/org.ts` | HTTP and local callers share the create and assign operations. Check permissions, resolve project references and save the card. |
+| 5. Run the task | `app/server/src/hosts/board-worker.ts`, `addons/agent-dock/` | For a paired card, the selected machine claims the task and starts the assignee’s runtime. Untargeted work follows the configured dispatcher or claim process. |
+| 6. Inspect evidence | `app/web/src/`, `app/shared/`, `app/db/migrations/` | The workspace and CLI display the recorded task, including comments, runs and events. Shared contracts describe the data and migrations define its storage. |
+
+A message has a separate path. `zovo msg` routes to the organization CLI. A message can wake an agent under the [company rules](agent-company.md), while a paired assignment requires a worker on the named host.
+
+The [feature catalog](addons.md) distinguishes seven core features from optional app extensions in `app/server/src/addons/`. The top-level `addons/` directory holds separate applications and integrations. The [standalone runtime](zen-agent.md) has its own package in `zen-agent/`.
 
 ## 1. Two repos: the engine and your vault
 
@@ -15,8 +30,12 @@ How the pieces fit: the engine and your vault, the app and its index, the agent 
 
 ```
 my-vault/                         private git repo
-├── .zovo/                 the engine, a submodule pinned to one commit
-│   ├── app/                      web app + CLIs
+├── .zovo/                       the engine, a submodule pinned to one commit
+│   ├── app/bin/zovo              public CLI
+│   ├── app/server/               API, feature commands and workers
+│   ├── app/web/                  React workspace
+│   ├── app/shared/               shared contracts
+│   ├── app/db/migrations/        schema history
 │   ├── harness/hooks/            guard.py, devlog_gate.py
 │   ├── skills/                   shared skills
 │   ├── vault-template/           what `init` copied
@@ -27,6 +46,7 @@ my-vault/                         private git repo
 ├── AGENTS.md                     generated: engine base rules + yours
 ├── CLAUDE.md                     @AGENTS.md
 ├── .claude/                      Claude Code settings (hooks), agents, skills link
+├── .agents/org.json              starter roster and team relationships
 ├── .agents/skills/               your skills + links to the shared ones
 ├── .agents/guard.local.json      your extra guard rules
 └── Projects/ Areas/ Research/ Archives/
@@ -61,7 +81,7 @@ The rule that keeps this clean: **every value that differs between two users is 
 | Web | React 19, TanStack Query, React Router, Tailwind; wikilinks become in-app links | `app/web/src/` |
 | Launcher | `zovo` routes vault and app commands to the existing launchers | `app/bin/zovo` |
 
-**The index is disposable.** Drop the database, rescan, re-embed, lose nothing. The only things in Postgres that are not derived from markdown are module records (tracker rows, board messages, usage, ring data). Back those up if you use them; `app/deploy/secondbrain-db-backup.sh` is one way.
+**Back up the vault and PostgreSQL.** A scan can rebuild the note index from Markdown. It cannot recover task history, messages, tracker records, usage or shared memory facts. Preserve the database alongside the files when moving a company.
 
 **The index is also the allowlist.** `/api/file` and `/api/raw` serve a path only if it resolves inside the vault, has no `..`, absolute or null-byte tricks, *and* is in `vault_files`. Credential files (`.env*`, `*.pem`, `*.key` and similar) are dropped during the walk, so they are never indexed and never served.
 
