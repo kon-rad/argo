@@ -40,7 +40,7 @@ A caller constructing `ZenAgent` directly can supply its entrypoint. Without one
 
 ## Check your installation
 
-Use your existing `zen.json`, model/provider configuration and normal credentials. Provider keys belong in the environment named by `apiKeyEnv`, not in the trace or configuration file. Build instructions and provider examples are in the [Zen README](https://github.com/kon-rad/argo/blob/main/zen-agent/README.md).
+Use your existing `zen.json`, model/provider configuration and normal credentials. Provider keys belong in the environment named by `apiKeyEnv`, not in the trace or configuration file. Build instructions and provider examples are in the [Zen README](https://github.com/kon-rad/zovo/blob/main/zen-agent/README.md).
 
 After a normal invocation, inspect the session's `meta` line in your configured trace directory. Confirm the recorded model and entrypoint match the invocation. A resumed trace can contain another `meta` line for the new startup. When a value was not recorded, leave its interpretation unknown rather than filling it from the host or usage totals.
 

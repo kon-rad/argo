@@ -20,7 +20,7 @@ Attempt sequence must strictly increase to update latest status. Repeating the
 same attempt does not refresh it. Source timestamps cannot move backwards.
 Attempts retain at most 1000 entries per stream. Every report also expires at most
 1000 globally expired (30-day) attempts, including inactive streams. Run
-`secondbrain usage-quarantine cleanup` independently to drain expiry in bounded
+`zovo usage-quarantine cleanup` independently to drain expiry in bounded
 1000-row batches when no collectors are reporting. Latest state and unaccepted
 quarantine are never expired.
 
@@ -160,11 +160,11 @@ Record bundle revisions, collector IDs, acknowledged cursors and the per-stream
 Usage health response. Quarantine operations use the supported importer:
 
 ```sh
-secondbrain usage-quarantine list laptop-a
-secondbrain usage-quarantine inspect laptop-a <digest>
-secondbrain usage-quarantine replay laptop-a <digest>
-secondbrain usage-quarantine replay laptop-a <digest> /private/operator/repaired-wire.json
-secondbrain usage-quarantine cleanup
+zovo usage-quarantine list laptop-a
+zovo usage-quarantine inspect laptop-a <digest>
+zovo usage-quarantine replay laptop-a <digest>
+zovo usage-quarantine replay laptop-a <digest> /private/operator/repaired-wire.json
+zovo usage-quarantine cleanup
 ```
 
 List/inspect print bounded metadata only, never payloads. Replay submits one retained

@@ -1,6 +1,6 @@
 ---
 name: warehouse-table
-description: Create or change a table in the vault's own database schema (schema "data") for the warehouse addon, by writing a numbered SQL migration file and applying it with `secondbrain warehouse migrate`. Use when the user wants to store a new kind of data (an API's records, metrics, a tracker), add a column, or add a snapshot table, or when the warehouse-connector skill needs somewhere to write. Not for engine tables (those are engine migrations).
+description: Create or change a table in the vault's own database schema (schema "data") for the warehouse addon, by writing a numbered SQL migration file and applying it with `zovo warehouse migrate`. Use when the user wants to store a new kind of data (an API's records, metrics, a tracker), add a column, or add a snapshot table, or when the warehouse-connector skill needs somewhere to write. Not for engine tables (those are engine migrations).
 ---
 
 # warehouse-table
@@ -10,11 +10,11 @@ The vault owns its tables. They live in Postgres schema `data` and are created o
 ## Steps
 
 1. **Find the folder.** Read `secondbrain.json` for `warehouse.dir`, then list `<warehouse.dir>/migrations/`. The new file is the next number: `NNNN_<slug>.sql`, four digits, kebab or snake slug.
-2. **Check what exists.** Run `secondbrain warehouse tables`, and read the previous migrations, so you extend rather than duplicate. **Never edit an applied file;** the runner refuses it. A change is a new file (`ALTER TABLE ...`).
+2. **Check what exists.** Run `zovo warehouse tables`, and read the previous migrations, so you extend rather than duplicate. **Never edit an applied file;** the runner refuses it. A change is a new file (`ALTER TABLE ...`).
 3. **Shape the data from the source, not from a guess.** If the data comes from an API, read the API's reference for the exact fields and types first.
 4. **Write the SQL.** Plain names with no schema prefix (the runner sets `search_path = data`). Follow the rules below.
-5. **Dry run:** `secondbrain warehouse migrate --dry-run` lists the file as pending, or names the problem.
-6. **Apply:** `secondbrain warehouse migrate`. Then `secondbrain warehouse tables` shows the new table with 0 rows.
+5. **Dry run:** `zovo warehouse migrate --dry-run` lists the file as pending, or names the problem.
+6. **Apply:** `zovo warehouse migrate`. Then `zovo warehouse tables` shows the new table with 0 rows.
 
 ## Table rules
 

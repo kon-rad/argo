@@ -10,12 +10,12 @@ How the pieces fit: the engine and your vault, the app and its index, the agent 
 |---|---|---|
 | Holds | The app, the vault template, the agent hooks, shared skills, the vault CLI, add-ons | Your notes, your settings and keys, your agent rules, your own skills |
 | Visibility | Public, MIT | Private, always |
-| Where | Inside the vault as a git submodule at `.secondbrain/`, pinned to one commit | Wherever you keep it: your laptop, a server checkout, a private remote |
+| Where | Inside the vault as a git submodule at `.zovo/`, pinned to one commit | Wherever you keep it: your laptop, a server checkout, a private remote |
 | Knows about the other? | No. It reads its settings from the vault at run time | Yes: it pins an engine version |
 
 ```
 my-vault/                         private git repo
-├── .secondbrain/                 the engine, a submodule pinned to one commit
+├── .zovo/                 the engine, a submodule pinned to one commit
 │   ├── app/                      web app + CLIs
 │   ├── harness/hooks/            guard.py, devlog_gate.py
 │   ├── skills/                   shared skills
@@ -59,7 +59,7 @@ The rule that keeps this clean: **every value that differs between two users is 
 | Retrieval for questions | Chunk-level hybrid search fused in SQL, optional condensing, reranking and neighbour expansion; the `chat` module answers from it. See [rag.md](rag.md) | `app/server/src/rag/`, `llm/` |
 | API | Express 5, JSON, loopback only in `local` mode | `app/server/src/routes/` |
 | Web | React 19, TanStack Query, React Router, Tailwind; wikilinks become in-app links | `app/web/src/` |
-| Launcher | `bin/secondbrain`: the single implementation of start, stop, scan, embed and the module CLIs | `app/bin/secondbrain` |
+| Launcher | `zovo` routes vault and app commands to the existing launchers | `app/bin/zovo` |
 
 **The index is disposable.** Drop the database, rescan, re-embed, lose nothing. The only things in Postgres that are not derived from markdown are module records (tracker rows, board messages, usage, ring data). Back those up if you use them; `app/deploy/secondbrain-db-backup.sh` is one way.
 
@@ -95,7 +95,7 @@ A fresh vault includes browsing, search, database access and editing, plus seven
 - shows no nav link,
 - gets no systemd timers from `deploy.sh`.
 
-Module tables are created by migrations whether or not the module is on, so turning one on later needs no migration step. Per-module detail: [modules.md](modules.md). The core features are each described by one manifest (`app/server/src/features/<name>/manifest.ts`: nav, commands, timers, wrappers, env, docs) that the app factory, `/api/meta`, the launcher and `deploy.sh` read, so a feature is wired in one place. A wrapper the manifest lists in `remoteWrappers` also runs on a client machine: `secondbrain-vault clis install` reads the generated `app/bin/agent-clis.json` and installs it there as a bundled HTTPS client (today `cli-board`, door 2 of the [board](kanban-board.md#2-the-three-doors)), and every other wrapper as a one-line server-only notice.
+Module tables are created by migrations whether or not the module is on, so turning one on later needs no migration step. Per-module detail: [modules.md](modules.md). The core features are each described by one manifest (`app/server/src/features/<name>/manifest.ts`: nav, commands, timers, wrappers, env, docs) that the app factory, `/api/meta`, the launcher and `deploy.sh` read, so a feature is wired in one place. A wrapper the manifest lists in `remoteWrappers` also runs on a client machine: `zovo vault clis install` reads the generated `app/bin/agent-clis.json` and installs it there as a bundled HTTPS client (today `cli-board`, door 2 of the [board](kanban-board.md#2-the-three-doors)), and every other wrapper as a one-line server-only notice.
 
 ## 5. The agent harness
 
@@ -103,7 +103,7 @@ AI agents (Claude Code, Hermes, others) work *inside the vault*, not inside the 
 
 | Piece | What | Where |
 |---|---|---|
-| Rules | `AGENTS.md` = the engine's `AGENTS.base.md` + the vault's `AGENTS.local.md`, compiled by `secondbrain-vault rules`. `CLAUDE.md` imports it | `vault-template/AGENTS.base.md` |
+| Rules | `AGENTS.md` = the engine's `AGENTS.base.md` + the vault's `AGENTS.local.md`, compiled by `zovo vault rules`. `CLAUDE.md` imports it | `vault-template/AGENTS.base.md` |
 | Guard hook | Runs before every tool call; blocks reading secrets, keys written into command lines or sent over ssh, force pushes, unsafe `rsync --delete`, and whatever the vault's `guard.local.json` adds | `harness/hooks/guard.py` |
 | Dev-log gate | Runs when an agent tries to finish; sends it back once if it changed skills, scripts, hooks or config without writing a dev log today | `harness/hooks/devlog_gate.py` |
 | Skills | `SKILL.md` folders; the engine's shared ones are symlinked into `.agents/skills/` | `skills/` |
@@ -121,13 +121,13 @@ Both hooks fail open: a payload they can't parse is allowed, so a bug in a hook 
 | Module records | Postgres module tables | The module's CLI or page, never raw SQL |
 | Secrets and per-machine settings | Vault `.env` (laptop), `/etc/secondbrain/env` (server) | By hand. Never committed, never printed |
 | Structured settings | `secondbrain.json` in the vault | By hand; committed to your private vault |
-| Sync state (last run, ahead/behind, conflicts) | `~/.local/state/secondbrain/sync.json` on each machine | Only `secondbrain-vault sync` ([sync.md](sync.md)) |
+| Sync state (last run, ahead/behind, conflicts) | `~/.local/state/secondbrain/sync.json` on each machine | Only `zovo vault sync` ([sync.md](sync.md)) |
 | Big media | Your vault, or object storage with a stub note | Optional object-storage file server + `B2_SERVE_URL` |
 
 ## 7. How a change flows
 
 - **Your notes and settings:** commit to your vault, as usual.
-- **The engine:** a branch and a pull request on this repo. CI runs the app suite, the Python suite and the leak checks; `main` is protected. Once merged, each vault moves its pin when it wants the change. See [vault.md](vault.md) and [`CONTRIBUTING.md`](https://github.com/kon-rad/argo/blob/main/CONTRIBUTING.md).
+- **The engine:** a branch and a pull request on this repo. CI runs the app suite, the Python suite and the leak checks; `main` is protected. Once merged, each vault moves its pin when it wants the change. See [vault.md](vault.md) and [`CONTRIBUTING.md`](https://github.com/kon-rad/zovo/blob/main/CONTRIBUTING.md).
 
 ### Usage quota boundary
 
@@ -160,7 +160,7 @@ The optional social addon mounts an app-owned Unified Login connect page and a c
 
 ## Skills management
 
-The optional `skills` addon (`app/server/src/addons/skills/`) is one service behind `/api/skills` and `secondbrain skills`. Package files and the assignment policy (`.agents/skills-policy.yaml`) are the authority and live in Git; the catalog is read from the configured roots on demand (no index), with a full-package digest, Git revision and dirty state per candidate. Postgres holds operational machine acknowledgements (`skill_view_acks`, `skill_ack_log`) and exact owner policy approval receipts (`skill_policy_approvals`), never a second editable package or assignment policy. Device-token routes report host state and verify canonical plans; only the authenticated owner or a privileged operator can record a policy approval. Pack and sync require online HTTPS authorization against the server's clean committed reviewed policy and exact plan before producing or activating a deployment. Lifecycle writes go only to a drafts folder and a proposed-changes folder; `skills apply` commits a change on a review branch through a temporary worktree. `skills sync` deploys verified packages into a content-addressed store under a machine-local managed root and switches each agent's generated view atomically; zen-agent reads that view and pins a per-run snapshot. Legacy behaviour is the default until the policy enables management. See [Skills](skills.md).
+The optional `skills` addon (`app/server/src/addons/skills/`) is one service behind `/api/skills` and `zovo skills`. Package files and the assignment policy (`.agents/skills-policy.yaml`) are the authority and live in Git; the catalog is read from the configured roots on demand (no index), with a full-package digest, Git revision and dirty state per candidate. Postgres holds operational machine acknowledgements (`skill_view_acks`, `skill_ack_log`) and exact owner policy approval receipts (`skill_policy_approvals`), never a second editable package or assignment policy. Device-token routes report host state and verify canonical plans; only the authenticated owner or a privileged operator can record a policy approval. Pack and sync require online HTTPS authorization against the server's clean committed reviewed policy and exact plan before producing or activating a deployment. Lifecycle writes go only to a drafts folder and a proposed-changes folder; `skills apply` commits a change on a review branch through a temporary worktree. `skills sync` deploys verified packages into a content-addressed store under a machine-local managed root and switches each agent's generated view atomically; zen-agent reads that view and pins a per-run snapshot. Legacy behaviour is the default until the policy enables management. See [Skills](skills.md).
 
 ## Observatory evidence and replay
 
@@ -202,12 +202,12 @@ See [collection health](collection-health.md) for compatibility and operator com
 
 ### Local model usage addon
 
-The optional `localai` addon imports local gateway export pages transactionally with their cursors. Its manifest registers the protected read-only `/api/local-ai` API, five-minute pull timer and `secondbrain local-ai-pull` command. The Usage ledger renders its separate local-call summary only when enabled; cloud usage facts stay independent.
+The optional `localai` addon imports local gateway export pages transactionally with their cursors. Its manifest registers the protected read-only `/api/local-ai` API, five-minute pull timer and `zovo local-ai-pull` command. The Usage ledger renders its separate local-call summary only when enabled; cloud usage facts stay independent.
 
 Brain Map replay at `/map?activity=1` shares Observatory's replay component and URL state. A separate read/write overlay uses exact scoped note references on one pinned stored layout. Optional version selection on `/api/map/graph` never substitutes the newest layout for an unavailable pin. The original graph retains its coordinates and zero simulation ticks while the overlay changes. Current topology and historical activity remain explicitly distinct; unresolved paths retain source evidence and repository targets stay separate. Raw absolute tool paths are scoped only beneath the configured vault root, without guessing relative working directories or historical moves. Both map and Observatory modules must be enabled; ordinary map and kiosk behavior remain available without Observatory. See [Brain Map activity](observatory.md#brain-map-activity-observatory-3).
 
 The org runtime profile service (`app/server/src/org-runtime/`) is shared by
-owner HTTP routes and `cli-org runtime`. Append-only profile revisions feed
+owner HTTP routes and `zovo org runtime`. Append-only profile revisions feed
 expiring previews bound to a roster/override/registry snapshot. Apply serializes
 with roster imports and commits desired versions, org overrides and receipts in
 one Postgres transaction. The effective org view continues to drive future
@@ -218,7 +218,7 @@ A Postgres advisory lock serializes host operations with new desired versions.
 Each verified or failed receipt commits with the corresponding version status. See `docs/agent-company.md` for status semantics.
 ### Agent Dock voice
 
-The optional macOS companion captures echo-processed microphone audio and owns playback and the menu-bar controls. A bundled local worker receives PCM over stdio, decodes with an offline adapter, and sends final utterances to one Codex app-server thread in a selected linked worktree. Ghostty attaches to the worker over a private Unix socket for public text, tool progress, approvals and interruption. Audio interruption and task interruption have separate commands. The compiled vault roster supplies persona, model and tool scope. See the [Agent Dock voice guide](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#local-codex-voice-macos-14-apple-silicon).
+The optional macOS companion captures echo-processed microphone audio and owns playback and the menu-bar controls. A bundled local worker receives PCM over stdio, decodes with an offline adapter, and sends final utterances to one Codex app-server thread in a selected linked worktree. Ghostty attaches to the worker over a private Unix socket for public text, tool progress, approvals and interruption. Audio interruption and task interruption have separate commands. The compiled vault roster supplies persona, model and tool scope. See the [Agent Dock voice guide](https://github.com/kon-rad/zovo/blob/main/addons/agent-dock/README.md#local-codex-voice-macos-14-apple-silicon).
 
 ## Host command pilot
 

@@ -25,8 +25,8 @@ Turn it off without a deploy by setting `PLAN_ALERTS=off` in the service environ
 ## Commands
 
 ```
-secondbrain plan-alert --dry-run   # print the plan readings and the message(s) that would be sent; claims nothing, sends nothing
-secondbrain plan-alert             # check now and send what is due
+zovo plan-alert --dry-run   # print the plan readings and the message(s) that would be sent; claims nothing, sends nothing
+zovo plan-alert             # check now and send what is due
 ```
 
 Example dry-run output shape:

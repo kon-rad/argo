@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.secondbrain/harness/hooks/guard.py",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.zovo/harness/hooks/guard.py",
             "timeout": 5
           }
         ]
@@ -47,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.secondbrain/harness/hooks/devlog_gate.py",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.zovo/harness/hooks/devlog_gate.py",
             "timeout": 10
           }
         ]

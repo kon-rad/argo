@@ -5,29 +5,29 @@ A local web app that indexes, browses and searches an [Obsidian](https://obsidia
 Markdown files on disk are the source of truth. Postgres is a disposable index over them: drop the database, re-scan, lose nothing.
 
 ```
-secondbrain          start the server and open the browser
-secondbrain scan     re-index the vault
-secondbrain embed    embed new and changed notes for semantic search
-secondbrain status   is it running, and how big is the index?
+zovo          start the server and open the browser
+zovo vault scan     re-index the vault
+zovo vault embed    embed new and changed notes for semantic search
+zovo status   is it running, and how big is the index?
 ```
 
 ---
 
 ## Relationship to the vault
 
-This app is part of the **secondbrain engine** repo. Your notes live in your own vault, usually a private git repo, which includes the engine as a submodule at `.secondbrain/`:
+This app is part of the **secondbrain engine** repo. Your notes live in your own vault, usually a private git repo, which includes the engine as a submodule at `.zovo/`:
 
 ```
 my-vault/                    ← your vault (private). Notes, .env, your own rules and skills.
 ├── Areas/  Projects/  …     ← notes
 ├── .env                     ← settings and credentials. Read by the app, never copied into it.
-└── .secondbrain/            ← the engine (this repo), pinned to a version
+└── .zovo/            ← the engine (this repo), pinned to a version
     └── app/                 ← THIS APP
 ```
 
-The link between them is one config value, `VAULT_ROOT`. By default the app finds the vault two levels up (`<vault>/.secondbrain/app`), or one level up when the engine is checked out on its own. Point it anywhere and the app indexes that vault instead. Nothing is duplicated: the app reads note content into Postgres as an index and only writes a note when you save it in the editor.
+The link between them is one config value, `VAULT_ROOT`. By default the app finds the vault two levels up (`<vault>/.zovo/app`), or one level up when the engine is checked out on its own. Point it anywhere and the app indexes that vault instead. Nothing is duplicated: the app reads note content into Postgres as an index and only writes a note when you save it in the editor.
 
-Obsidian skips dot-folders, so `.secondbrain/` (and its `node_modules`) never shows up in Obsidian's search.
+Obsidian skips dot-folders, so `.zovo/` (and its `node_modules`) never shows up in Obsidian's search.
 
 ---
 
@@ -139,7 +139,7 @@ Configuration comes from the **vault-root** `.env`, never a copy inside the engi
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `VAULT_ROOT` | the vault around `.secondbrain/` | Which vault to index |
+| `VAULT_ROOT` | the vault around `.zovo/` | Which vault to index |
 | `MODULES` | empty | Optional features, comma separated; see the table below |
 | `OWNER_NAME` | `owner` | Your name in the authenticator app and on the Agents board |
 | `DEV_LOG_PATH`, `DOCS_PATH` | unset | Vault-relative notes the nav links to; unset hides the link |
@@ -173,7 +173,7 @@ Everything beyond browse, search and the database page is a module. A module tha
 | `usage` | A ledger on `/usage`, with manifest-selected Claude Code/Codex subscription quotas, API credit balances and configurable sections; also the ingest route each machine's agent ledger syncs to (below) |
 | `observatory` | Optional evidence coverage/window/detail API and pure deterministic replay; see `docs/observatory.md` |
 | `skills` | Skill library, agent x skill assignments from a Git policy, reviewed draft/change workflow, verified per-machine deployments and acknowledgements on `/skills` (`cli-skills`); legacy behaviour until the policy says `mode: managed`; see `docs/skills.md` |
-| `summaries` | One summary per finished agent session (the Summaries tab of `/usage`, `secondbrain summarize`, the summarize timer); see `docs/summaries.md` |
+| `summaries` | One summary per finished agent session (the Summaries tab of `/usage`, `zovo summarize`, the summarize timer); see `docs/summaries.md` |
 | `map` | A 3D brain map of the vault on `/map`, with a lean kiosk view and daily metrics |
 | `tv` | A player for rendered video episodes kept in the vault, on `/tv` |
 | `voice` | Read a note aloud through a local speech server (never on a server) |
@@ -181,7 +181,7 @@ Everything beyond browse, search and the database page is a module. A module tha
 | `chat` | A chat panel that answers questions from retrieved passages, with citations; any provider's model; org agents as personas (see `docs/rag.md`) |
 | `uploads` | Upload files of 1 GB to 50 GB from any browser on `/uploads`: resumable chunks straight to Backblaze B2, filed into a vault folder you choose with a description, optionally pulled onto a second machine (see `docs/uploads.md`) |
 | `media` | A gallery of every image, video and audio file in the vault on `/media`, with a lightbox player; `.b2.md` stubs play from B2 where the original isn't on disk |
-| `garden` | A nightly gardener (`secondbrain garden`) that catalogues every folder as a shelf, archives stale projects, proposes stale areas, normalises names and writes a report; shadow mode by default (see `docs/garden.md`) |
+| `garden` | A nightly gardener (`zovo garden`) that catalogues every folder as a shelf, archives stale projects, proposes stale areas, normalises names and writes a report; shadow mode by default (see `docs/garden.md`) |
 
 #### Where a feature lives
 
@@ -193,7 +193,7 @@ Each machine that runs Claude Code or Hermes keeps its own record of every turn 
 
 ```bash
 # On the server (usage module on): a token for the machine, shown once
-secondbrain ingest-device add laptop-2 --display "Second laptop" --kind laptop
+zovo ingest-device add laptop-2 --display "Second laptop" --kind laptop
 # Build the one-file bundle, copy it to the machine, install it there
 app/bin/build-ledger.sh            # -> server/dist/ledger/ledger.mjs
 node --no-warnings ledger.mjs install --server https://brain.example.com --token sbd_… --host laptop-2
@@ -206,7 +206,7 @@ node --no-warnings ledger.mjs status
 
 `--ollama-proxy` starts a second listener and prints its base URL (default `http://127.0.0.1:11435`). Point an Ollama or OpenAI-compatible caller at that URL to record native chat, generation and embedding calls plus OpenAI-compatible chat, completion and embedding calls. The listener forwards to `http://127.0.0.1:11434` by default; `--ollama-listen` and `--ollama-upstream` override the two addresses without reconfiguring Ollama. Only calls aimed at the proxy are recorded.
 
-**Hermes tokens per request.** Hermes keeps only session totals. The plugin in `harness/hermes/usage-ledger/` appends one JSON line per model request (tokens, model, provider, timing, and a match key: the response's tool-call ids or a hash of its text, never the text) to `<hermes home>/usage/calls-YYYY-MM-DD.jsonl`. Install it in every home and profile with `harness/hermes/install-usage-ledger.sh <hermes-home>...`, then restart the gateway. The ledger, `secondbrain agents-sync` and the Mac archive run read those files into `usage_calls` (source `hermes` or `hermes:<profile>`), and the session view puts each call's tokens on the response it made. Usage totals still take Hermes from its own session counters. Known gaps: Hermes runs one hook per turn at a time, so a second side call finishing at the same moment in the same turn is skipped (Hermes logs a warning); side calls with no session (idle gateway work) are not recorded. With `--proxy`, the ledger syncs only when `--redact-env` is set, because proxy captures are stored by content hash and can't be redacted afterwards.
+**Hermes tokens per request.** Hermes keeps only session totals. The plugin in `harness/hermes/usage-ledger/` appends one JSON line per model request (tokens, model, provider, timing, and a match key: the response's tool-call ids or a hash of its text, never the text) to `<hermes home>/usage/calls-YYYY-MM-DD.jsonl`. Install it in every home and profile with `harness/hermes/install-usage-ledger.sh <hermes-home>...`, then restart the gateway. The ledger, `zovo agents-sync` and the Mac archive run read those files into `usage_calls` (source `hermes` or `hermes:<profile>`), and the session view puts each call's tokens on the response it made. Usage totals still take Hermes from its own session counters. Known gaps: Hermes runs one hook per turn at a time, so a second side call finishing at the same moment in the same turn is skipped (Hermes logs a warning); side calls with no session (idle gateway work) are not recorded. With `--proxy`, the ledger syncs only when `--redact-env` is set, because proxy captures are stored by content hash and can't be redacted afterwards.
 
 Upgrade the server before the machines: a ledger newer than the server may send rows the server doesn't know yet; they are kept and retried (`ledger requeue` retries them at once).
 
@@ -223,11 +223,11 @@ Settings that don't fit one env line live in the vault, in `secondbrain.json` at
 | `livestream.youtube`, `.twitch`, `.kick` | livestream | Your channel on each platform |
 | `uploads.destinations`, `uploads.m1Dir` | uploads | Folder presets for the Uploads page (label, vault path, keywords) and where the second machine files its copy |
 | `usage.subscriptions`, `usage.credits`, `usage.sections` | usage | Which subscription quotas, prepaid balances and page sections appear; provider lists default to empty |
-| `projects.reportFile` | projects | Where `cli-areas render` writes the report (default `projects.md`) |
-| `areas.reviewDir` | projects | Folder `cli-areas review` writes the weekly review to (default `Areas/weekly-review`) |
+| `projects.reportFile` | projects | Where `zovo areas render` writes the report (default `projects.md`) |
+| `areas.reviewDir` | projects | Folder `zovo areas review` writes the weekly review to (default `Areas/weekly-review`) |
 | `garden.*` | garden | Shelf roots, archive folder, catalog and report paths, age thresholds, caps, pinned shelves, `apply` |
 
-Then `secondbrain scan` to build the index and `secondbrain embed` to build the vector index. Every setting: [docs/configuration.md](../docs/configuration.md).
+Then `zovo vault scan` to build the index and `zovo vault embed` to build the vector index. Every setting: [docs/configuration.md](../docs/configuration.md).
 
 ---
 
@@ -248,7 +248,7 @@ The same app can run on a server over a checkout of your vault that a git sync k
 **Deploy.**
 
 ```
-secondbrain auth-setup        # locally: prompts for a password, enrols the authenticator, prints the env lines
+zovo auth-setup        # locally: prompts for a password, enrols the authenticator, prints the env lines
 app/deploy/deploy.sh          # ships source, installs Node/Postgres+pgvector/Caddy, builds, migrates, restarts
 ssh <your server> 'nano /etc/secondbrain/env && systemctl restart secondbrain'   # first time only: paste the lines + TOGETHER_API_KEY
 ```
@@ -280,13 +280,13 @@ These are enforced by tests and hold across the codebase.
 | `server/src/paths.ts` | The three-step path guard |
 | `web/src/routes/` | Browse, Search, Sources |
 | `db/migrations/` | Plain SQL |
-| `bin/secondbrain` | The CLI — the single implementation of all launcher logic |
+| `bin/zovo` | The public CLI. It delegates to `bin/secondbrain` and the vault installer |
 
-**Recorded tool outcomes.** Codex and Hermes tool results now decode structured output and recorded exit/outcome fields. Session detail distinguishes failure, success and unknown, and keeps recorded run failures separate. Existing archives can be rebuilt through scoped `secondbrain archive-steps --results --runtime codex|hermes` dry-run/replay without changing tokens. See [the replay and canary procedure](../docs/tool-result-replay.md).
+**Recorded tool outcomes.** Codex and Hermes tool results now decode structured output and recorded exit/outcome fields. Session detail distinguishes failure, success and unknown, and keeps recorded run failures separate. Existing archives can be rebuilt through scoped `zovo archive-steps --results --runtime codex|hermes` dry-run/replay without changing tokens. See [the replay and canary procedure](../docs/tool-result-replay.md).
 
 ### Themed roadmap
 
-`secondbrain projects roadmap [path]` renders configured `roadmap.themes` from the master board and tracker into a markdown file. Themes select whole `areas`, individual `projects` as `area/project`, card IDs, or title keywords. Configure `roadmap.boards` with existing board slugs and `roadmap.file` with the output path. Unknown boards or a failed read stop without writing. Existing handwritten files are never replaced. The projects manifest installs the hourly roadmap timer.
+`zovo projects roadmap [path]` renders configured `roadmap.themes` from the master board and tracker into a markdown file. Themes select whole `areas`, individual `projects` as `area/project`, card IDs, or title keywords. Configure `roadmap.boards` with existing board slugs and `roadmap.file` with the output path. Unknown boards or a failed read stop without writing. Existing handwritten files are never replaced. The projects manifest installs the hourly roadmap timer.
 
 ### Usage session filters
 

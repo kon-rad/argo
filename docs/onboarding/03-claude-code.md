@@ -2,7 +2,7 @@
 
 Status: **works** - the Claude Code wiring `init` ships, its guard and dev-log gate, and how to check and extend it.
 
-`secondbrain-vault init` already wired Claude Code. This page is what that wiring does, how to check it, and how to make it yours. Reference: [agent-harness.md](../agent-harness.md).
+`zovo init` already wired Claude Code. This page is what that wiring does, how to check it, and how to make it yours. Reference: [agent-harness.md](../agent-harness.md).
 
 ## Start it
 
@@ -22,7 +22,7 @@ Claude Code reads `CLAUDE.md`, which is one line, `@AGENTS.md`, so it loads the 
 | `.claude/skills` | A symlink to `.agents/skills`, where your skills and the engine's shared ones live |
 | `CLAUDE.md` | `@AGENTS.md` |
 
-The hook commands use `$CLAUDE_PROJECT_DIR/.secondbrain/harness/hooks/`, so they follow your engine pin. Nothing is installed outside the vault.
+The hook commands use `$CLAUDE_PROJECT_DIR/.zovo/harness/hooks/`, so they follow your engine pin. Nothing is installed outside the vault.
 
 ## Check it in one minute
 
@@ -33,7 +33,7 @@ Then ask it to edit a skill under `.agents/skills/` and finish. It should be sen
 From a shell, the hooks' own tests:
 
 ```bash
-python3 -m pytest .secondbrain/harness
+python3 -m pytest .zovo/harness
 ```
 
 ## Make it yours
@@ -41,7 +41,7 @@ python3 -m pytest .secondbrain/harness
 **Your rules.** Write them in `AGENTS.local.md` (folder conventions, your projects, your voice, what is off limits), then regenerate:
 
 ```bash
-.secondbrain/bin/secondbrain-vault rules
+.zovo/app/bin/zovo vault rules
 ```
 
 `rules --check` fails if `AGENTS.md` is stale or was hand-edited, which makes a good pre-commit hook.
@@ -64,14 +64,14 @@ claude -p "Follow the ingest skill for <url>. Stop when the note exists."
 
 Headless runs re-send the whole conversation on every turn, which is why the base rules carry a context budget: capped output, one task per run, steps written to a file rather than held in context. Keep prompts to one task and let the next run read the file.
 
-The base rules also ask for a completion contract on long tasks (outcome, verification, constraints, boundaries, stop condition). Put it in the prompt. Both the rules and the contract are in [`AGENTS.base.md`](https://github.com/kon-rad/argo/blob/main/vault-template/AGENTS.base.md).
+The base rules also ask for a completion contract on long tasks (outcome, verification, constraints, boundaries, stop condition). Put it in the prompt. Both the rules and the contract are in [`AGENTS.base.md`](https://github.com/kon-rad/zovo/blob/main/vault-template/AGENTS.base.md).
 
 ## An existing vault, or a vault made before a harness change
 
 `init` copies `harness/claude/settings.json` only into a new vault. To pick up a newer version, copy it over your `.claude/settings.json` again and re-add any lines of your own:
 
 ```bash
-cp .secondbrain/harness/claude/settings.json .claude/settings.json
+cp .zovo/harness/claude/settings.json .claude/settings.json
 ```
 
 ## When hooks do not fire

@@ -1,6 +1,6 @@
 # Core v2 phase 0: docs status pass and personal scrub (RESULT)
 
-Card `t_f90cb751` (engine-core-v2 phase 0). Repo `kon-rad/argo`, engine worktree on branch `card/t_f90cb751-core-v2-phase-0-engine-docs-status-pass`, based on `origin/main` (`170d9fc`).
+Card `t_f90cb751` (engine-core-v2 phase 0). Repo `kon-rad/zovo`, engine worktree on branch `card/t_f90cb751-core-v2-phase-0-engine-docs-status-pass`, based on `origin/main` (`170d9fc`).
 
 Goal: a one-line Status at the top of every `docs/` page, the proposal pages out of `docs/` and the mkdocs nav, the module lists reconciled, and the owner's personal residue out of the public engine (`docs` and `app`) with no behaviour change beyond a default value.
 

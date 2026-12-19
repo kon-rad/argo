@@ -10,7 +10,7 @@ MODULES=projects,memory,org,map
 
 A module that is off mounts no API routes, shows no nav link and gets no timers from `deploy.sh`. Its tables still exist (all migrations always run), so turning it on later needs nothing but a restart.
 
-Every feature is wired in one place, a manifest: a core feature at `app/server/src/features/<name>/manifest.ts`, an addon at `app/server/src/addons/<name>/manifest.ts`, the same shape either way - the `secondbrain` commands, the timers, the PATH wrappers, the env keys and the doc page. `secondbrain features list` prints them all with their state; `secondbrain <command>` runs any command a manifest names. See [Addons](addons.md).
+Every feature is wired in one place, a manifest: a core feature at `app/server/src/features/<name>/manifest.ts`, an addon at `app/server/src/addons/<name>/manifest.ts`, the same shape either way - the `secondbrain` commands, the timers, the PATH wrappers, the env keys and the doc page. `zovo features list` prints them all with their state; `secondbrain <command>` runs any command a manifest names. See [Addons](addons.md).
 
 | Module | Page | One line |
 |---|---|---|
@@ -36,7 +36,7 @@ Every feature is wired in one place, a manifest: a core feature at `app/server/s
 
 ## skills
 
-Off by default. Enable `skills` through the vault addons list or `MODULES` for the **Skills** page under Work, `/api/skills`, the device-token acknowledgement route and `secondbrain skills` (`cli-skills`). With no policy file every runtime keeps its own skill folders, as before; the page is read-only inventory until the Git-tracked policy says `mode: managed`. No timers. Tables: `skill_view_acks`, `skill_ack_log` (machine acknowledgements) and `skill_policy_approvals` (exact owner approval receipts, no editable policy). Pack and sync require online HTTPS device-token verification against a clean committed approved policy. See [Skills](skills.md).
+Off by default. Enable `skills` through the vault addons list or `MODULES` for the **Skills** page under Work, `/api/skills`, the device-token acknowledgement route and `zovo skills` (`cli-skills`). With no policy file every runtime keeps its own skill folders, as before; the page is read-only inventory until the Git-tracked policy says `mode: managed`. No timers. Tables: `skill_view_acks`, `skill_ack_log` (machine acknowledgements) and `skill_policy_approvals` (exact owner approval receipts, no editable policy). Pack and sync require online HTTPS device-token verification against a clean committed approved policy. See [Skills](skills.md).
 
 ## observatory
 
@@ -44,13 +44,13 @@ Off by default. Enable `observatory` through `MODULES` or the vault addons list 
 
 ## desk
 
-The hiring desk is an external addon, not part of the engine build. Install `@secondbrain/hiring-desk` in `app` and rebuild before enabling `desk`; the server loader otherwise reports the missing package and points to `secondbrain doctor`.
+The hiring desk is an external addon, not part of the engine build. Install `@secondbrain/hiring-desk` in `app` and rebuild before enabling `desk`; the server loader otherwise reports the missing package and points to `zovo doctor`.
 
 Status: **public integration and fail-closed boot available; concrete host runtime still required**. The addon remains off by default. Enable it through `MODULES` or the vault's `addons` list. Disabled mode mounts no public or private desk routes, adds no desk navigation or timers, and requires no payment settings.
 
 Boot requires explicit `DESK_DOMAIN`, `DESK_CHAIN_ID`, `DESK_PAYMENT_INTERFACE`, `DESK_RPC_URL`, `DESK_PUBLIC_ORIGIN`, and `DESK_RUNTIME_MODULE`; ERC-20 additionally requires `DESK_USDC_ADDRESS`. See [configuration](configuration.md#hiring-desk-production-settings). Production starts with the real server RPC reader, selected settlement adapter, `PgDeskPersistence` receipt reservation, and the host module's live Arkiv, identity, publication and bounded worker services. Any fixture adapter is rejected before listening. The native settlement interface remains available only by explicit selection. If the addon has no runtime configuration yet, the main server remains available and public Desk calls return 503; partial or invalid runtime configuration still fails startup. The public API is mounted before session auth, and `DESK_PUBLIC_ORIGIN` controls exact-origin CORS even while the runtime is unconfigured.
 
-The public API boundary is `/api/desk/public`; private operator controls remain under session-gated `/api/desk`. The browser never receives the runtime module, RPC configuration, private assignments or operator credentials. Missing live host services block production boot rather than returning empty fixture data. The runtime module contract and the unimplemented host prerequisites are documented in the [desk README](https://github.com/kon-rad/argo/blob/0c96d254d517e0203f4e98813cd95569336eb5d9/app/server/src/addons/desk/README.md#production-boot-contract).
+The public API boundary is `/api/desk/public`; private operator controls remain under session-gated `/api/desk`. The browser never receives the runtime module, RPC configuration, private assignments or operator credentials. Missing live host services block production boot rather than returning empty fixture data. The runtime module contract and the unimplemented host prerequisites are documented in the [desk README](https://github.com/kon-rad/zovo/blob/0c96d254d517e0203f4e98813cd95569336eb5d9/app/server/src/addons/desk/README.md#production-boot-contract).
 
 For activation checks, troubleshooting and rollback, use [Hiring desk rollout](deployment.md#hiring-desk-rollout).
 
@@ -66,20 +66,20 @@ A tracker of **areas** and **projects**, the two words PARA uses ([vault.md](vau
 | CLI, projects | `cli-projects` (`list --area --stage --due-before`, `add <area>/<project> --outcome`, `set`, `verify`, `archive`, `unarchive`, `report`): the way agents read and update it |
 | API | `/api/areas` (the board; `?view=index` is the list behind `/areas`), `/api/areas/report`, `/api/areas/:area` (`GET` is the area page: the row, the home note's links, style, goals and KPIs with readings, the roadmap, 14 days of history; `PATCH` sets fields), `/api/areas/:area/projects`, `GET /api/areas/:area/context` (the context pack, `?project=`), `POST /api/areas/:area/kpis` (one KPI reading: `{ key, value, at?, note? }`), `/api/projects` (across areas; `?area=`, `?stage=`, `?due_before=`, `?archived=1`), `/api/projects/:area/:project` (`GET` is the project page; `PATCH` sets fields), `.../verifications`, `.../archive`, `.../unarchive` |
 | Kiosk feed | `GET /api/feed/projects` with `PROJECTS_FEED_TOKEN` (read-only). Its path and keys are the ones a kiosk already reads: `projects` lists the areas |
-| Report | `cli-areas render` writes a markdown report to `projects.reportFile` |
-| Project folders | `cli-projects add` creates `<area home>/projects/<project>/README.md` when the area has a home (`cli-areas set <area> --home <path>`), and never overwrites one |
-| Archive | `cli-areas archive <area>`, `cli-projects archive <area>/<project>`: hidden from active views, nothing deleted; `--archived` lists them; `archive --purge --yes` deletes for good |
+| Report | `zovo areas render` writes a markdown report to `projects.reportFile` |
+| Project folders | `zovo projects add` creates `<area home>/projects/<project>/README.md` when the area has a home (`zovo areas set <area> --home <path>`), and never overwrites one |
+| Archive | `zovo areas archive <area>`, `zovo projects archive <area>/<project>`: hidden from active views, nothing deleted; `--archived` lists them; `archive --purge --yes` deletes for good |
 | Settings | `goalsFile` in `secondbrain.json` (goals table), `projects.reportFile`, `areas.reviewDir` |
 | Timers (server) | `projects-render` (hourly), `areas-review` (Sunday 20:00 in the vault's `timezone`) |
 | Skill | `company-report` |
 | Change history | `tracker_events`: every change to an area or a project, frontmatter changes of home notes, KPI readings (below) |
-| KPIs | `cli-areas record <area> <kpi> <value> [--at D] [--note "why"]`; the keys are the `kpis:` frontmatter of the area's home note |
-| Context pack | `cli-areas show <area> [--project P] [--format text\|json]`: what an agent reads before it works on an area (below) |
-| Weekly review | `cli-areas review [--week YYYY-Www]` writes `<areas.reviewDir>/<week>.md` (below) |
+| KPIs | `zovo areas record <area> <kpi> <value> [--at D] [--note "why"]`; the keys are the `kpis:` frontmatter of the area's home note |
+| Context pack | `zovo areas show <area> [--project P] [--format text\|json]`: what an agent reads before it works on an area (below) |
+| Weekly review | `zovo areas review [--week YYYY-Www]` writes `<areas.reviewDir>/<week>.md` (below) |
 
 ### Context pack
 
-`cli-areas show <area>` prints what an agent with a ticket on an area needs before it starts, and `GET /api/areas/:area/context` returns the same thing as JSON (`--format json` on the CLI).
+`zovo areas show <area>` prints what an agent with a ticket on an area needs before it starts, and `GET /api/areas/:area/context` returns the same thing as JSON (`--format json` on the CLI).
 
 | Section | From |
 |---|---|
@@ -95,7 +95,7 @@ The pack names paths and never inlines a file, so an agent opens only what its t
 
 ### Weekly review
 
-`cli-areas review` writes one markdown file per ISO week, `<areas.reviewDir>/2026-W46.md` (default folder `Areas/weekly-review`). The week runs Monday to Sunday in the vault's [`timezone`](timezone.md) (UTC when unset). `--week 2026-W46` picks a week; `--week ending` is the week that is ending or just ended, which is what the timer asks for.
+`zovo areas review` writes one markdown file per ISO week, `<areas.reviewDir>/2026-W46.md` (default folder `Areas/weekly-review`). The week runs Monday to Sunday in the vault's [`timezone`](timezone.md) (UTC when unset). `--week 2026-W46` picks a week; `--week ending` is the week that is ending or just ended, which is what the timer asks for.
 
 For each area where something happened:
 
@@ -113,7 +113,7 @@ Active areas where nothing happened are one `Quiet:` line. Cards finished that n
 
 The generated part sits between `<!-- review:start -->` and `<!-- review:end -->`. A new file gets a title and an empty `## Reflection` section above the block, which is yours. A re-run rewrites the block and nothing else: every character outside the markers is kept, and a file whose block would not change is not written at all. If you wrote the file before the first run, the block is added at its end.
 
-On a server the `secondbrain-areas-review` timer runs `cli-areas review --week ending` on Sunday at 20:00 in the vault's `timezone`. The zone is written into the timer when its unit is generated (`deploy.sh`, `secondbrain apply`), so after `secondbrain timezone set` the timer moves on the next deploy. A week that has passed can be written again at any time; "notes changed" is then read from the vault index as it is now, which keeps only the last change of a file.
+On a server the `secondbrain-areas-review` timer runs `zovo areas review --week ending` on Sunday at 20:00 in the vault's `timezone`. The zone is written into the timer when its unit is generated (`deploy.sh`, `zovo apply`), so after `zovo timezone set` the timer moves on the next deploy. A week that has passed can be written again at any time; "notes changed" is then read from the vault index as it is now, which keeps only the last change of a file.
 
 ### The area page
 
@@ -157,24 +157,24 @@ On a server the `secondbrain-areas-review` timer runs `cli-areas review --week e
 
 | Old | New |
 |---|---|
-| `cli-projects add-project <p>` | `cli-areas add <area>` |
-| `cli-projects remove-project <p>` | `cli-areas archive <area>` (deletes nothing; `--purge --yes` does) |
-| `cli-projects set <p>` (no slash) | `cli-areas set <area>`; `--stage` becomes `--status active\|parked` |
-| `cli-projects render`, `team`, `division`, `import` | the same verbs on `cli-areas` |
-| `cli-projects add <p>/<f> --title T` | `cli-projects add <area>/<project> --outcome O` (without `--outcome` it defaults to the title, with a warning) |
-| `--project <p> [--feature <f>]` on `cli-board`, `cli-org`, `secondbrain memory` | `--area <a> [--project <p>]` |
+| `zovo projects add-project <p>` | `zovo areas add <area>` |
+| `zovo projects remove-project <p>` | `zovo areas archive <area>` (deletes nothing; `--purge --yes` does) |
+| `zovo projects set <p>` (no slash) | `zovo areas set <area>`; `--stage` becomes `--status active\|parked` |
+| `zovo projects render`, `team`, `division`, `import` | the same verbs on `cli-areas` |
+| `zovo projects add <p>/<f> --title T` | `zovo projects add <area>/<project> --outcome O` (without `--outcome` it defaults to the title, with a warning) |
+| `--project <p> [--feature <f>]` on `cli-board`, `cli-org`, `zovo memory` | `--area <a> [--project <p>]` |
 | `GET /api/projects/report` | `GET /api/areas/report` (the old path answers 308 to it) |
 
-`cli-projects report` is not an alias: it stays for good. An import file in the old shape (`projects` with `features`) is still read.
+`zovo projects report` is not an alias: it stays for good. An import file in the old shape (`projects` with `features`) is still read.
 
 ## memory
 
-The shared memory ([memory.md](memory.md)): one table, `memory_facts`, holding one claim per row with the source that backs it. A claim with no `agent` is company-wide and any bot may recall it; a claim with an `agent` is that bot's own memory. Written by `secondbrain memory remember`, read by `secondbrain memory recall` (the facts, the bots' memory files, then the vault by keyword and vector), closed by `secondbrain memory retire` (never deleted). What finished sessions propose lands in `agent_summary_facts` first and becomes a fact only when a person approves it on `/memory`.
+The shared memory ([memory.md](memory.md)): one table, `memory_facts`, holding one claim per row with the source that backs it. A claim with no `agent` is company-wide and any bot may recall it; a claim with an `agent` is that bot's own memory. Written by `zovo memory remember`, read by `zovo memory recall` (the facts, the bots' memory files, then the vault by keyword and vector), closed by `zovo memory retire` (never deleted). What finished sessions propose lands in `agent_summary_facts` first and becomes a fact only when a person approves it on `/memory`.
 
 | | |
 |---|---|
 | Page | `/memory`: the facts with their source, the candidates waiting for a decision, the retire button |
-| CLI | `secondbrain memory` (`recall`, `remember`, `list`, `retire`, `propose`, `stats`, `capture`) |
+| CLI | `zovo memory` (`recall`, `remember`, `list`, `retire`, `propose`, `stats`, `capture`) |
 | Timer | `secondbrain-memory-capture` (every 5 minutes; the capture loop's real cadence is `memory.capture.everyMinutes`) |
 | Settings | `memory.exclude` (vault paths recall never returns) and `memory.capture` (the capture loop: on/off, cadence, which wakes, model, prompt) in `secondbrain.json` |
 | Tables | `memory_facts`, `agent_summary_facts`, `org_agent_episodes` |
@@ -184,17 +184,17 @@ The shared memory ([memory.md](memory.md)): one table, `memory_facts`, holding o
 
 A company of agents. Each agent is a row with a role, a team and who it reports to; you are the human member (`ORG_OWNER`). Agents post in channels, DM each other, ask you questions, and take cards from the board. A dispatcher watches for wakeups and starts the right agent: your own for `claude-code` and `hermes` bots, the engine's for `zen-agent` bots.
 
-A bot's `runtime` in the roster says what runs it: `claude-code` or `hermes` (your own dispatcher, as before), or `zen-agent`, which the engine's dispatcher runs itself when `ORG_DISPATCH=on` (`secondbrain dispatch tick`, a systemd timer on the server). The dispatcher claims a bot's open wakeups, finishes acknowledgements without a run, asks the classify step whether a free-text message needs the bot at all (`secondbrain classify wake-gate`), picks tool sets and a budget by wake reason, writes the wake's task and handoff files, runs `zen-agent` with `--json`, and finishes the wakeups with the run id. Roster `routines` (`{ name, at: "HH:MM", days?, task_file }`) become `routine` wakeups once per local day in `ORG_TZ`. A message of kind `ack` ("read, nothing to do") wakes nobody. The design and the phased rollout: [zen-agent.md](zen-agent.md).
+A bot's `runtime` in the roster says what runs it: `claude-code` or `hermes` (your own dispatcher, as before), or `zen-agent`, which the engine's dispatcher runs itself when `ORG_DISPATCH=on` (`zovo dispatch tick`, a systemd timer on the server). The dispatcher claims a bot's open wakeups, finishes acknowledgements without a run, asks the classify step whether a free-text message needs the bot at all (`zovo classify wake-gate`), picks tool sets and a budget by wake reason, writes the wake's task and handoff files, runs `zen-agent` with `--json`, and finishes the wakeups with the run id. Roster `routines` (`{ name, at: "HH:MM", days?, task_file }`) become `routine` wakeups once per local day in `ORG_TZ`. A message of kind `ack` ("read, nothing to do") wakes nobody. The design and the phased rollout: [zen-agent.md](zen-agent.md).
 
-Two limits keep a bot's runs from growing without bound. The session a `claude-code` bot resumes (`cli-org session`) is dropped after `ORG_SESSION_MAX_RUNS` runs, because a resumed `claude -p` re-sends the whole conversation on every turn; the `zen-agent` lane needs neither `cli-org session` nor the column behind it, since every zen-agent wake is a fresh run ([zen-agent.md](zen-agent.md#34-a-bot-wake-end-to-end)) and a bot's continuity is its memory file plus `cli-org remember`/`recall`. And a card that keeps waking its bot without finishing is held: `wake-add --reason task` waits `ORG_TASK_WAKE_BACKOFF_MINUTES` after the first run (doubling each time), and after `ORG_TASK_WAKE_RETRIES` re-wakes in 24 h it posts one `held:` status in the bot's team channel and wakes the bot for that card only on an `owner` wake. A dispatcher that runs bots without `cli-org session` and `wake-add` gets neither limit.
+Two limits keep a bot's runs from growing without bound. The session a `claude-code` bot resumes (`zovo org session`) is dropped after `ORG_SESSION_MAX_RUNS` runs, because a resumed `claude -p` re-sends the whole conversation on every turn; the `zen-agent` lane needs neither `zovo org session` nor the column behind it, since every zen-agent wake is a fresh run ([zen-agent.md](zen-agent.md#34-a-bot-wake-end-to-end)) and a bot's continuity is its memory file plus `zovo memory remember`/`recall`. And a card that keeps waking its bot without finishing is held: `wake-add --reason task` waits `ORG_TASK_WAKE_BACKOFF_MINUTES` after the first run (doubling each time), and after `ORG_TASK_WAKE_RETRIES` re-wakes in 24 h it posts one `held:` status in the bot's team channel and wakes the bot for that card only on an `owner` wake. A dispatcher that runs bots without `zovo org session` and `wake-add` gets neither limit.
 
 | | |
 |---|---|
 | Page | `/org`: channels, DMs, questions waiting on you, tasks |
-| CLI | `cli-org` (also `secondbrain org`): post, read, ask the owner, assign and complete tasks; `cli-org avatar show|generate` draws agent portraits ([org-yaml.md](org-yaml.md#avatars)) |
+| CLI | `cli-org` (also `zovo org`): post, read, ask the owner, assign and complete tasks; `zovo org avatar show|generate` draws agent portraits ([org-yaml.md](org-yaml.md#avatars)) |
 | Security | A dedicated `sb_org` database role with row-level security per agent |
-| Settings | `ORG_OWNER`, `ORG_VAULT_ASSIGNEE`, `ORG_SESSION_MAX_RUNS`, `ORG_TASK_WAKE_RETRIES`, `ORG_TASK_WAKE_BACKOFF_MINUTES`, `ORG_TZ`, `ORG_RECALL_EXCLUDE`, `ORG_RECALL_MIN_SIMILARITY` (see [Memory](memory.md)); the dispatcher's `ORG_DISPATCH`, `ORG_DISPATCH_TICK_SECONDS`, `ORG_DISPATCH_PARALLEL`, `ORG_DISPATCH_QUIET`, `ORG_DISPATCH_DAILY_TOKENS`, `ORG_ZEN_COMMAND`; the classify step's `CLASSIFY_PROVIDER`, `CLASSIFY_DAILY_TOKENS`, `TYPESAFE_API_KEY` (or `OPENROUTER_API_KEY`); `GEMINI_API_KEY` for `cli-org avatar generate`; `secondbrain.json` `classify`, `dispatch` and `org.avatars` |
-| CLI | also `secondbrain dispatch tick|routines` and `secondbrain classify <decision> --state-file f | label <id> right|wrong | recent` |
+| Settings | `ORG_OWNER`, `ORG_VAULT_ASSIGNEE`, `ORG_SESSION_MAX_RUNS`, `ORG_TASK_WAKE_RETRIES`, `ORG_TASK_WAKE_BACKOFF_MINUTES`, `ORG_TZ`, `ORG_RECALL_EXCLUDE`, `ORG_RECALL_MIN_SIMILARITY` (see [Memory](memory.md)); the dispatcher's `ORG_DISPATCH`, `ORG_DISPATCH_TICK_SECONDS`, `ORG_DISPATCH_PARALLEL`, `ORG_DISPATCH_QUIET`, `ORG_DISPATCH_DAILY_TOKENS`, `ORG_ZEN_COMMAND`; the classify step's `CLASSIFY_PROVIDER`, `CLASSIFY_DAILY_TOKENS`, `TYPESAFE_API_KEY` (or `OPENROUTER_API_KEY`); `GEMINI_API_KEY` for `zovo org avatar generate`; `secondbrain.json` `classify`, `dispatch` and `org.avatars` |
+| CLI | also `zovo dispatch tick|routines` and `zovo classify <decision> --state-file f | label <id> right|wrong | recent` |
 | Timers (server) | `dispatch` when `ORG_DISPATCH=on`; `deploy.sh` creates the role and puts `cli-org` on the PATH |
 | Skill | `org-member` |
 | Memory | An episode per finished wake (`org_agent_episodes`); durable lessons are shared claims in `memory_facts`, tagged with the bot's name when they are its own ([memory.md](memory.md)) |
@@ -203,18 +203,18 @@ Two limits keep a bot's runs from growing without bound. The session a `claude-c
 
 The kanban record in the engine ([design](board-design.md)): cards next to the tracker and the org, one write path through SQL functions that check the caller, and lanes (Hermes, a Claude Code dispatcher, zen-agent) that claim, heartbeat and finish cards. A card is `ready` at once, or `todo` while it waits for other cards; a ready card wakes its bot through the org's wakeups. Finishing a card with a verification writes the tracker's `verifications` row.
 
-Three doors, one identity: the page acts as the owner; any machine reaches the board over HTTPS with a token minted by `cli-board token create <agent> --label "<where>"`, which names one roster member and is revocable from `/org` or the CLI; a process on the server uses `cli-board` as the `sb_org` role. A claimed card has a lease (`BOARD_LEASE_MINUTES`); the `board-reclaim` timer takes back runs that stopped heartbeating.
+Three doors, one identity: the page acts as the owner; any machine reaches the board over HTTPS with a token minted by `zovo board token create <agent> --label "<where>"`, which names one roster member and is revocable from `/org` or the CLI; a process on the server uses `cli-board` as the `sb_org` role. A claimed card has a lease (`BOARD_LEASE_MINUTES`); the `board-reclaim` timer takes back runs that stopped heartbeating.
 
 | | |
 |---|---|
 | Page | `/board`: columns, filters by board, project, assignee and kind, the card with its contract, comments, dependencies and runs; live over SSE |
-| CLI | `cli-board` (also `secondbrain board`): list, show, create, comment, assign, move, link, claim, heartbeat, finish, flags, watch, token, import |
+| CLI | `cli-board` (also `zovo board`): list, show, create, comment, assign, move, link, claim, heartbeat, finish, flags, watch, token, import |
 | Security | The same `sb_org` role and row-level security as the org; team boards are visible to the team and the owner |
 | Settings | `BOARD_LEASE_MINUTES` (server); `BOARD_URL`, `BOARD_TOKEN` (any other machine) |
 | Timers (server) | `board-reclaim` (every 5 minutes); `deploy.sh` puts `cli-board` on the PATH |
 | Skill | `org-member` |
 
-Moving from the Hermes board (done; kept for anyone with an old export): `cli-board import <file.json>` is a legacy migration tool that upserts cards from a saved `hermes kanban list --json` export (`--check` reports drift without writing). The engine never calls `hermes` and no longer mirrors cards into it.
+Moving from the Hermes board (done; kept for anyone with an old export): `zovo board import <file.json>` is a legacy migration tool that upserts cards from a saved `hermes kanban list --json` export (`--check` reports drift without writing). The engine never calls `hermes` and no longer mirrors cards into it.
 
 ## agents
 
@@ -226,7 +226,7 @@ The Chat tab has a harness switch. **Claude Code** chats go through the agent-hu
 |---|---|
 | Pages | `/agents` (board, chats, history), `/cron` |
 | Settings | `AGENT_HUB_URL`, `AGENT_HUB_TOKEN`, `ZEN_AGENT_URL`, `ZEN_AGENT_TOKEN`, `HERMES_HOME` |
-| CLI | `secondbrain agents-sync` |
+| CLI | `zovo agents-sync` |
 | Timers (server) | `agents-sync` |
 
 Without an agent-hub or a `zen-agent serve`, the live tabs say so and the rest still works.
@@ -239,7 +239,7 @@ A ledger of Claude Code, Codex, zen-agent and Hermes usage: tokens per run, whic
 |---|---|
 | Page | `/usage`, with filters in the URL |
 | Settings | `usage.subscriptions`, `usage.credits` and `usage.sections` in `secondbrain.json`; [provider configuration](configuration.md#usage-page-providers-and-sections) |
-| CLI | `secondbrain usage-sync`, `usage-push`, `usage-backfill`, `session-restart`, `credits`, `ingest-device`, `ledger` |
+| CLI | `zovo usage-sync`, `usage-push`, `usage-backfill`, `session-restart`, `credits`, `ingest-device`, `ledger` |
 | Timers (server) | `usage-sync`, `credits-sync`, and the usage importer |
 | Summaries | The Summaries tab, `summarize` and the summarize timer are the `summaries` module ([summaries.md](summaries.md)) |
 
@@ -252,9 +252,9 @@ A ledger of Claude Code, Codex, zen-agent and Hermes usage: tokens per run, whic
 | Hermes | the first user message opens with the compiled persona; a cron session never counts |
 | zen-agent | the trace's `persona`, when no dispatcher labelled the run |
 
-A subagent (and a Hermes compression continuation) takes its parent's bot. Nothing is guessed from a folder name or a title; a session with none of these stays unattributed. Owner chats appear in the agent filter, the sessions list and the by-bot totals; the wake panel (`/org-wakes`), the wake counts and the bots' daily token cap (`ORG_DISPATCH_DAILY_TOKENS`) count dispatcher wakes only. A zen-agent trace with no dispatcher labels is a chat: its run carries no agent, and when it comes from a laptop the server stores no run for it. `usage-push` sends a laptop's zen-agent traces (`ZEN_SESSIONS_DIR`, gitignored in a vault, so this is the only way they reach the server), each one whole when it changes, with the same cursor rules as Codex. For sessions imported before this, run `secondbrain usage-backfill --bots` once on the server; it is safe to run again.
+A subagent (and a Hermes compression continuation) takes its parent's bot. Nothing is guessed from a folder name or a title; a session with none of these stays unattributed. Owner chats appear in the agent filter, the sessions list and the by-bot totals; the wake panel (`/org-wakes`), the wake counts and the bots' daily token cap (`ORG_DISPATCH_DAILY_TOKENS`) count dispatcher wakes only. A zen-agent trace with no dispatcher labels is a chat: its run carries no agent, and when it comes from a laptop the server stores no run for it. `usage-push` sends a laptop's zen-agent traces (`ZEN_SESSIONS_DIR`, gitignored in a vault, so this is the only way they reach the server), each one whole when it changes, with the same cursor rules as Codex. For sessions imported before this, run `zovo usage-backfill --bots` once on the server; it is safe to run again.
 
-**Restart an archived session.** Open any session under `/usage?view=sessions`, choose a harness, provider, model and optional roster persona, then copy the generated `secondbrain session-restart` command to the machine where the new session should run. The CLI asks for a new request, reads the stored conversation, starts a new local process, and leaves the source untouched. For example: `secondbrain session-restart laptop old-id --source codex --harness zen-agent --provider openrouter --model example/model --persona builder`. A named persona is read from that machine's vault roster. Claude Code accepts Anthropic models only; Codex needs the selected `model_provider` configured; Hermes and zen-agent need their selected provider configured. A restart carries user and assistant text plus historical tool records; thinking and system messages are excluded. Native tool state and the original harness's session ID cannot be transferred. Sessions with no archived text or more than 50,000 records or 2 million characters return an explicit error. The destination model must have enough context for the assembled prompt.
+**Restart an archived session.** Open any session under `/usage?view=sessions`, choose a harness, provider, model and optional roster persona, then copy the generated `zovo session-restart` command to the machine where the new session should run. The CLI asks for a new request, reads the stored conversation, starts a new local process, and leaves the source untouched. For example: `zovo session-restart laptop old-id --source codex --harness zen-agent --provider openrouter --model example/model --persona builder`. A named persona is read from that machine's vault roster. Claude Code accepts Anthropic models only; Codex needs the selected `model_provider` configured; Hermes and zen-agent need their selected provider configured. A restart carries user and assistant text plus historical tool records; thinking and system messages are excluded. Native tool state and the original harness's session ID cannot be transferred. Sessions with no archived text or more than 50,000 records or 2 million characters return an explicit error. The destination model must have enough context for the assembled prompt.
 
 **Sessions list.** Sessions is the first tab and the default when available; an explicit `view` URL value still selects its bookmarked tab. Date and time filters use the configured timezone and are saved as ISO instants in `sessionFrom` and `sessionTo`, so ledger bucket links remain reusable. The list shows 50 rows per page with previous/next controls and the matching range and total. Facet dropdowns include all available values, and session filters remain in `s_*` URL parameters. Reset filters clears the session filters and session date range but leaves the selected Usage view and other URL settings intact.
 
@@ -271,13 +271,13 @@ A 3D graph of the vault: notes, projects, divisions and goals, drawn from wikili
 | | |
 |---|---|
 | Page | `/map` |
-| CLI | `secondbrain map-build`, `secondbrain metrics`, `secondbrain backlinks` |
+| CLI | `zovo map-build`, `zovo metrics`, `zovo backlinks` |
 | Settings | `map.divisionFolders`, `map.missionFolders`, `metrics[]`, `socialMetrics`, `goalsFile`, `missionFile` in `secondbrain.json`; `YOUTUBE_API_KEY`, `SOCIAL_TOKEN_ENC_KEY` for social metrics |
 | Timers (server) | `map-build` (hourly), `metrics` (daily), `metrics-checkpoints` (hourly: per-post readings at 24 h, 72 h and 7 d) |
 
-The daily `metrics` run also collects **social metrics** when `socialMetrics` lists accounts: follower counts and per-post views, likes and comments for YouTube, Instagram and X, plus LinkedIn numbers entered by hand, with `secondbrain metrics social` for the weekly report. See [social-metrics.md](social-metrics.md).
+The daily `metrics` run also collects **social metrics** when `socialMetrics` lists accounts: follower counts and per-post views, likes and comments for YouTube, Instagram and X, plus LinkedIn numbers entered by hand, with `zovo metrics social` for the weekly report. See [social-metrics.md](social-metrics.md).
 
-`secondbrain backlinks` writes a "related" block at the end of notes from their links. It is a dry run unless you pass `--write`.
+`zovo backlinks` writes a "related" block at the end of notes from their links. It is a dry run unless you pass `--write`.
 
 ## tv
 
@@ -314,7 +314,7 @@ Usage for models you run yourself. A home model host (for example a Mac running 
 |---|---|
 | Settings | `LOCAL_AI_EXPORT_URL` (the gateway's web base URL), `LOCAL_AI_HOST` (a `usage_hosts` slug; register it first) |
 | API | `/api/local-ai/summary`, `/api/local-ai/runs`, `/api/local-ai/runs/:host/:id` (one call with its texts) |
-| CLI | `secondbrain local-ai-pull` (the server's timer runs it) |
+| CLI | `zovo local-ai-pull` (the server's timer runs it) |
 | Timers (server) | `local-ai-pull` every 5 minutes |
 | Privacy | The full prompt and response text is copied to the server. Caller IP, PID and command line stay on the host |
 
@@ -327,7 +327,7 @@ Stores data from a wearable ring that a separate client pushes in, next to your 
 | | |
 |---|---|
 | Page | `/ring` |
-| CLI | `secondbrain ring-pull` (mirror a server's ring tables) |
+| CLI | `zovo ring-pull` (mirror a server's ring tables) |
 | Settings | `RING_PULL_SSH_HOST`, `RING_PULL_DB` |
 
 ## fund
@@ -345,9 +345,9 @@ Balances (ETH, USDC and any token in `config.json`) are read from the chain; a f
 
 ## social
 
-Publishes queued posts, with images or a video, on a schedule. LinkedIn goes out through your own LinkedIn account (self-service "Share on LinkedIn" permission, no app review). Instagram, YouTube Shorts and X go out through your [Buffer](https://buffer.com) account: one personal API key reaches every channel you connected there, so there is no app to register with Meta, Google or X. No web page yet: queue with `cli-social queue` or `POST /api/social/posts`; a compose UI is a planned follow-up.
+Publishes queued posts, with images or a video, on a schedule. LinkedIn goes out through your own LinkedIn account (self-service "Share on LinkedIn" permission, no app review). Instagram, YouTube Shorts and X go out through your [Buffer](https://buffer.com) account: one personal API key reaches every channel you connected there, so there is no app to register with Meta, Google or X. No web page yet: queue with `zovo social queue` or `POST /api/social/posts`; a compose UI is a planned follow-up.
 
-**Drafts.** `cli-social queue --draft` (or `"draft": true` on the API) stores a post that the timer never publishes. `cli-social approve <id> [--at ISO]` (or `POST /api/social/posts/:id/approve`) queues it. This is how an agent proposes a post and the owner says yes; a post queued without `--draft` goes out at its time.
+**Drafts.** `zovo social queue --draft` (or `"draft": true` on the API) stores a post that the timer never publishes. `zovo social approve <id> [--at ISO]` (or `POST /api/social/posts/:id/approve`) queues it. This is how an agent proposes a post and the owner says yes; a post queued without `--draft` goes out at its time.
 
 **Media.** Images (JPEG, PNG or GIF, up to 5 MB each, 4 per post, alt text required) or one video (MP4 or MOV, up to 200 MB, no alt text) are stored as bytes in `social_post_media`, so a post can be queued from any machine that reaches the database and the server's timer always has the file. A video's bytes are dropped once the post is out. LinkedIn takes images only: each goes through LinkedIn's Images API, then the post refers to the image URNs. Buffer has no upload, so for a relayed post the timer gives each file an unguessable token and Buffer fetches it from `GET /api/social/media/<token>/<filename>` (no session; served only while that post is publishing or uncertain, with byte ranges). `SOCIAL_MEDIA_BASE_URL` must therefore be reachable from the internet.
 
@@ -362,7 +362,7 @@ Publishes queued posts, with images or a video, on a schedule. LinkedIn goes out
 
 The video size and length checks need `ffprobe` on the queueing machine; without it they are skipped with a note.
 
-**Idempotent queueing.** Send a stable key with a queue request (`cli-social queue --idempotency-key K --at ISO`, or `"idempotencyKey"` / an `Idempotency-Key` header on `POST /api/social/posts`) and a retried request can never queue the post twice. The key is unique in the database (`social_posts.idempotency_key`) and stored with a SHA-256 fingerprint of the exact request: account, time, body, options, each file's name, type, alt text and bytes, the draft flag, card and source. The same key with the same request returns the original post (API `200` with `"created": false`, CLI `already queued post N`); the same key with anything different is refused (API `409` with the existing `postId`, CLI exit 1). Concurrent requests with one key store one row. The CLI needs a fixed `--at` with a key, since "now" differs on every run. Requests without a key behave as before.
+**Idempotent queueing.** Send a stable key with a queue request (`zovo social queue --idempotency-key K --at ISO`, or `"idempotencyKey"` / an `Idempotency-Key` header on `POST /api/social/posts`) and a retried request can never queue the post twice. The key is unique in the database (`social_posts.idempotency_key`) and stored with a SHA-256 fingerprint of the exact request: account, time, body, options, each file's name, type, alt text and bytes, the draft flag, card and source. The same key with the same request returns the original post (API `200` with `"created": false`, CLI `already queued post N`); the same key with anything different is refused (API `409` with the existing `postId`, CLI exit 1). Concurrent requests with one key store one row. The CLI needs a fixed `--at` with a key, since "now" differs on every run. Requests without a key behave as before.
 
 **Publishing.** A run starts no new post after 40 s. Each post is claimed by one worker with a single conditional update (`FOR UPDATE SKIP LOCKED` and a claim token), so overlapping runs never take the same post. Before the provider is called, a write-ahead row in `social_post_attempts` (state `sending`) is committed, and only while the worker still holds its claim. What happens next:
 
@@ -377,7 +377,7 @@ The video size and length checks need `ffprobe` on the queueing machine; without
 
 An expired lease is not taken as proof that a paused worker cannot send, which is why only a claim with no write-ahead is requeued. If a paused call later comes back with an id, that answer is recorded and the post becomes `posted`. A post left `publishing` by the code before this change (no claim token) becomes `uncertain` after the lease. Media of an `uncertain` relayed post stay fetchable, in case Buffer did accept it.
 
-**Reconciling an uncertain post.** Check the network by hand, then record what you found: `cli-social reconcile <id> --posted --remote-id ID [--url U] --note "..."`, or `--not-posted [--requeue] --note "..."` (API: `POST /api/social/posts/:id/reconcile` with `outcome`, `remoteId`, `url`, `requeue`, `note`). Every decision is stored in `social_post_reconciliations` with the note, the actor (`--actor`, else `ORG_AGENT`, else `owner`; `owner` on the API), the channel and the post's last attempt. `--requeue` is allowed only when the last attempt actually returned with an uncertain outcome. A lease-expired or legacy attempt without a completed call cannot be requeued: the original sender might still resume, and a provider lookup cannot prove otherwise. Without `--requeue`, the post is `failed`. Only an `uncertain` post can be reconciled, once. `cli-social posts --status uncertain` lists them.
+**Reconciling an uncertain post.** Check the network by hand, then record what you found: `zovo social reconcile <id> --posted --remote-id ID [--url U] --note "..."`, or `--not-posted [--requeue] --note "..."` (API: `POST /api/social/posts/:id/reconcile` with `outcome`, `remoteId`, `url`, `requeue`, `note`). Every decision is stored in `social_post_reconciliations` with the note, the actor (`--actor`, else `ORG_AGENT`, else `owner`; `owner` on the API), the channel and the post's last attempt. `--requeue` is allowed only when the last attempt actually returned with an uncertain outcome. A lease-expired or legacy attempt without a completed call cannot be requeued: the original sender might still resume, and a provider lookup cannot prove otherwise. Without `--requeue`, the post is `failed`. Only an `uncertain` post can be reconciled, once. `zovo social posts --status uncertain` lists them.
 
 The 3,000-character limit is checked on the escaped text, which uses LinkedIn's "little" text format so `( ) * _ @` and the like show as typed and `#word` stays a hashtag. A relayed post is created in Buffer with `shareNow` at its due minute (our queue keeps the schedule, so Buffer's per-channel queue cap never binds), stays `publishing` until Buffer reports it `sent`, and then records the network's URL. A Buffer error, or no confirmation within 24 hours, marks it `failed` (never retried, since Buffer has it) and pings Telegram. Buffer's free plan allows 3,000 API requests a month; each post costs one create and a status check per minute until it is out.
 
@@ -392,7 +392,7 @@ A standard LinkedIn app gets a 60-day access token and **no refresh token** (Lin
 | Design | `Projects/secondbrain-app/social-linkedin-plan.md` and `social-buffer-plan.md` in the vault |
 | OAuth callback | Served before the login check (the session cookie is SameSite=Strict, so LinkedIn's redirect arrives without it); the one-time `state` from a logged-in `/connect` guards it |
 
-**Setting up Buffer.** Connect each account in Buffer once (the free plan has 3 channels and a lifetime limit on new connections, so don't connect test accounts). Instagram must be a Business or Creator account for automatic publishing. Put `BUFFER_API_KEY` in the server's env, then run `cli-social connect-buffer`: it adds one account per Instagram, YouTube and X channel and skips the rest. **Swapping a channel** (say, Shorts to another YouTube channel): disconnect the old one in Buffer, connect the new one, then run `connect-buffer` again. The old account is marked disconnected here, and the command names any drafts or queued posts still on it. Re-point those with `cli-social move <ids> --account youtube`; their time, text and video stay. Until then they fail when they come due.
+**Setting up Buffer.** Connect each account in Buffer once (the free plan has 3 channels and a lifetime limit on new connections, so don't connect test accounts). Instagram must be a Business or Creator account for automatic publishing. Put `BUFFER_API_KEY` in the server's env, then run `zovo social connect-buffer`: it adds one account per Instagram, YouTube and X channel and skips the rest. **Swapping a channel** (say, Shorts to another YouTube channel): disconnect the old one in Buffer, connect the new one, then run `connect-buffer` again. The old account is marked disconnected here, and the command names any drafts or queued posts still on it. Re-point those with `zovo social move <ids> --account youtube`; their time, text and video stay. Until then they fail when they come due.
 
 Instagram metrics can also use the social addon's authenticated [Unified Login connect page](social-metrics.md#unified-login) at `/socials/ig/auth`. It is experimental, accepts only verified expiring Facebook USER tokens for Page-linked assets, and requires private Facebook env configuration. The existing map timer collects its typed credentials; publishing providers are independent.
 
@@ -402,7 +402,7 @@ Instagram metrics can also use the social addon's authenticated [Unified Login c
 
 ## Adding a module
 
-A new optional feature is a new module, off by default. The checklist is in [`CONTRIBUTING.md`](https://github.com/kon-rad/argo/blob/main/CONTRIBUTING.md#adding-a-module).
+A new optional feature is a new module, off by default. The checklist is in [`CONTRIBUTING.md`](https://github.com/kon-rad/zovo/blob/main/CONTRIBUTING.md#adding-a-module).
 
 ## chat
 
@@ -422,7 +422,7 @@ Semantic search is not required: without an embeddings provider the chat retriev
 
 ## garden
 
-`MODULES=garden`. A nightly command, `secondbrain garden`, that treats every top-level folder under `Projects/`, `Areas/` and `Research/` as a shelf with a small frontmatter header, archives project shelves that are done or untouched for 90 days, proposes stale areas, normalises folder names, regenerates a wiki block in each shelf note and a catalog, and writes a report. Shadow mode by default; the timer moves nothing until `garden.apply` is true. Design, modes, caps and how to revert a night: [garden.md](garden.md).
+`MODULES=garden`. A nightly command, `zovo garden`, that treats every top-level folder under `Projects/`, `Areas/` and `Research/` as a shelf with a small frontmatter header, archives project shelves that are done or untouched for 90 days, proposes stale areas, normalises folder names, regenerates a wiki block in each shelf note and a catalog, and writes a report. Shadow mode by default; the timer moves nothing until `garden.apply` is true. Design, modes, caps and how to revert a night: [garden.md](garden.md).
 
 ### Native Codex conversation usage
 
@@ -483,7 +483,7 @@ Redaction runs before transcript content leaves the host and again in archive
 storage. It covers recognized tokens, credential assignments and connection
 passwords, including truncated errors; it is not a guarantee against arbitrary
 secrets embedded in prose. The collector never reads `.env` or authentication
-files. Server-local `secondbrain usage-sync` also discovers the same Codex home.
+files. Server-local `zovo usage-sync` also discovers the same Codex home.
 
 The Running now tab lists all machines with observations in the last three minutes. The collector and server importer run every 60 seconds. Installing the collector preserves and wraps an existing Claude command status line to record quota observations; disable restores it if it has not been edited since. Unchanged quota readings refresh at least once per minute while Claude emits status updates.
 
@@ -496,8 +496,8 @@ channel stay separate. Ticket cells link only verified associations; missing pro
 evidence is reported explicitly. A scoped historical replay defaults to dry-run:
 
 ```bash
-secondbrain usage-backfill --provenance --sessions=101,102
-secondbrain usage-backfill --provenance --sessions=101,102 --apply
+zovo usage-backfill --provenance --sessions=101,102
+zovo usage-backfill --provenance --sessions=101,102 --apply
 ```
 
 The replay writes only task associations. It never creates wakes or rewrites messages,

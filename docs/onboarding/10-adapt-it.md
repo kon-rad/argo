@@ -33,9 +33,9 @@ You run coding agents in a repository and want them safer and more accountable, 
 **Steps:**
 
 1. Copy `harness/hooks/guard.py`, `devlog_gate.py` and their tests into your repo (MIT). Copy `harness/claude/settings.json` to `.claude/settings.json` and fix the paths. Hermes: the block in `harness/hermes-hooks.example.yaml`. Anything else: [Connect another harness](05-other-harnesses.md).
-2. Write an `AGENTS.md` and make `CLAUDE.md` one line, `@AGENTS.md`. If several repos share rules, keep the base in one place and compile it the way `secondbrain-vault rules` does: base plus a local file, with a `--check` in CI so nobody hand-edits the output.
+2. Write an `AGENTS.md` and make `CLAUDE.md` one line, `@AGENTS.md`. If several repos share rules, keep the base in one place and compile it the way `zovo vault rules` does: base plus a local file, with a `--check` in CI so nobody hand-edits the output.
 3. Add a `.agents/guard.local.json` with the folders that are off limits in this repo: generated code, fixtures, a sibling checkout.
-4. Put the "Context budget" and "Long tasks: completion contracts" sections of [`AGENTS.base.md`](https://github.com/kon-rad/argo/blob/main/vault-template/AGENTS.base.md) in your rules as they are. They are the two sections with the best ratio of words to saved money.
+4. Put the "Context budget" and "Long tasks: completion contracts" sections of [`AGENTS.base.md`](https://github.com/kon-rad/zovo/blob/main/vault-template/AGENTS.base.md) in your rules as they are. They are the two sections with the best ratio of words to saved money.
 5. Decide where dev logs live (`docs/dev-log/` is fine) and tell the gate with `devlog.roots`.
 
 What you will notice: force pushes and secret reads stop; "done" starts to come with a written record you can read on Monday; headless runs get cheaper.
@@ -52,7 +52,7 @@ You are a solo founder or a small company and you want a staff of agents that re
 
 1. One vault per company, private, with `Areas/` for the standing functions (finance, customers, product) and `Projects/` for the work with an end date. Agents and people share it.
 2. Put it on a server ([Connect servers and computers](06-connect-machines.md)) so it works from a phone and runs while laptops sleep. The login is built in and cannot be turned off.
-3. Turn on `projects`. Make the rule: a project is `live` when its verification is recorded, by whoever did it. The report `cli-areas render` writes is your weekly status, searchable.
+3. Turn on `projects`. Make the rule: a project is `live` when its verification is recorded, by whoever did it. The report `zovo areas render` writes is your weekly status, searchable.
 4. Turn on `org`. Name your agents by role (research, engineering, finance, chief of staff), give each a team and a lead, and write the dispatcher ([Orchestrate agents](09-orchestrate-agents.md#layer-3-a-company-of-agents-the-org-module)). Questions agents cannot answer land in one place, waiting on you.
 5. Turn on `usage` and install the ledger on every machine that runs agents. The first month's table will change which jobs you keep.
 6. Secrets by role: the agents' machines hold the keys the agents need, under their own Unix user. Signing keys, banking and anything that moves money stay on a device agents do not run on. The `fund` module is an example of that split: it reads a fund's state and never signs.
@@ -89,4 +89,4 @@ You are building a product that includes agents, memory or a knowledge base for 
 - **Running every module.** Each one is a surface, a timer and a thing to understand. Turn one on when you can say what it is for.
 - **Editing the engine in place.** Your vault pins it. Changes go to a worktree and a pull request, and your pin moves when they merge. [vault.md](../vault.md#changing-the-engine-from-inside-your-vault) shows the two commands.
 
-That is the end of the onboarding. The reference docs start at [the documentation index](../README.md), and [CONTRIBUTING.md](https://github.com/kon-rad/argo/blob/main/CONTRIBUTING.md) is where to go when you want to send a change back.
+That is the end of the onboarding. The reference docs start at [the documentation index](../README.md), and [CONTRIBUTING.md](https://github.com/kon-rad/zovo/blob/main/CONTRIBUTING.md) is where to go when you want to send a change back.

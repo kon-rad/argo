@@ -29,7 +29,7 @@ AI coding agents are welcome contributors. They follow [AGENTS.md](AGENTS.md), w
 You need git, Node.js 22+, Python 3.9+ (3.11+ recommended), and PostgreSQL 15+ with pgvector built for that Postgres. [docs/onboarding/02-set-up-your-vault.md](docs/onboarding/02-set-up-your-vault.md#step-1-install-the-prerequisites) has install steps for macOS and Ubuntu.
 
 ```bash
-git clone https://github.com/kon-rad/argo.git
+git clone https://github.com/kon-rad/zovo.git
 cd secondbrain/app
 npm ci
 npm run build
@@ -45,8 +45,8 @@ The app tests run against a **real** Postgres: they connect with the standard `P
 To work against a vault, make a throwaway one. Don't develop against your real vault:
 
 ```bash
-bin/secondbrain-vault init /tmp/dev-vault
-VAULT_ROOT=/tmp/dev-vault app/bin/secondbrain dev    # server + web UI in watch mode
+app/bin/zovo init /tmp/dev-vault
+VAULT_ROOT=/tmp/dev-vault app/bin/zovo dev    # server + web UI in watch mode
 ```
 
 Put a few fake notes in it. If you want a realistic shape, write fake notes in that shape; never copy real ones.
@@ -60,7 +60,7 @@ Put a few fake notes in it. If you want a realistic shape, write fake notes in t
 | `app/db/migrations/` | Schema, forward-only | SQL (node-pg-migrate) |
 | `app/deploy/` | `deploy.sh`, systemd units, Caddy template, server env example | Bash |
 | `zen-agent/` | Standalone agent runtime on the pi agent core; own `package.json`, tests (`node --test`) and README | TypeScript (ESM, strict) |
-| `app/bin/secondbrain` | The launcher CLI | Bash |
+| `app/bin/zovo` | The launcher CLI | Bash |
 | `harness/hooks/` | `guard.py`, `devlog_gate.py` and their tests | Python, stdlib only |
 | `harness/claude/` | Claude Code settings and agents copied into new vaults | JSON, markdown |
 | `tools/sbvault.py`, `bin/secondbrain-vault` | `init`, `rules`, `link-skills` | Python, stdlib only |
@@ -100,7 +100,7 @@ Use example values in docs and tests: `brain.example.com`, `my-server`, `/srv/va
 ## Making a change
 
 1. **Branch from `main`:** `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `skill/<name>`. Never commit to `main`.
-2. **Working from inside a vault?** Don't edit the pinned `.secondbrain/` checkout. Make a worktree: `git -C .secondbrain worktree add ../secondbrain-<slug> -b feat/<slug> origin/main`.
+2. **Working from inside a vault?** Don't edit the pinned `.zovo/` checkout. Make a worktree: `git -C .zovo worktree add ../secondbrain-<slug> -b feat/<slug> origin/main`.
 3. **Write the test first** for any behaviour change. Bug fixes come with a test that fails without the fix.
 4. **Keep it small.** One PR does one thing. A refactor and a feature are two PRs.
 5. **Match the code around you:** naming, comment density, structure. Comments say *why*, not what.
@@ -155,7 +155,7 @@ A feature is wired in one place: its folder `app/server/src/features/<name>/`. `
 3. Show its nav link and routes only when it is on (`app/web/src/App.tsx` reads the module list from `/api/meta`).
 4. Tables go in a new migration. They exist whether or not the module is on.
 5. Timers: add one complete `timers` entry to the manifest; the deploy generator renders and installs both unit halves only when the module is on.
-6. A CLI: add a subcommand to `app/bin/secondbrain` and an entry point in `app/server/src/cli-<name>.ts`.
+6. A CLI: route the command through `app/bin/zovo` and `app/bin/secondbrain` and an entry point in `app/server/src/cli-<name>.ts`.
 7. Tests: the module on, and the module off (routes return 404, nothing in the nav).
 8. Docs: a section in [docs/modules.md](docs/modules.md), its settings in [docs/configuration.md](docs/configuration.md), and a row in the module tables of `README.md` and `app/README.md`.
 
@@ -188,7 +188,7 @@ description: One or two sentences: what it does and when an agent should use it,
 - Every new rule gets tests in `harness/hooks/test_guard.py` or `test_devlog_gate.py`: one call it blocks, and the nearest harmless call it must not block.
 - Built-in rules apply to every vault, so they must be things nobody wants (reading secrets, force pushes). Anything owner-specific belongs in a vault's `guard.local.json` instead.
 - Keep both output formats working: Claude Code (exit 2, reason on stderr) and Hermes (`{"decision": "block", ...}` on stdout).
-- Changes to the shared agent rules go in `vault-template/AGENTS.base.md`. Vaults pick them up with `secondbrain-vault rules`.
+- Changes to the shared agent rules go in `vault-template/AGENTS.base.md`. Vaults pick them up with `zovo vault rules`.
 
 ### An add-on
 
@@ -204,7 +204,7 @@ An add-on runs outside the app (a device, a separate service). It lives in `addo
 | The guard, the gate, or agent wiring | [docs/agent-harness.md](docs/agent-harness.md) |
 | `deploy.sh` or server units | [docs/deployment.md](docs/deployment.md) |
 | The template or `secondbrain-vault` | [docs/vault.md](docs/vault.md) |
-| Vault sync (`secondbrain-vault sync`) | [docs/sync.md](docs/sync.md) |
+| Vault sync (`zovo vault sync`) | [docs/sync.md](docs/sync.md) |
 | How the parts fit together | [docs/architecture.md](docs/architecture.md) |
 
 Write plainly, use tables for options and settings, use example values (never real ones), and make every command copy-pasteable.

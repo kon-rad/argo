@@ -44,7 +44,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$HERE/.." && pwd)"
 ENGINE_ROOT="$(cd "$APP_ROOT/.." && pwd)"
-if [[ "$(basename "$ENGINE_ROOT")" == ".secondbrain" ]]; then VAULT_ROOT_LOCAL="$(dirname "$ENGINE_ROOT")"; else VAULT_ROOT_LOCAL="$ENGINE_ROOT"; fi
+if [[ "$(basename "$ENGINE_ROOT")" == ".secondbrain" || "$(basename "$ENGINE_ROOT")" == ".zovo" ]]; then VAULT_ROOT_LOCAL="$(dirname "$ENGINE_ROOT")"; else VAULT_ROOT_LOCAL="$ENGINE_ROOT"; fi
 VAULT_ROOT_LOCAL="${VAULT_ROOT:-$VAULT_ROOT_LOCAL}"
 # The commit this deploy is shipping, written into the app's build-info file so
 # the running app can say which version is live. A caller that already knows which
@@ -310,7 +310,8 @@ grep -qxF '.*.sb-*.tmp' "$VAULT/.git/info/exclude" 2>/dev/null \
 # and the agents module's Claude Code chat still works without it.
 ZEN_BUILT=0
 if has agents; then
-  ZEN_SRC="$VAULT/.secondbrain/zen-agent"
+  ZEN_SRC="$VAULT/.zovo/zen-agent"
+  [ -d "$ZEN_SRC" ] || ZEN_SRC="$VAULT/.secondbrain/zen-agent"
   if [ -d "$ZEN_SRC" ]; then
     ZEN_DIR="$APP_HOME/zen-agent"
     install -d -o "$APP_USER" -g "$APP_USER" "$ZEN_DIR"

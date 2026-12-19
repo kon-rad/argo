@@ -19,7 +19,7 @@
     "log": "~/.cache/agent-guard.log",
     "hooks": {
       "preToolUse": [],
-      "stop": ["python3 .secondbrain/harness/hooks/devlog_gate.py"]
+      "stop": ["python3 .zovo/harness/hooks/devlog_gate.py"]
     }
   },
   "shell": { "timeoutS": 120, "maxOutput": 12000 },

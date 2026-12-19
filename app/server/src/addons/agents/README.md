@@ -7,9 +7,9 @@ List it in the vault's `secondbrain.json` `addons` (or `MODULES` in `.env`) to t
 | | |
 |---|---|
 | Module | `agents` |
-| CLI | `secondbrain agents-sync` |
+| CLI | `zovo agents-sync` |
 | Timers (server) | `secondbrain-agents-sync` |
 | Env | `AGENT_HUB_URL`, `AGENT_HUB_TOKEN`, `ZEN_AGENT_URL`, `ZEN_AGENT_TOKEN`, `HERMES_HOME`, `AGENTS_SYNC_HOST` |
 | Docs | `docs/modules.md#agents` |
 
-The manifest beside this file (`manifest.ts`) is the one place the addon is wired: its CLI, timers, wrappers, env and doc page. `deploy.sh`, `secondbrain features`, `doctor` and `secondbrain plan|apply` all read it. See `docs/addons.md`.
+The manifest beside this file (`manifest.ts`) is the one place the addon is wired: its CLI, timers, wrappers, env and doc page. `deploy.sh`, `zovo features`, `doctor` and `zovo plan|apply` all read it. See `docs/addons.md`.

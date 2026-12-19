@@ -1,7 +1,7 @@
 #!/bin/sh
 # Argo / Second Brain: install the prerequisites, then print how to make a vault.
 #
-#   curl -fsSL https://kon-rad.github.io/argo/install.sh | sh
+#   curl -fsSL https://kon-rad.github.io/zovo/install.sh | sh
 #
 # Everything this script installs is a normal system package via Homebrew (macOS)
 # or apt (Debian/Ubuntu): git, Node 22+, Python 3.9+ and PostgreSQL 15+ with
@@ -97,21 +97,21 @@ cat <<'NEXT'
 Next, make your vault (your notes stay yours; this only creates empty PARA folders):
 
   mkdir my-vault && cd my-vault && git init
-  git submodule add https://github.com/kon-rad/argo.git .secondbrain
-  .secondbrain/bin/secondbrain-vault init .
+  git submodule add https://github.com/kon-rad/zovo.git .zovo
+  .zovo/app/bin/zovo init .
   cp .env.example .env
   git add -A && git commit -m "new vault"
-  .secondbrain/app/bin/zovo start         # installs, migrates, builds and starts
+  .zovo/app/bin/zovo start         # installs, migrates, builds and starts
 
 Optional: put zovo on your PATH from the vault directory:
   mkdir -p "$HOME/.local/bin"
   if [ ! -e "$HOME/.local/bin/zovo" ] && [ ! -L "$HOME/.local/bin/zovo" ]; then
-    ln -s "$(pwd -P)/.secondbrain/app/bin/zovo" "$HOME/.local/bin/zovo"
+    ln -s "$(pwd -P)/.zovo/app/bin/zovo" "$HOME/.local/bin/zovo"
   fi
   export PATH="$HOME/.local/bin:$PATH"
   zovo help
 
 Then read the two onboarding pages:
-  https://kon-rad.github.io/argo/onboarding/02-set-up-your-vault/
-  https://kon-rad.github.io/argo/onboarding/00-from-zero/
+  https://kon-rad.github.io/zovo/onboarding/02-set-up-your-vault/
+  https://kon-rad.github.io/zovo/onboarding/00-from-zero/
 NEXT

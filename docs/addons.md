@@ -16,7 +16,7 @@ Built-in add-ons ship with the engine. Enable them in the vault’s `secondbrain
 
 A **feature manifest** is an engine registration file, maintained by contributors. It describes what a feature supplies; the instance configuration selects whether an addon is enabled and provides its supported options. You do not edit engine manifests to personalize an installation.
 
-Each built-in addon is wired by an addon manifest at `app/server/src/addons/<name>/manifest.ts`, the same shape as a core feature's (`app/server/src/features/<name>/manifest.ts`): the CLI commands, the timers, the PATH wrappers, the env keys and the doc page. `secondbrain features list` prints the core features and the addons with their state; `secondbrain plan|apply` and `deploy.sh` read the same manifests for the units and the env, so an addon's timer installs only when the addon is on and off means nothing mounts, links or runs.
+Each built-in addon is wired by an addon manifest at `app/server/src/addons/<name>/manifest.ts`, the same shape as a core feature's (`app/server/src/features/<name>/manifest.ts`): the CLI commands, the timers, the PATH wrappers, the env keys and the doc page. `zovo features list` prints the core features and the addons with their state; `zovo plan|apply` and `deploy.sh` read the same manifests for the units and the env, so an addon's timer installs only when the addon is on and off means nothing mounts, links or runs.
 
 <!-- module-catalog:start -->
 
@@ -57,20 +57,20 @@ Each built-in addon is wired by an addon manifest at `app/server/src/addons/<nam
 
 These tools are installed separately. They need no entry in `addons` or `MODULES`, and server deployment does not install them.
 
-The [kiosk](https://github.com/kon-rad/argo/blob/main/addons/tv-kiosk/README.md) and [Telegram bridge](https://github.com/kon-rad/argo/blob/main/addons/telegram-bridge/README.md) run outside the app. Follow their own README setup instructions. [Agent Dock](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md) is a macOS SwiftUI app and CLI that opens an org agent in a terminal on Claude Code, Codex, Hermes or zen-agent; it reads the optional `agentDock` section of `secondbrain.json`. Its [Mac installation checklist](https://github.com/kon-rad/argo/blob/main/addons/agent-dock/README.md#optional-installation-on-a-mac) covers building on each Mac, first launch, board access, updates and removal.
+The [kiosk](https://github.com/kon-rad/zovo/blob/main/addons/tv-kiosk/README.md) and [Telegram bridge](https://github.com/kon-rad/zovo/blob/main/addons/telegram-bridge/README.md) run outside the app. Follow their own README setup instructions. [Agent Dock](https://github.com/kon-rad/zovo/blob/main/addons/agent-dock/README.md) is a macOS SwiftUI app and CLI that opens an org agent in a terminal on Claude Code, Codex, Hermes or zen-agent; it reads the optional `agentDock` section of `secondbrain.json`. Its [Mac installation checklist](https://github.com/kon-rad/zovo/blob/main/addons/agent-dock/README.md#optional-installation-on-a-mac) covers building on each Mac, first launch, board access, updates and removal.
 
 ## Pilot and proposal addons
 
-Four addons are pilots or proposals rather than shipped code. Each now has a manifest under `app/server/src/addons/<name>/` and a Status line, so it shows in `secondbrain features list`, but it is off unless your vault lists it:
+Four addons are pilots or proposals rather than shipped code. Each now has a manifest under `app/server/src/addons/<name>/` and a Status line, so it shows in `zovo features list`, but it is off unless your vault lists it:
 
 | Addon | Status | What it is |
 |---|---|---|
 | `routing` | pilot | The model-routing tier selection and the `route_decisions` / `route_outcomes` ledger, and the weekly routing report (its timer moved off the org manifest onto this one). |
-| `classify` | pilot | The wake gate (`secondbrain classify`): one calibrated decision about a state, logged to `classify_decisions`. |
-| `dispatch` | pilot | The zen-agent and Codex dispatcher (`secondbrain dispatch`), one run per bot with open wakeups. Off unless the module is on and the server sets `ORG_DISPATCH=on`. |
+| `classify` | pilot | The wake gate (`zovo classify`): one calibrated decision about a state, logged to `classify_decisions`. |
+| `dispatch` | pilot | The zen-agent and Codex dispatcher (`zovo dispatch`), one run per bot with open wakeups. Off unless the module is on and the server sets `ORG_DISPATCH=on`. |
 | `improve` | proposal | The self-improvement loop from the plan. Docs only: no code paths, no CLI, no timer. |
 
-Their **code** now lives under each addon's folder: `addons/classify/` (`org-classify.ts`, the `classify/` module and `cli.ts`), `addons/dispatch/` (`index.ts`, `store.ts` and `cli.ts`) and `addons/routing/` (`org-router.ts`). Their CLIs ride the manifest's command table (`secondbrain classify`, `secondbrain dispatch`), so the launcher dispatches them like any other feature command and `secondbrain features help` lists them; the routing subcommands stay on the core `org` command, which imports the router from `addons/routing/`.
+Their **code** now lives under each addon's folder: `addons/classify/` (`org-classify.ts`, the `classify/` module and `cli.ts`), `addons/dispatch/` (`index.ts`, `store.ts` and `cli.ts`) and `addons/routing/` (`org-router.ts`). Their CLIs ride the manifest's command table (`zovo classify`, `zovo dispatch`), so the launcher dispatches them like any other feature command and `zovo features help` lists them; the routing subcommands stay on the core `org` command, which imports the router from `addons/routing/`.
 
 ## Installing a trusted external add-on
 

@@ -1,6 +1,6 @@
 # Connect Telegram
 
-Status: **works** - the shipped `secondbrain telegram` command, the three agent integrations, and the by-hand setup.
+Status: **works** - the shipped `zovo telegram` command, the three agent integrations, and the by-hand setup.
 
 Talk to your agents from your phone. A Telegram bot is a chat that one of your agents answers: you send "research X" or "what is on the board?", the agent works in your vault under the same rules and guard as at your desk, and replies in the chat. This page creates a bot, connects it to Claude Code, Hermes or zen-agent with one command, and checks it end to end, including where the chats show up afterwards.
 
@@ -36,9 +36,9 @@ One command does the connecting, on the machine that runs the agent, as the user
 
 | Agent | Command | What you get |
 |---|---|---|
-| Claude Code | `secondbrain telegram add --agent claude-code --allow <your user id> --username <yourbot>` | Claude Code in its own tmux server under `claude-telegram.service`, a nightly `/clear` timer (19:00 UTC; `--clear-at HH:MM` changes it), a settings file that turns prompts off and denies reading secret files, and a system prompt for a phone chat |
-| Hermes | `secondbrain telegram add --agent hermes --allow <your user id>` | The token in the Hermes home's env file and the exact config lines to add; Hermes's gateway does the polling |
-| zen-agent (the cheap one) | `secondbrain telegram add --agent zen-agent --allow <your user id> --persona <name>` | The bridge's env file filled in and the [bridge add-on](https://github.com/kon-rad/argo/blob/main/addons/telegram-bridge/README.md) under `telegram-bridge.service` |
+| Claude Code | `zovo telegram add --agent claude-code --allow <your user id> --username <yourbot>` | Claude Code in its own tmux server under `claude-telegram.service`, a nightly `/clear` timer (19:00 UTC; `--clear-at HH:MM` changes it), a settings file that turns prompts off and denies reading secret files, and a system prompt for a phone chat |
+| Hermes | `zovo telegram add --agent hermes --allow <your user id>` | The token in the Hermes home's env file and the exact config lines to add; Hermes's gateway does the polling |
+| zen-agent (the cheap one) | `zovo telegram add --agent zen-agent --allow <your user id> --persona <name>` | The bridge's env file filled in and the [bridge add-on](https://github.com/kon-rad/zovo/blob/main/addons/telegram-bridge/README.md) under `telegram-bridge.service` |
 
 `--name` names the bot on `/usage` (defaults: `claude`, `hermes`, `zen`). `--allow` takes several ids with commas. Without password-less `sudo` the command still writes every file and prints the `install` and `systemctl` lines for you to run; `--no-install` does only that. Run it again to change anything: it rewrites the files in place.
 
@@ -49,7 +49,7 @@ Send the bot a message. It should answer in the chat.
 ## 4. Check it
 
 ```
-secondbrain telegram status
+zovo telegram status
 ```
 
 One line per bot: the token (valid against Telegram's `getMe`, invalid, or missing), the unit's state, whether the plugin process is up inside the session (Claude Code), how many of its chats are on `/usage` and when the last one was, and the link. It exits non-zero and says what to do when something is off, including two bots on one token. Run it from the server, where the database is; from a laptop it checks everything but the sessions.
@@ -69,9 +69,9 @@ The `getMe` line sources the token without printing it. Do not drop the `jq .ok`
 
 ## 5. Where the chats show up
 
-Every Telegram conversation is a session on the app's `/usage` page, whichever agent answered it, next to your terminal sessions: the prompts as you typed them, the agent's thinking, tool calls and replies, tokens and model. The collectors that put them there run on a server every five minutes (`secondbrain usage-sync` for Claude Code transcripts and zen-agent traces, `secondbrain agents-sync` for Hermes), so a chat appears within a few minutes.
+Every Telegram conversation is a session on the app's `/usage` page, whichever agent answered it, next to your terminal sessions: the prompts as you typed them, the agent's thinking, tool calls and replies, tokens and model. The collectors that put them there run on a server every five minutes (`zovo usage-sync` for Claude Code transcripts and zen-agent traces, `zovo agents-sync` for Hermes), so a chat appears within a few minutes.
 
-Each one carries a **channel** label, `telegram`, and the name of the bot. Filter the sessions list by `channel` (the URL keeps it: `/usage?s_channel=telegram`), or use the same filter on the token charts. `secondbrain telegram add` registers each bot in `secondbrain.json` so the label can say which one answered; this is what it writes:
+Each one carries a **channel** label, `telegram`, and the name of the bot. Filter the sessions list by `channel` (the URL keeps it: `/usage?s_channel=telegram`), or use the same filter on the token charts. `zovo telegram add` registers each bot in `secondbrain.json` so the label can say which one answered; this is what it writes:
 
 ```json
 {
@@ -87,7 +87,7 @@ Each one carries a **channel** label, `telegram`, and the name of the bot. Filte
 
 `name` is what the page shows; `agent` is which harness polls that bot. The bot on the main Hermes home has no `profile` (an explicit `"profile": "main"` also works); a named Hermes profile adds `"profile": "<name>"`. When more than one Hermes bot could be the main bot, none is guessed. The zen bridge passes its name with `BRIDGE_BOT_NAME`, which the command sets. Without this block the label is still `telegram`, just without a bot name.
 
-What the label holds, and what it does not: the channel, the bot's name and the sender's Telegram handle. Chat ids, user ids and message ids are never written into the label (the raw transcript keeps whatever the harness logged, on your own server). Sessions stored before the label existed get it with `secondbrain archive-steps --relabel`.
+What the label holds, and what it does not: the channel, the bot's name and the sender's Telegram handle. Chat ids, user ids and message ids are never written into the label (the raw transcript keeps whatever the harness logged, on your own server). Sessions stored before the label existed get it with `zovo archive-steps --relabel`.
 
 The nightly `/clear` timer starts a new Claude Code session each day; those command records are classed as session notes, not prompts, so the session's title is the first thing you actually sent.
 
@@ -95,12 +95,12 @@ The nightly `/clear` timer starts a new Claude Code session each day; those comm
 
 | To | Run |
 |---|---|
-| Allow another person | `secondbrain telegram allow add <bot> <user id>` (Hermes: edit its config and restart the gateway). Anyone on the list can run your agent, so keep it to people you would give your terminal |
-| Remove a person | `secondbrain telegram allow remove <bot> <user id>`. It refuses to leave the list empty |
-| Replace a leaked token | `/revoke` in BotFather, then `secondbrain telegram add` again with the same `--agent` and `--name`; it rewrites the token file and restarts the unit |
-| Move a bot to another agent | `secondbrain telegram remove <bot> --keep-token`, then `add` with the new `--agent`. Never run two pollers on one token |
+| Allow another person | `zovo telegram allow add <bot> <user id>` (Hermes: edit its config and restart the gateway). Anyone on the list can run your agent, so keep it to people you would give your terminal |
+| Remove a person | `zovo telegram allow remove <bot> <user id>`. It refuses to leave the list empty |
+| Replace a leaked token | `/revoke` in BotFather, then `zovo telegram add` again with the same `--agent` and `--name`; it rewrites the token file and restarts the unit |
+| Move a bot to another agent | `zovo telegram remove <bot> --keep-token`, then `add` with the new `--agent`. Never run two pollers on one token |
 | Pause the bot | `sudo systemctl disable --now claude-telegram` (Hermes: stop the gateway). Messages sent meanwhile wait on Telegram's side for a short time, then are dropped |
-| Remove it | `secondbrain telegram remove <bot>`: stops and deletes the units, deletes the token and allowlist files, drops the config entry. Then `/deletebot` in BotFather |
+| Remove it | `zovo telegram remove <bot>`: stops and deletes the units, deletes the token and allowlist files, drops the config entry. Then `/deletebot` in BotFather |
 
 ## 7. Make requests show up on your board
 
@@ -127,7 +127,7 @@ A bot can also message you first. A server script that posts to Telegram's `send
 
 ## Appendix: the same by hand
 
-What `secondbrain telegram add` does, for a machine without systemd, a fork, or when you want to see every file. The templates it renders are in `app/deploy/telegram/`; the units it writes are these.
+What `zovo telegram add` does, for a machine without systemd, a fork, or when you want to see every file. The templates it renders are in `app/deploy/telegram/`; the units it writes are these.
 
 ### Option A: Claude Code
 
@@ -224,12 +224,12 @@ Check the exact key names against your Hermes version; they have moved between r
 
 ### Option C: zen-agent (the cheap one)
 
-The [telegram-bridge add-on](https://github.com/kon-rad/argo/blob/main/addons/telegram-bridge/README.md) is a small Python process that answers each message with one `zen-agent run` on the cheap model in your `zen.json`. Use it for everyday questions, board work and notes from your phone, and keep the Claude Code bot for work that needs Claude. It needs its own bot (a third one if you run both of the others), a token file outside the vault, and the allowlist:
+The [telegram-bridge add-on](https://github.com/kon-rad/zovo/blob/main/addons/telegram-bridge/README.md) is a small Python process that answers each message with one `zen-agent run` on the cheap model in your `zen.json`. Use it for everyday questions, board work and notes from your phone, and keep the Claude Code bot for work that needs Claude. It needs its own bot (a third one if you run both of the others), a token file outside the vault, and the allowlist:
 
 ```bash
-mkdir -p ~/.zen && cp .secondbrain/addons/telegram-bridge/env.example ~/.zen/telegram-bridge.env
+mkdir -p ~/.zen && cp .zovo/addons/telegram-bridge/env.example ~/.zen/telegram-bridge.env
 chmod 600 ~/.zen/telegram-bridge.env     # then fill in the token, your user ID and the vault path
-set -a; . ~/.zen/telegram-bridge.env; set +a; python3 .secondbrain/addons/telegram-bridge/bridge.py
+set -a; . ~/.zen/telegram-bridge.env; set +a; python3 .zovo/addons/telegram-bridge/bridge.py
 ```
 
 It prints `bridge: up as @yourbot` when the token is good. The add-on's README has the systemd unit, the cost limits (`BRIDGE_MAX_TURNS`, `BRIDGE_MAX_TOKENS`, a fresh session every 20 messages) and the commands `/new` and `/status`. It refuses to start with an empty allowlist.

@@ -6,14 +6,14 @@ The `skills` addon answers four questions about the [Agent Skills](https://agent
 
 1. **What exists?** Every package in the vault's skill folders, the engine and any extra roots you list, with its full content digest, Git revision, dirty state and validity. Overrides and duplicates are shown side by side.
 2. **Who gets what?** A Git-tracked policy grants skills to the organization, a team or an agent. Denial wins. Each agent and skill pair is explained.
-3. **What is installed where?** `secondbrain skills sync` deploys the exact approved packages into a managed folder on each machine and acknowledges the digests to the app. The Machines page compares what is wanted with what each machine reported.
+3. **What is installed where?** `zovo skills sync` deploys the exact approved packages into a managed folder on each machine and acknowledges the digests to the app. The Machines page compares what is wanted with what each machine reported.
 4. **How do I change a skill?** Drafts, previews and proposed changes, applied as a Git branch for your normal review. Nothing becomes active without that review.
 
 It is not a sandbox. A catalog decides what an agent is *offered*; it does not stop a process with file or shell tools from reading other folders (see [Runtime support](#runtime-support)). Skill availability never grants tool, credential or publishing authority; those stay in the org config and the guard.
 
 ## Turn it on
 
-1. Add `"skills"` to `addons` in the vault's `secondbrain.json` (or to `MODULES`). The app gets a **Skills** link under Work and the `/api/skills` routes; `secondbrain skills` and the `cli-skills` wrapper become available.
+1. Add `"skills"` to `addons` in the vault's `secondbrain.json` (or to `MODULES`). The app gets a **Skills** link under Work and the `/api/skills` routes; `zovo skills` and the `cli-skills` wrapper become available.
 2. That is all for read-only use. Without a policy file the mode is **legacy**: every runtime keeps discovering every skill in its own folders, exactly as before, and the app only shows what exists.
 3. To manage assignments, add the policy file (below) with `mode: managed` through your normal review. Only then do grants, denials and lifecycle states take effect, and only for runtimes that read a generated view.
 
@@ -28,11 +28,11 @@ It is not a sandbox. A catalog decides what an agent is *offered*; it does not s
 
 Home folders (`~/.claude/skills`, `~/.hermes/skills`) and plugin caches are never scanned unless you list them as external roots.
 
-A source checkout reads shared packages from its engine `skills/` directory. An app-only deployment instead uses the vault's pinned `.secondbrain/skills/` directory when the checkout directory is absent. Linked fallback vault, engine or skills directories are refused, and a missing root never invents available packages.
+A source checkout reads shared packages from its engine `skills/` directory. An app-only deployment instead uses the vault's pinned `.zovo/skills/` directory when the checkout directory is absent. Linked fallback vault, engine or skills directories are refused, and a missing root never invents available packages.
 
 Categorized roots may nest categories up to six levels. Hidden folders (including `.archive`), dependency/cache folders and linked category folders are not traversed. A root reports its limit or read error rather than silently claiming a complete inventory.
 
-Each candidate has a source-qualified id (`private:report`, `engine:report`, `legacy:media/report`, `external:<id>:report`). The effective package for a name is the highest-precedence candidate, matching the runtimes' "first folder wins". A private folder that is a `secondbrain-vault link-skills` link to the engine package is the same package (`linkOf`), not an override.
+Each candidate has a source-qualified id (`private:report`, `engine:report`, `legacy:media/report`, `external:<id>:report`). The effective package for a name is the highest-precedence candidate, matching the runtimes' "first folder wins". A private folder that is a `zovo vault link-skills` link to the engine package is the same package (`linkOf`), not an override.
 
 ### Package identity
 
@@ -109,9 +109,9 @@ The app never shows "loaded" without one of those records.
 | Runtime | Support | What it means |
 |---|---|---|
 | zen-agent | catalog-filtered | With `managedSkills` in `zen.json`, a run reads its persona's view, verifies every package digest, copies the packages into an immutable per-run snapshot, and lists and loads (`read_skill`) only those. The trace's meta line records `skills_packages` (name, id, digest, revision). Legacy folders are not also read. File and shell tools can still read other folders. See [zen-agent](zen-agent.md#37-managed-skills). |
-| Claude Code | catalog-only | `secondbrain skills view-path <agent> --runtime claude-code` prints a generated folder of that agent's skills to point a project's `.claude/skills` at. Global and project skill folders stay visible and files stay readable. |
-| Hermes | catalog-only | Point `skills.external_dirs` at `secondbrain skills view-path <agent> --runtime hermes`. Profile-local skills stay visible. |
-| Codex | catalog-only | `secondbrain skills view-path <agent> --runtime codex` prints a verified folder to link as `.agents/skills` in a separate workspace. Existing project and user folders remain visible; the manager does not enforce native Codex isolation. |
+| Claude Code | catalog-only | `zovo skills view-path <agent> --runtime claude-code` prints a generated folder of that agent's skills to point a project's `.claude/skills` at. Global and project skill folders stay visible and files stay readable. |
+| Hermes | catalog-only | Point `skills.external_dirs` at `zovo skills view-path <agent> --runtime hermes`. Profile-local skills stay visible. |
+| Codex | catalog-only | `zovo skills view-path <agent> --runtime codex` prints a verified folder to link as `.agents/skills` in a separate workspace. Existing project and user folders remain visible; the manager does not enforce native Codex isolation. |
 | Others | none | No adapter; the runtime loads what its own configuration says. |
 
 Old callers keep working: nothing moves or rewrites `.agents/skills`, `link-skills` or the runtimes' own folders. Scripts that call a skill's files directly bypass any catalog.
@@ -126,7 +126,7 @@ Standalone acknowledgements recheck prerequisites from verified installed metada
 
 ## Changing skills
 
-The app and `secondbrain skills` call the same service. It writes only into two vault folders:
+The app and `zovo skills` call the same service. It writes only into two vault folders:
 
 - **Drafts** (`skills.draftsDir`, default `.agents/skill-drafts/<name>/`): a package being edited. It is not in any skill root, so no runtime ever loads it. Saving a draft saves the draft, nothing else.
 - **Proposed changes** (`skills.changesDir`, default `.agents/skill-changes/<id>/`): the target package and/or policy file, the digests they were made against, and the preview.
@@ -144,12 +144,12 @@ The app and `secondbrain skills` call the same service. It writes only into two 
 Every action shows a preview first: the file diffs, the policy diff, affected agents and acknowledged hosts, dependents, validation, blocking reasons and the running-session note. **Preview writes nothing.** "Export for review" writes a proposed change and says so; it is not applied.
 
 ```
-secondbrain skills draft new report --from report
-secondbrain skills draft show report                 # read files[].version before editing
-secondbrain skills draft write report SKILL.md --file ./SKILL.md --expected-version <loaded-version>
-secondbrain skills preview update report          # nothing saved
-secondbrain skills propose update report          # exported for review, not active
-secondbrain skills apply <change-id>              # commits on branch skills/<id> in a temporary worktree
+zovo skills draft new report --from report
+zovo skills draft show report                 # read files[].version before editing
+zovo skills draft write report SKILL.md --file ./SKILL.md --expected-version <loaded-version>
+zovo skills preview update report          # nothing saved
+zovo skills propose update report          # exported for review, not active
+zovo skills apply <change-id>              # commits on branch skills/<id> in a temporary worktree
 git push -u origin skills/<change-id>             # then review and merge as usual
 ```
 
@@ -167,7 +167,7 @@ Running sessions: a change applies to new runs after it is merged and the machin
 
 The default managed root is `~/.local/share/secondbrain/skills` (`skills.managedRoot`, or `--root`).
 
-`secondbrain skills sync` resolves the managed policy for the selected agents (default: every agent with an adapter runtime), stages each package, verifies its full digest, builds a new generation, verifies it again through its own links and switches the view with one atomic rename. If anything fails, the previous view stays active and the staging area is removed. A view whose deployed files were modified on the machine is reported **dirty** and left as is; `--repair` moves the modified store folders to `quarantine/` and redeploys. A folder under `views/` that the manager did not create is never replaced. Programs and environment variables a package declares are checked and reported, never installed or copied.
+`zovo skills sync` resolves the managed policy for the selected agents (default: every agent with an adapter runtime), stages each package, verifies its full digest, builds a new generation, verifies it again through its own links and switches the view with one atomic rename. If anything fails, the previous view stays active and the staging area is removed. A view whose deployed files were modified on the machine is reported **dirty** and left as is; `--repair` moves the modified store folders to `quarantine/` and redeploys. A folder under `views/` that the manager did not create is never replaced. Programs and environment variables a package declares are checked and reported, never installed or copied.
 
 ### Policy approval and online authorization
 
@@ -176,7 +176,7 @@ A valid local policy is an inspection proposal, not deployment authority. Before
 The authenticated owner approves the policy's exact committed version through the owner-only API or from a trusted database-owning operator session:
 
 ```sh
-secondbrain skills approve-policy --digest "$POLICY_DIGEST" --revision "$POLICY_REVISION" --source "owner approval reference" --reviewer "$OWNER_ID"
+zovo skills approve-policy --digest "$POLICY_DIGEST" --revision "$POLICY_REVISION" --source "owner approval reference" --reviewer "$OWNER_ID"
 ```
 
 Use the committed digest and full Git revision shown by inspection. The approval is operational metadata linked to the owner's decision; it does not edit policy, package files or grants. Device tokens cannot create approval. HTTP approval records the configured authenticated owner's identity, while the privileged CLI explicitly records its operator assertion. Database grants withhold approval writes from bot roles.
@@ -196,8 +196,8 @@ Both hosts need the installed engine CLI. Host A has the vault checkout; host B 
 On the canonical server, register one device token per host. Each token is shown once. Transfer each token securely to its own host and store it in `~/.config/secondbrain/skills-device-token` with mode 600 before using the commands below.
 
 ```sh
-secondbrain ingest-device add host-a --display "Host A" --kind laptop
-secondbrain ingest-device add host-b --display "Host B" --kind server
+zovo ingest-device add host-a --display "Host A" --kind laptop
+zovo ingest-device add host-b --display "Host B" --kind server
 ```
 
 On A, the operator sets `skills.authorityOrigin` to `https://brain.example.com` in the vault's existing `secondbrain.json`, preserving its other settings and enabling the `skills` addon. This is the trusted local setting shown in [Configuration](#configuration).
@@ -224,8 +224,8 @@ On A, use its current checkout and its own registered token. Choose a fresh bund
 ```sh
 SKILLS_VAULT_ROOT="/path/to/vault"
 git -C "$SKILLS_VAULT_ROOT" pull --ff-only
-VAULT_ROOT="$SKILLS_VAULT_ROOT" secondbrain skills sync --ack --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
-VAULT_ROOT="$SKILLS_VAULT_ROOT" secondbrain skills pack --out "$HOME/skills-bundle.json" --agents writer-1,ops-1 --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
+VAULT_ROOT="$SKILLS_VAULT_ROOT" zovo skills sync --ack --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
+VAULT_ROOT="$SKILLS_VAULT_ROOT" zovo skills pack --out "$HOME/skills-bundle.json" --agents writer-1,ops-1 --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
 scp "$HOME/skills-bundle.json" host-b:skills-bundle.json
 ```
 
@@ -233,8 +233,8 @@ On B, point `VAULT_ROOT` at the operator-provisioned minimal config directory. T
 
 ```sh
 SKILLS_CONFIG_ROOT="$HOME/.config/secondbrain-skills-client"
-VAULT_ROOT="$SKILLS_CONFIG_ROOT" secondbrain skills sync --bundle "$HOME/skills-bundle.json" --ack --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
-VAULT_ROOT="$SKILLS_CONFIG_ROOT" secondbrain skills status
+VAULT_ROOT="$SKILLS_CONFIG_ROOT" zovo skills sync --bundle "$HOME/skills-bundle.json" --ack --server https://brain.example.com --token-file "$HOME/.config/secondbrain/skills-device-token"
+VAULT_ROOT="$SKILLS_CONFIG_ROOT" zovo skills status
 ```
 
 A host with a vault checkout can resolve packages directly instead of importing a bundle, but it still needs its own operator-provisioned authority pin and device token. Bundles carry package files and digests only; packages cannot contain secret-like files.

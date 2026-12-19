@@ -32,7 +32,7 @@ Features at a glance:
  <warehouse.dir>/                          secondbrain-warehouse-run.timer  (every 15 min)
    migrations/0001_x.sql  ── deploy ──▶       │
    connectors/x/connector.json                ▼
-   connectors/x/run.py    ◀── reads ──  secondbrain warehouse run --due
+   connectors/x/run.py    ◀── reads ──  zovo warehouse run --due
    dashboards/x.json                          │  spawns the script, no shell, no DB access
                                               ▼
                                          script stdout: {"table": ..., "row": {...}}
@@ -57,7 +57,7 @@ The pieces, and where each lives:
 | Migration ledger | `data_migrations` | File name and checksum of every applied file |
 | Run history | `sources` (`kind = 'warehouse-connector'`) and `ingest_runs` | Status, rows per table, saved state, the last 50 log lines, the error |
 | Timer | `secondbrain-warehouse-run` | Installed by the deploy when the addon is on. Calendar `*:0/15`, persistent (catches up after downtime), exit code 2 counts as success so one failing connector doesn't mark the unit failed |
-| Deploy step | `app/deploy/deploy.sh` | Runs `secondbrain warehouse migrate` after the engine's own migrations. A failing vault migration is reported and the engine deploy still stands |
+| Deploy step | `app/deploy/deploy.sh` | Runs `zovo warehouse migrate` after the engine's own migrations. A failing vault migration is reported and the engine deploy still stands |
 | Token store | `social_metric_tokens` | The encrypted, auto-refreshed Instagram tokens from [social metrics](social-metrics.md); a connector can borrow one through `secrets` |
 | Page and API | `/warehouse`, `GET /api/warehouse/*` | Behind the login, read-only |
 
@@ -81,7 +81,7 @@ Add `warehouse` to the addons in your vault's `secondbrain.json`, and optionally
 Then deploy (see [deployment.md](deployment.md)). The deploy installs the timer and applies any migrations already in the folder. Check it:
 
 ```sh
-secondbrain warehouse status     # database size, schema data size, every connector and its last run
+zovo warehouse status     # database size, schema data size, every connector and its last run
 ```
 
 Open `/warehouse`: the Overview tab should show the database size and zero connectors.
@@ -112,8 +112,8 @@ create table revenuecat_daily (
 ```
 
 ```sh
-secondbrain warehouse migrate --dry-run   # lists the pending files
-secondbrain warehouse migrate             # applies them, each in its own transaction
+zovo warehouse migrate --dry-run   # lists the pending files
+zovo warehouse migrate             # applies them, each in its own transaction
 ```
 
 Rules that keep tables useful:
@@ -173,10 +173,10 @@ A connector is a folder `<warehouse.dir>/connectors/<name>/` with a `connector.j
 The script inherits the server's environment, so an `env` key must be in the server's env file (`/etc/secondbrain/env` on a standard install; see [configuration.md](configuration.md)). Add it there (the timer's service reads that file at every start, so nothing needs restarting) and check:
 
 ```sh
-secondbrain warehouse status     # "missing env REVENUECAT_API_KEY" disappears once it is set
+zovo warehouse status     # "missing env REVENUECAT_API_KEY" disappears once it is set
 ```
 
-For Instagram, store the account's token once with `secondbrain metrics social token instagram <account> < token.txt` (or connect it through the app, see [social metrics](social-metrics.md)) and reference it with `secrets`; the engine keeps it encrypted and refreshes it before it expires, so the connector never handles a 60-day token rotation.
+For Instagram, store the account's token once with `zovo metrics social token instagram <account> < token.txt` (or connect it through the app, see [social metrics](social-metrics.md)) and reference it with `secrets`; the engine keeps it encrypted and refreshes it before it expires, so the connector never handles a 60-day token rotation.
 
 ### The runner contract
 
@@ -261,11 +261,11 @@ The API URL is a placeholder: point it at the real endpoint. The pattern is what
 ### Run it
 
 ```sh
-secondbrain warehouse run revenuecat                 # one run now
-secondbrain warehouse run revenuecat -- --backfill   # pass arguments to the script
-secondbrain warehouse run --due                      # what the timer does
-secondbrain warehouse status                         # last run per connector
-secondbrain warehouse tables                         # your tables with rows and size (--all for every schema)
+zovo warehouse run revenuecat                 # one run now
+zovo warehouse run revenuecat -- --backfill   # pass arguments to the script
+zovo warehouse run --due                      # what the timer does
+zovo warehouse status                         # last run per connector
+zovo warehouse tables                         # your tables with rows and size (--all for every schema)
 ```
 
 `run` prints `revenuecat run 42: ok {"revenuecat_daily":730}`. Exit codes: 0 ok, 1 error (bad usage, unknown connector), 2 a connector failed.
@@ -308,7 +308,7 @@ A panel with bad SQL shows its error and the rest still render. Dashboards appea
 | **Change a column's type or key** | A new migration with the `alter table`. Never edit an applied file; it will be refused |
 | **Write to a new table** | Create it in a new migration, then add its name to `tables`. A row for an undeclared table fails the run |
 | **Rotate a key** | Replace the value in the server's env file. For an Instagram `secrets` token, run the `token` command again; it replaces the stored one |
-| **Re-pull history** | `secondbrain warehouse run <name> -- --backfill` (if the script supports it). Upserts mean existing rows are corrected, not duplicated |
+| **Re-pull history** | `zovo warehouse run <name> -- --backfill` (if the script supports it). Upserts mean existing rows are corrected, not duplicated |
 | **Change the script** | Edit it. Keep the output rows' keys the same, or you will create new rows instead of updating old ones |
 
 ## 6. Remove a source
@@ -324,7 +324,7 @@ Removing a connector and removing its data are separate steps, on purpose.
    drop table if exists revenuecat_subscribers;
    ```
 
-   and run `secondbrain warehouse migrate`. Don't delete the earlier migration that created them: applied files are history.
+   and run `zovo warehouse migrate`. Don't delete the earlier migration that created them: applied files are history.
 3. **Remove what it used:** its dashboard file, its keys from the server's env file, and its raw files under `<rawDir>/<name>/` (raw files are kept until you delete them).
 
 **Renaming** a connector is a remove and an add: the new name starts a new history and has no saved state, so its first run behaves like a first run. Run it with `--backfill` if the script needs history to start over.
@@ -335,8 +335,8 @@ The engine ships three skills in `skills/`. Ask an agent in plain words ("store 
 
 | Skill | Does | Checks itself with |
 |---|---|---|
-| `warehouse-table` | Writes a migration that follows the table rules, dry-runs it, applies it | `secondbrain warehouse migrate --dry-run`, then `tables` |
-| `warehouse-connector` | Reads the API's docs, scaffolds `connector.json` and the script, pages through everything, supports `--backfill`, runs it and checks the rows | `secondbrain warehouse run <name>`, then `status` |
+| `warehouse-table` | Writes a migration that follows the table rules, dry-runs it, applies it | `zovo warehouse migrate --dry-run`, then `tables` |
+| `warehouse-connector` | Reads the API's docs, scaffolds `connector.json` and the script, pages through everything, supports `--backfill`, runs it and checks the rows | `zovo warehouse run <name>`, then `status` |
 | `warehouse-dashboard` | Writes a dashboard from existing tables and checks every query | Each panel's SQL against the database |
 
 ## Troubleshooting
@@ -345,7 +345,7 @@ The engine ships three skills in `skills/`. Ask an agent in plain words ("store 
 |---|---|---|
 | Connector listed as **BROKEN** | Invalid `connector.json`, or `name` doesn't match the folder | The error names the field. Fix the file |
 | `table "x" is not in this connector's tables` | The script printed a row for an undeclared table | Add it to `tables`, or fix the table name in the script |
-| `table data.x does not exist (run secondbrain warehouse migrate)` | The migration hasn't been applied on this server | `secondbrain warehouse migrate`; check the file reached the server |
+| `table data.x does not exist (run zovo warehouse migrate)` | The migration hasn't been applied on this server | `zovo warehouse migrate`; check the file reached the server |
 | `data.x has no column "y"` | The script prints a field the table lacks | A new migration adding the column, or drop the field from the row |
 | `row for data.x is missing key column "k"` | A primary-key value is null or absent | Fix the script; keys are required |
 | `has no primary key; upserts need one` | The table was created without one | A new migration adding a primary key |

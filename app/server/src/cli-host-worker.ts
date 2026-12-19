@@ -18,7 +18,7 @@ function findVault(): string | undefined {
   if (process.env.SECONDBRAIN_HOST_CODING_VAULT) return process.env.SECONDBRAIN_HOST_CODING_VAULT;
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 12; i++, dir = dirname(dir)) {
-    if (existsSync(join(dir, '.secondbrain', 'addons', 'agent-dock', 'bin', 'agent-dock'))) return dir;
+    if (['.zovo', '.secondbrain'].some(engine => existsSync(join(dir, engine, 'addons', 'agent-dock', 'bin', 'agent-dock')))) return dir;
   }
   return undefined;
 }

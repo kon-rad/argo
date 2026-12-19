@@ -2,7 +2,7 @@
 
 This vault is a plain-markdown second brain organised with PARA (see `PARA Guide.md`). These are the shared rules every agent follows here (Claude Code, Hermes, Codex and others). Rules specific to this vault's owner follow in the second half of this file, from `AGENTS.local.md`.
 
-**This file is generated.** Edit `AGENTS.local.md` (your rules) and run `.secondbrain/bin/secondbrain-vault rules`. The shared half comes from the engine (`.secondbrain/vault-template/AGENTS.base.md`); change it with a pull request to the engine, never here.
+**This file is generated.** Edit `AGENTS.local.md` (your rules) and run `.zovo/app/bin/zovo vault rules`. The shared half comes from the engine (`.zovo/vault-template/AGENTS.base.md`); change it with a pull request to the engine, never here.
 
 ---
 
@@ -116,7 +116,7 @@ Boundaries: Projects/x/, .agents/skills/x/. Stop when: 20 turns, or BLOCKED: <re
 
 ## Guardrails: what the hooks block
 
-Every agent runs the same guard, `.secondbrain/harness/hooks/guard.py`, before shell and file tool calls. When it blocks, the reason starts with `guard:`. Don't work around a block with a script or another tool; tell the owner what you were trying to do.
+Every agent runs the same guard, `.zovo/harness/hooks/guard.py`, before shell and file tool calls. When it blocks, the reason starts with `guard:`. Don't work around a block with a script or another tool; tell the owner what you were trying to do.
 
 | Rule | Blocked |
 |---|---|
@@ -133,7 +133,7 @@ A second hook, `devlog_gate.py`, runs when an agent tries to finish: if the sess
 
 ## Commands on other machines
 
-If a task needs a step only another machine can do, and the optional host-command module is on, read `.agents/skills/host-commands/SKILL.md` before you try anything else. List the commands you are allowed to run (`secondbrain host-command list`), request one under your own ticket, and verify the result. If the list is empty or the request is refused, report that exact blocker; never reach another machine by any other route.
+If a task needs a step only another machine can do, and the optional host-command module is on, read `.agents/skills/host-commands/SKILL.md` before you try anything else. List the commands you are allowed to run (`zovo host list`), request one under your own ticket, and verify the result. If the list is empty or the request is refused, report that exact blocker; never reach another machine by any other route.
 
 ---
 
@@ -167,4 +167,4 @@ Docs that live only in code folders, `SKILL.md` files, comments or commit messag
 
 ## The engine and this vault
 
-`.secondbrain/` is the public engine (app, template, hooks, shared skills), pinned as a git submodule. **Never commit changes inside it from vault work.** To change the engine, work in a separate worktree of it on a branch and open a pull request (see `.secondbrain/AGENTS.md`), then move the pin once it's merged. Personal rules go in `AGENTS.local.md`, personal guard rules in `.agents/guard.local.json`, personal skills in `.agents/skills/<name>/` (a private skill with the same name as a shared one wins).
+`.zovo/` is the public engine (app, template, hooks, shared skills), pinned as a git submodule. **Never commit changes inside it from vault work.** To change the engine, work in a separate worktree of it on a branch and open a pull request (see `.zovo/AGENTS.md`), then move the pin once it's merged. Personal rules go in `AGENTS.local.md`, personal guard rules in `.agents/guard.local.json`, personal skills in `.agents/skills/<name>/` (a private skill with the same name as a shared one wins).

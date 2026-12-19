@@ -79,7 +79,7 @@ The point is a record a person can read: what changed, why, how it was tested. T
 
 ### Claude Code
 
-`secondbrain-vault init` copies `harness/claude/settings.json` into `.claude/settings.json`:
+`zovo init` copies `harness/claude/settings.json` into `.claude/settings.json`:
 
 - `PreToolUse` on `Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit` runs `guard.py`;
 - `Stop` runs `devlog_gate.py`;
@@ -89,7 +89,7 @@ The point is a record a person can read: what changed, why, how it was tested. T
 
 `init` copies the file only into a new vault. An existing vault picks up these rules by copying `harness/claude/settings.json` over its `.claude/settings.json` again (keep any lines you added).
 
-The commands use `$CLAUDE_PROJECT_DIR/.secondbrain/harness/hooks/`, so they follow your engine pin.
+The commands use `$CLAUDE_PROJECT_DIR/.zovo/harness/hooks/`, so they follow your engine pin.
 
 ### Hermes
 
@@ -99,10 +99,10 @@ Add the block from `harness/hermes-hooks.example.yaml` to Hermes's `config.yaml`
 hooks:
   pre_tool_call:
     - matcher: "terminal|read_file|write_file|patch|search_files"
-      command: "python3 /path/to/vault/.secondbrain/harness/hooks/guard.py"
+      command: "python3 /path/to/vault/.zovo/harness/hooks/guard.py"
       timeout: 5
   pre_verify:
-    - command: "python3 /path/to/vault/.secondbrain/harness/hooks/devlog_gate.py"
+    - command: "python3 /path/to/vault/.zovo/harness/hooks/devlog_gate.py"
       timeout: 10
 
 skills:
@@ -114,7 +114,7 @@ Hermes asks for consent to each exact hook command once per machine and records 
 
 ### zen-agent
 
-[zen-agent](https://github.com/kon-rad/argo/blob/main/zen-agent/README.md) runs the guard in process (the same built-in rules and the same `guard.local.json`, ported to TypeScript) and runs `guard.py` and `devlog_gate.py` as hook commands when `zen.json` lists them under `guard.hooks.preToolUse` and `guard.hooks.stop`. Its skills come from the same `.agents/skills`. Every block is appended to the same `~/.cache/agent-guard.log`. Running the bots on it is described in [zen-agent.md](zen-agent.md).
+[zen-agent](https://github.com/kon-rad/zovo/blob/main/zen-agent/README.md) runs the guard in process (the same built-in rules and the same `guard.local.json`, ported to TypeScript) and runs `guard.py` and `devlog_gate.py` as hook commands when `zen.json` lists them under `guard.hooks.preToolUse` and `guard.hooks.stop`. Its skills come from the same `.agents/skills`. Every block is appended to the same `~/.cache/agent-guard.log`. Running the bots on it is described in [zen-agent.md](zen-agent.md).
 
 ### Other agents
 
@@ -123,7 +123,7 @@ Any agent that can run a command before a tool call and pass it a JSON payload c
 ## Testing your setup
 
 ```bash
-python3 -m pytest .secondbrain/harness
+python3 -m pytest .zovo/harness
 ```
 
 Then, inside the agent, ask it to `cat .env`. It should be refused with a reason that starts with `guard:`.

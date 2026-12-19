@@ -22,27 +22,27 @@ You do not need all of it. The first three pages give you a vault, the app and o
 | 10 | [Connect Telegram](11-telegram.md) | Create a bot and talk to your agents from your phone | 15 min |
 | 11 | [Accept host commands on two machines](12-host-commands.md) | An owner-only acceptance run with two workers, verified files, recovery and explicit release gates | 30 to 60 min |
 
-An agent can do step 1 for you: load the [`setup-vault`](https://github.com/kon-rad/argo/blob/main/skills/setup-vault/SKILL.md) skill and answer its four questions.
+An agent can do step 1 for you: load the [`setup-vault`](https://github.com/kon-rad/zovo/blob/main/skills/setup-vault/SKILL.md) skill and answer its four questions.
 
 ## Before you start
 
 Three things to know, because everything else follows from them:
 
 1. **Your notes are plain markdown in a git repo you own.** The app is an index over them, and the agents work in them. Delete the app and you still have your notes.
-2. **The engine is public and your vault is private.** This repo plugs into your vault as a git submodule at `.secondbrain/`. Nothing about you is ever in the engine.
+2. **The engine is public and your vault is private.** This repo plugs into your vault as a git submodule at `.zovo/`. Nothing about you is ever in the engine.
 3. **Agents take the overhead, you stay the author.** They read one rulebook, every tool call goes through a guard, and they write a dev log before they can call a job done.
 
 ## If you only have five minutes
 
 ```bash
 mkdir my-vault && cd my-vault && git init
-git submodule add https://github.com/kon-rad/argo.git .secondbrain
-.secondbrain/bin/secondbrain-vault init .
+git submodule add https://github.com/kon-rad/zovo.git .zovo
+.zovo/app/bin/zovo init .
 cp .env.example .env
 printf '{}\n' > secondbrain.json
 git add -A && git commit -m "new vault"
-.secondbrain/app/bin/secondbrain          # installs, migrates, builds, starts, opens the browser
-.secondbrain/app/bin/secondbrain scan     # builds the index
+.zovo/app/bin/zovo start          # installs, migrates, builds, starts, opens the browser
+.zovo/app/bin/zovo vault scan     # builds the index
 ```
 
 `secondbrain.json` is the active **instance configuration**, started here with `{}`. `init` supplies `secondbrain.example.json` as a reference. It is separate from the engine's **feature manifests**, which register features in code. See [Configuration and secrets](08-config-and-secrets.md#instance-configuration-is-not-a-feature-manifest).

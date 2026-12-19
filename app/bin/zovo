@@ -42,7 +42,13 @@ Run your own company of AI agents.
 
 Usage:
   zovo init [directory]          Create a vault
-  zovo start | status | doctor   Start or check the engine
+  zovo start | stop | restart    Manage the engine
+  zovo status | logs | doctor    Inspect the engine
+  zovo vault rules | link-skills | clis | sync
+  zovo areas | projects <verb>   Manage the tracker
+  zovo skills <verb>             Manage installed skills
+  zovo features list             Inspect feature commands
+  zovo plan | apply | upgrade    Manage server configuration
   zovo vault scan | embed        Index notes or update embeddings
   zovo memory <verb>             Recall, remember, list or retire knowledge
   zovo org <verb>                Inspect your identity, agents or roster
@@ -131,16 +137,17 @@ case "$cmd" in
     if [[ "$mode" == exoc ]]; then exec "$SECONDBRAIN_BIN" "$@"; fi
     case "$cmd" in
       init) exec "$APP_ROOT/../bin/secondbrain-vault" init "${@:2}" ;;
-      start|status|doctor|reusable-command) exec "$SECONDBRAIN_BIN" "$@" ;;
+      start|stop|restart|status|logs|dev|doctor|reusable-command|plan|apply|upgrade|features|areas|projects|skills|org-compile|archive|archive-steps|telegram|timezone|summarize|summarize-eval|inventory|backlinks|map-build|garden|warehouse|metrics|ring-pull|agents-sync|auth-setup|credits|ingest-device|plan-alert|session-restart|usage-backfill|usage-quarantine|usage-sync|usage-import|livestream|social|classify|dispatch|local-ai-pull) exec "$SECONDBRAIN_BIN" "$@" ;;
       msg)
         [[ $# -ge 2 ]] || invalid 'usage: zovo msg read | post | dm | handoff'
         exec "$SECONDBRAIN_BIN" org "${@:2}"
         ;;
       vault)
         case "${2:-}" in
-          help|-h|--help) printf '%s\n' 'Usage: zovo vault scan | embed' 'Find a note with zovo memory recall <query>.' ;;
+          help|-h|--help) printf '%s\n' 'Usage: zovo vault scan | embed | rules | link-skills | clis | sync' 'Find a note with zovo memory recall <query>.' ;;
+          rules|link-skills|clis|sync|--vault) exec "$APP_ROOT/../bin/secondbrain-vault" "${@:2}" ;;
           scan|embed) exec "$SECONDBRAIN_BIN" "${@:2}" ;;
-          *) invalid 'usage: zovo vault scan | embed' ;;
+          *) invalid 'usage: zovo vault scan | embed | rules | link-skills | clis | sync' ;;
         esac
         ;;
       addon)

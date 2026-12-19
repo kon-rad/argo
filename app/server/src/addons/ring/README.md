@@ -7,9 +7,9 @@ List it in the vault's `secondbrain.json` `addons` (or `MODULES` in `.env`) to t
 | | |
 |---|---|
 | Module | `ring` |
-| CLI | `secondbrain ring-pull` |
+| CLI | `zovo ring-pull` |
 | Timers (server) | none |
 | Env | `RING_PULL_SSH_HOST`, `RING_PULL_DB` |
 | Docs | `docs/modules.md#ring` |
 
-The manifest beside this file (`manifest.ts`) is the one place the addon is wired: its CLI, timers, wrappers, env and doc page. `deploy.sh`, `secondbrain features`, `doctor` and `secondbrain plan|apply` all read it. See `docs/addons.md`.
+The manifest beside this file (`manifest.ts`) is the one place the addon is wired: its CLI, timers, wrappers, env and doc page. `deploy.sh`, `zovo features`, `doctor` and `zovo plan|apply` all read it. See `docs/addons.md`.

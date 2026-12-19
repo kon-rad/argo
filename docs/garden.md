@@ -2,7 +2,7 @@
 
 Status: **works** - the vault gardener ships (PR #104); the timer runs in shadow mode until `garden.apply` is true.
 
-`secondbrain garden` is a nightly command that keeps a PARA vault organised without anyone filing by hand. It treats every top-level folder under `Projects/`, `Areas/` and `Research/` as a **shelf**, gives each shelf note a small header, renders a catalog of every shelf, archives project shelves that are finished or stale, proposes stale areas, normalises folder names, and writes a report. Module `garden`; settings under `garden` in `secondbrain.json` ([configuration.md](configuration.md)).
+`zovo garden` is a nightly command that keeps a PARA vault organised without anyone filing by hand. It treats every top-level folder under `Projects/`, `Areas/` and `Research/` as a **shelf**, gives each shelf note a small header, renders a catalog of every shelf, archives project shelves that are finished or stale, proposes stale areas, normalises folder names, and writes a report. Module `garden`; settings under `garden` in `secondbrain.json` ([configuration.md](configuration.md)).
 
 ## Why shelves
 
@@ -63,11 +63,11 @@ The gardener does not commit. Pair it with the vault sync timer ([sync.md](sync.
 ## Running it
 
 ```
-secondbrain garden                 # shadow: report only
-secondbrain garden --write         # shelf notes, catalog, report
-secondbrain garden --apply         # also move and rename
-secondbrain garden --no-db         # don't ask the tracker for the areas' status
-secondbrain garden --today 2026-11-03 --no-wiki
+zovo garden                 # shadow: report only
+zovo garden --write         # shelf notes, catalog, report
+zovo garden --apply         # also move and rename
+zovo garden --no-db         # don't ask the tracker for the areas' status
+zovo garden --today 2026-11-03 --no-wiki
 ```
 
 Exit code 2 means apply mode refused at least one move; the report says which and why.
