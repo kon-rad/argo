@@ -78,7 +78,7 @@ describe('bot powers', () => {
 
   it('a card note names the bot without waking it a second time', async () => {
     const r = await createTask(await getAgent('owner'), { assignee: 'rune', title: 'Tidy', area: 'argo-exo' });
-    expect(r.message).toMatchObject({ channel_slug: 'platform', mentions: [] });
+    expect(r.message).toMatchObject({ kind: 'ack', channel_slug: 'platform', mentions: [] });
     expect(r.message!.body).toBe(`card ${r.task_id} for rune: Tidy (argo-exo)`);
     // The ready card wakes rune once (reason task); the note adds no mention wake on top.
     expect(await wakes()).toEqual([{ agent_name: 'rune', reason: 'task' }]);

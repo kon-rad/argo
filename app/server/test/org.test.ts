@@ -264,6 +264,14 @@ describe('DMs, handoffs, mentions and the wakeups they insert', () => {
     expect(await wakeups('rune')).toEqual([{ reason: 'dm', ref: String(back.id) }]);
   });
 
+  it('permits cross-team DMs by opt-in and keeps threaded replies quiet', async () => {
+    await importOrg({ ...ORG, wake_rules: { cross_team_dm: true } });
+    const m = await dm(await getAgent('rune'), 'lena', 'hi');
+    expect(await wakeups('lena')).toEqual([{ reason: 'dm', ref: String(m.id) }]);
+    await post(await getAgent('lena'), m.channel_slug, 'hello', { thread: m.id });
+    expect(await wakeups('rune')).toEqual([]);
+  });
+
   it('enforces the DM pairs', async () => {
     await expect(dm(await getAgent('rune'), 'lena', 'hi')).rejects.toThrow(/stay inside a team or between leads/);
     await expect(dm(await getAgent('rune'), 'owner', 'hi')).rejects.toThrow(/through your lead/);

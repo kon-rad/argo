@@ -77,6 +77,7 @@ export type RoutineT = z.infer<typeof Routine>;
  * and read by the `org_messages_wake()` trigger. Every key is optional; see docs/org-yaml.md.
  */
 export const WakeRules = z.object({
+  cross_team_dm: z.boolean().optional(),
   dm: z.boolean().optional(),
   mention: z.boolean().optional(),
   handoff: z.boolean().optional(),
@@ -571,13 +572,15 @@ export function dmSlug(a: string, b: string): string {
   return `dm:${[a, b].sort().join(':')}`;
 }
 
-/** Who may DM whom: a human anyone; same team; two leads. Nobody DMs the human (ask-owner is the path). */
+/** Who may DM whom: a human anyone; same team; two leads; other bots if the org opts in. Nobody DMs the human (ask-owner is the path). */
 export async function assertDmAllowed(from: Agent, to: Agent): Promise<void> {
   if (from.name === to.name) throw new OrgError('no DMs to yourself');
   if (from.runtime === 'human') return;
   if (to.runtime === 'human') throw new OrgError(`${to.name} is reached through your lead, or with ask-owner if you are a lead`);
   if (from.team_slug && from.team_slug === to.team_slug) return;
   if ((await isLead(from.name)) && (await isLead(to.name))) return;
+  const { rows } = await query<{ allowed: boolean }>('SELECT allowed FROM org_dm_policy');
+  if (rows[0]?.allowed) return;
   throw new OrgError(`${from.name} can't DM ${to.name}: DMs stay inside a team or between leads; use a handoff in a shared channel`);
 }
 
@@ -1278,11 +1281,11 @@ export async function createTask(caller: Agent, opts: CreateTaskOpts): Promise<{
 async function mentionCard(caller: Agent, to: Agent, link: TaskLink, run?: string): Promise<Message | null> {
   if (caller.name === to.name || !to.team_slug) return null;
   const ref = link.area_slug ? ` (${link.area_slug}${link.project_slug ? `/${link.project_slug}` : ''})` : '';
-  // A note, not a mention: the card wakes the bot when it is ready, and an @-mention made a second wake (for a `todo`
+  // An acknowledgement also skips owner-channel lead wakes, even with tags in the title: the card wakes the bot when it is ready, and an @-mention made a second wake (for a `todo`
   // card, a wake with nothing to do yet). A handoff would also wake the lead.
   // The dispatch bot isn't in the other teams' channels: its note goes to #leads, where the bot's lead reads it.
   const channel = caller.runtime !== 'human' && caller.team_slug !== to.team_slug && (caller.capabilities ?? []).includes('dispatch') ? 'leads' : to.team_slug;
-  return post(caller, channel, `card ${link.task_id} for ${to.name}: ${link.title}${ref}`, { task: link.task_id, area: link.area_slug ?? undefined, project: link.project_slug ?? undefined, run });
+  return post(caller, channel, `card ${link.task_id} for ${to.name}: ${link.title}${ref}`, { kind: 'ack', task: link.task_id, area: link.area_slug ?? undefined, project: link.project_slug ?? undefined, run });
 }
 
 export interface AssignTaskOpts {

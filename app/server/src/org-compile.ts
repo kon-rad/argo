@@ -333,7 +333,7 @@ export function validateOrg(doc: Yaml, vaultRoot: string, warnings?: string[]): 
       errs.push('wake_rules: not a mapping');
     } else {
       for (const [k, v] of Object.entries(wr)) {
-        if (['dm', 'mention', 'handoff'].includes(k)) {
+        if (['dm', 'mention', 'handoff', 'cross_team_dm'].includes(k)) {
           if (typeof v !== 'boolean') errs.push(`wake_rules.${k}: must be true or false`);
         } else if (k === 'bot_wakes_per_target_per_day') {
           if (!Number.isInteger(v) || typeof v === 'boolean' || !(v >= 0 && v <= 50)) errs.push(`wake_rules.${k}: whole number 0 to 50`);

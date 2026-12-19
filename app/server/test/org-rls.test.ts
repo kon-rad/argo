@@ -93,6 +93,7 @@ describe('row-level security for sb_org', () => {
     const seen = await sql<{ slug: string }>(asAgent('lena'), `SELECT slug FROM org_channels WHERE kind = 'dm'`);
     expect(seen).toEqual([{ slug: 'dm:juno:lena' }]);
     expect(await sql(asAgent('rune'), `SELECT slug FROM org_channels WHERE kind = 'dm'`)).toEqual([]);
+    expect(await sql(asAgent('rune'), 'SELECT allowed FROM org_dm_policy')).toEqual([{ allowed: false }]);
     // The owner path (app, dispatcher) still works through dm().
     const m = await dm(await getAgent('juno'), 'lena', 'hi');
     expect(m.channel_slug).toBe('dm:juno:lena');
