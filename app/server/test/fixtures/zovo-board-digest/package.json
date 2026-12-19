@@ -1,0 +1,6 @@
+{
+  "name": "zovo-board-digest-example",
+  "version": "1.0.0",
+  "type": "module",
+  "files": ["index.mjs", "zovo-addon.json"]
+}

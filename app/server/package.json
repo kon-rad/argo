@@ -5,6 +5,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "prebuild": "npm --prefix .. run build:addons",
     "build": "tsc -p tsconfig.json",
     "scan": "tsx src/cli-scan.ts"
   },

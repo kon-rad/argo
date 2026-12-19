@@ -17,7 +17,7 @@ export default function SearchBox({ inputRef, onSubmit }: Props) {
 
   return (
     <form
-      className="flex-1"
+      className="min-w-0 flex-1"
       onSubmit={(event) => {
         event.preventDefault();
         const trimmed = value.trim();
@@ -31,7 +31,7 @@ export default function SearchBox({ inputRef, onSubmit }: Props) {
         onChange={(event) => setValue(event.target.value)}
         placeholder="Search the vault…  ⌘K"
         aria-label="Search the vault"
-        className="w-full max-w-2xl rounded border border-[var(--rule)] bg-[var(--paper-sunk)] px-2.5 py-1 outline-none focus:border-[var(--accent)]"
+        className="app-search-input"
       />
     </form>
   );

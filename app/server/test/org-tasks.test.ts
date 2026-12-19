@@ -44,7 +44,7 @@ describe('cards for bots', () => {
     await query(`INSERT INTO projects (area_slug, slug, title, stage, owner) VALUES ('secondbrain-app', 'org-page', 'The /org page', 'testing', 'claude-code')`);
   });
 
-  it('owner gives rune a card: board card, link row, project owner, mention in #platform', async () => {
+  it('owner gives rune a card: board card, link row, project owner, quiet acknowledgement in #platform', async () => {
     const owner = await getAgent('owner');
     const r = await createTask(owner, { assignee: 'rune', title: 'Add the tasks route', body: 'GET /api/org/tasks', area: 'secondbrain-app', project: 'org-page' });
     const id = r.task_id;
@@ -57,7 +57,7 @@ describe('cards for bots', () => {
     expect(r.link).toMatchObject({ task_id: id, board: 'exo', area_slug: 'secondbrain-app', project_slug: 'org-page', assignee: 'rune', created_by: 'owner', rounds: 0 });
     const { rows } = await query<{ owner: string }>(`SELECT owner FROM projects WHERE slug = 'org-page'`);
     expect(rows[0]!.owner).toBe('rune');
-    expect(r.message).toMatchObject({ channel_slug: 'platform', kind: 'message', author: 'owner', task_id: id, area_slug: 'secondbrain-app', project_slug: 'org-page', mentions: [] });
+    expect(r.message).toMatchObject({ channel_slug: 'platform', kind: 'ack', author: 'owner', task_id: id, area_slug: 'secondbrain-app', project_slug: 'org-page', mentions: [] });
     expect(r.card).toMatchObject({ id, status: 'ready', board_slug: 'exo', kind: 'work', needs: null });
     // The note names rune without a mention: the ready card itself wakes rune, once (reason task), and nothing else does.
     const { rows: wakes } = await query<{ agent_name: string; reason: string; ref: string }>(`SELECT agent_name, reason, ref FROM org_wakeups WHERE done_at IS NULL ORDER BY id`);

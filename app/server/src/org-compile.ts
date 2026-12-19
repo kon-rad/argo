@@ -504,7 +504,8 @@ export function agentMarkdown(name: string, a: Yaml, doc: Yaml, mission: string)
     'Use cli-board show <id> and cli-board comment <id> <text>. Delegate a fresh coding ticket with ' +
       'cli-board create <title> --to <agent> --host <machine> --type coding --body <scope>. ' +
       'In a paired run the worker owns the lease and records your final response. Start with BLOCKED if unfinished. ' +
-      'Only finish manually when explicitly assigned a manual session.',
+      'Only finish manually when explicitly assigned a manual session. ' +
+      'Use zovo reusable-command list to find local scripts, run <name> to invoke one, or register <name> <script> to make one reusable.',
     '',
     `Your memory file is \`.agents/org/memory/${name}.md\`: read it first, append dated lines about what you learned, keep it under 200 lines. ` +
       'What the whole company should know goes in shared memory instead: `cli-org recall "<question>"` before you start, ' +

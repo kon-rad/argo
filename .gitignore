@@ -16,3 +16,6 @@ app/web/e2e/shots/
 app/web/test-results/
 app/web/e2e/test-results/
 app/web/e2e/baseline/
+
+# Local third-party Zovo package installs.
+/app/extensions/

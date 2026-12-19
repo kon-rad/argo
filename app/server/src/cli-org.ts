@@ -6,7 +6,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { config } from './config.js';
-import { pool, setDatabaseUrl } from './db.js';
+import { pool } from './db.js';
+import { identityName, selectAgentConnection } from './cli-caller.js';
+import { assembleRecallHits, plainSnippet, recallVault } from './recall.js';
 import { cardFailures } from './addons/dispatch/store.js';
 import { classifyCard, loadCard } from './addons/classify/org-classify.js';
 import { decide, recordDecision, recordOutcome, routeReport, routeReportMarkdown, routeSpend, routeWeekly, TIERS, type Failure, type Result, type RoutingConfig, type Tier } from './addons/routing/org-router.js';
@@ -57,8 +59,6 @@ import {
   forget,
   listApprovals,
   listFacts,
-  recallFacts,
-  recallMemoryFiles,
   remember,
   shipCheck,
   shipDecide,
@@ -66,7 +66,6 @@ import {
   shipRequest,
   type Approval,
   type Fact,
-  type RecallHit,
 } from './org-powers.js';
 import {
   listEpisodes,
@@ -167,20 +166,8 @@ const USAGE = `cli-org: the agent company's message board (Postgres). Identity c
   With ORG_AGENT set and SB_ORG_DB_URL in the environment, the connection is the sb_org role with row-level
   security keyed on the agent's name; the dispatcher commands (no ORG_AGENT) keep the owner's connection.`;
 
-/** The agent's connection: the RLS role, with its name in the `org.agent` startup option every policy reads. */
-export function agentDatabaseUrl(base: string, agent: string): string {
-  const u = new URL(base);
-  u.searchParams.set('options', `-c org.agent=${agent}`);
-  return u.toString();
-}
-
+export { agentDatabaseUrl, identityName } from './cli-caller.js';
 export { parseArgs } from './cli-args.js';
-
-export function identityName(env: NodeJS.ProcessEnv = process.env): string {
-  const name = env.ORG_AGENT?.trim();
-  if (!name) throw new OrgError('ORG_AGENT is not set; the dispatcher sets it, the owner uses their own org name (ORG_OWNER)');
-  return name;
-}
 
 /** "24h", "3d", "90m" → hours. */
 export function parseSince(s: string): number {
@@ -247,9 +234,6 @@ function formatFact(f: Fact): string {
   return `#${f.id} ${f.subject}: ${f.claim}  [${f.confidence}, ${f.source}, ${f.author}${f.via ? ` via ${f.via}` : ''}, ${when(new Date(f.valid_from))}${f.valid_to ? `, closed ${when(new Date(f.valid_to))}${f.retired_why ? `: ${f.retired_why}` : ''}` : ''}]`;
 }
 
-// The vault arm of recall (hybrid search, the exclusion list) lives in ./recall.ts, shared with `secondbrain memory`.
-import { plainSnippet, recallVault } from './recall.js';
-
 export { plainSnippet, recallVault };
 
 async function main(argv: string[], out: (s: string) => void = console.log): Promise<number> {
@@ -258,8 +242,8 @@ async function main(argv: string[], out: (s: string) => void = console.log): Pro
   const json = opts.json === true;
   const run = config.env.ORG_RUN;
   // recall searches the vault on the app's own connection first (sb_org can't read the vault index), then switches.
-  const vaultHits = cmd === 'recall' && pos[0] ? await recallVault(pos[0], num(opts.limit, 'limit') ?? 8) : null;
-  if (config.env.ORG_AGENT?.trim() && config.env.SB_ORG_DB_URL) setDatabaseUrl(agentDatabaseUrl(config.env.SB_ORG_DB_URL, identityName()));
+  const vaultHits = cmd === 'recall' && pos[0] ? await recallVault(pos[0], num(opts.limit, 'limit') ?? 8) : [];
+  selectAgentConnection(config.env);
   const me = async (): Promise<Agent> => getAgent(identityName());
   const print = (ms: Message[], empty: string): void => {
     if (json) out(JSON.stringify(ms, null, 2));
@@ -636,11 +620,7 @@ async function main(argv: string[], out: (s: string) => void = console.log): Pro
       console.error('deprecated: use `secondbrain memory recall`; this alias goes in one release.');
       if (!q) throw new OrgError('recall "<query>" [--area a] [--limit N]');
       const limit = num(opts.limit, 'limit') ?? 8;
-      const hits: RecallHit[] = [
-        ...(await recallFacts(q, { area: areaFlag(str(opts.area), str(opts.project)), limit })),
-        ...recallMemoryFiles(config.vaultRoot, q, Math.ceil(limit / 2)),
-        ...(vaultHits ?? []),
-      ];
+      const hits = await assembleRecallHits(q, config.vaultRoot, { area: areaFlag(str(opts.area), str(opts.project)), limit }, vaultHits);
       if (json) return (out(JSON.stringify(hits, null, 2)), 0);
       if (!hits.length) return (out('nothing found; try other words, or it is not written down yet'), 0);
       for (const h of hits) out(`[${h.source}] ${h.ref}${h.title && h.source !== 'memory' ? `  ${h.title}` : ''}\n  ${h.text.replace(/\s+/g, ' ').slice(0, 400)}`);

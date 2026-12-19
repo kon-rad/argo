@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Shared launcher for zovo and the legacy exoc entry point.
+set -euo pipefail
+
+SELF="${BASH_SOURCE[0]}"
+mode=zovo
+while [[ -L "$SELF" ]]; do
+  if [[ "${SELF##*/}" == exoc ]]; then mode=exoc; fi
+  LINK_TARGET="$(readlink "$SELF")"
+  if [[ "$LINK_TARGET" == /* ]]; then
+    SELF="$LINK_TARGET"
+  else
+    SELF="$(cd "$(dirname "$SELF")" && pwd)/$LINK_TARGET"
+  fi
+done
+APP_ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+SECONDBRAIN_BIN="$APP_ROOT/bin/secondbrain"
+
+exoc_usage() {
+  cat <<'USAGE'
+exoc - Exocortex unified CLI
+
+Usage:
+  exoc node <verb> [args...]     Manage paired node, worker, and host commands
+                                 (pair | enroll | install | start | status | logs | drain | stop | revoke |
+                                  workspaces | gc | preflight | catalog |
+                                  list | describe | submit | history | result | authorize | worker | config)
+  exoc board <verb> [args...]    Kanban board commands over Lane-1 HTTPS or local DB
+  exoc org <verb> [args...]      Org channels, DMs, and agent roster commands
+  exoc memory <verb> [args...]   Shared memory recall, remember, and retire commands
+  exoc usage <verb> [args...]    Usage ledger push, status, run, and install commands
+  exoc help                      Show this help message
+
+Credentials:
+  Uses SECONDBRAIN_AGENT_TOKEN (hca_) inside runs, or ~/.secondbrain/node/node.json (sbn_) on paired hosts.
+USAGE
+}
+
+zovo_usage() {
+  cat <<'USAGE'
+Run your own company of AI agents.
+
+Usage:
+  zovo init [directory]          Create a vault
+  zovo start | status | doctor   Start or check the engine
+  zovo vault scan | embed        Index notes or update embeddings
+  zovo memory <verb>             Recall, remember, list or retire knowledge
+  zovo org <verb>                Inspect your identity, agents or roster
+  zovo msg <verb>                Read, post, DM or hand off work
+  zovo board <verb>              Find, create, assign, claim or finish tasks
+  zovo host <verb>               Pair a machine or inspect and run registered jobs
+  zovo reusable-command <verb>   Register and run local scripts
+  zovo usage <verb>              Push or inspect usage
+
+Add-ons:
+  zovo addon list [--json] [--live]       Discover installed add-ons and their state
+  zovo addon <id> <verb>         Run a command from an enabled add-on
+USAGE
+  local catalog="$APP_ROOT/server/dist/cli-features.js"
+  if [[ $# -gt 0 && -f "$catalog" ]] && command -v node >/dev/null 2>&1; then
+    node --no-warnings "$catalog" addon help
+  fi
+}
+
+usage() {
+  if [[ "$mode" == exoc ]]; then exoc_usage; else zovo_usage "$@"; fi
+}
+
+invalid() {
+  printf 'zovo: %s\n' "$1" >&2
+  exit 64
+}
+
+node_dispatch() {
+  local sub="${1:-help}"
+  case "$sub" in
+    status)
+      if [[ "$mode" == zovo && ${2:-} != -* && -n "${2:-}" ]]; then
+        exec "$SECONDBRAIN_BIN" host-command "$@"
+      fi
+      exec "$SECONDBRAIN_BIN" host "$@"
+      ;;
+    pair|enroll|install|start|logs|drain|stop|revoke|workspaces|gc|issue-code|approve)
+      if [[ "$mode" == zovo || "$sub" != issue-code && "$sub" != approve ]]; then
+        exec "$SECONDBRAIN_BIN" host "$@"
+      fi
+      exec "$SECONDBRAIN_BIN" host-command "$@"
+      ;;
+    worker) exec "$SECONDBRAIN_BIN" host-worker "${@:2}" ;;
+    config) exec "$SECONDBRAIN_BIN" host-config "${@:2}" ;;
+    help|-h|--help) usage ;;
+    *) exec "$SECONDBRAIN_BIN" host-command "$@" ;;
+  esac
+}
+
+if [[ "$mode" == zovo ]]; then
+  for arg in "$@"; do
+    [[ "$arg" == -- ]] && break
+    if [[ "$arg" == --json ]]; then
+      export ZOVO_JSON=1
+      break
+    fi
+  done
+fi
+
+cmd="${1:-help}"
+case "$cmd" in
+  help|-h|--help) usage "$@" ;;
+  node)
+    [[ "$mode" == exoc ]] || invalid 'use zovo host <verb>'
+    node_dispatch "${@:2}"
+    ;;
+  host)
+    if [[ "$mode" == exoc ]]; then exec "$SECONDBRAIN_BIN" "$@"; fi
+    node_dispatch "${@:2}"
+    ;;
+  board|memory) exec "$SECONDBRAIN_BIN" "$@" ;;
+  org)
+    if [[ "$mode" == zovo && "${2:-}" == me ]]; then
+      exec "$SECONDBRAIN_BIN" org whoami "${@:3}"
+    fi
+    exec "$SECONDBRAIN_BIN" "$@"
+    ;;
+  usage)
+    if [[ "${2:-status}" == push ]]; then
+      exec "$SECONDBRAIN_BIN" usage-push "${@:3}"
+    fi
+    exec "$SECONDBRAIN_BIN" ledger "${@:2}"
+    ;;
+  *)
+    if [[ "$mode" == exoc ]]; then exec "$SECONDBRAIN_BIN" "$@"; fi
+    case "$cmd" in
+      init) exec "$APP_ROOT/../bin/secondbrain-vault" init "${@:2}" ;;
+      start|status|doctor|reusable-command) exec "$SECONDBRAIN_BIN" "$@" ;;
+      msg)
+        [[ $# -ge 2 ]] || invalid 'usage: zovo msg read | post | dm | handoff'
+        exec "$SECONDBRAIN_BIN" org "${@:2}"
+        ;;
+      vault)
+        case "${2:-}" in
+          help|-h|--help) printf '%s\n' 'Usage: zovo vault scan | embed' 'Find a note with zovo memory recall <query>.' ;;
+          scan|embed) exec "$SECONDBRAIN_BIN" "${@:2}" ;;
+          *) invalid 'usage: zovo vault scan | embed' ;;
+        esac
+        ;;
+      addon)
+        if [[ "${2:-}" == --help || "${2:-}" == -h ]]; then
+          printf '%s\n' 'Usage: zovo addon list [--json] [--live] or zovo addon <id> <verb>'
+          exit 0
+        fi
+        [[ "${2:-}" == list || $# -ge 3 ]] || invalid 'usage: zovo addon list [--json] [--live] or zovo addon <id> <verb>'
+        exec "$SECONDBRAIN_BIN" features addon "${@:2}"
+        ;;
+      *) invalid "unknown command '$cmd'. Run zovo help." ;;
+    esac
+    ;;
+esac

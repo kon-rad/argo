@@ -1,5 +1,22 @@
 # Hosts and commands
 
+## Reusable commands
+
+An agent running on a machine can register an executable script with
+`zovo reusable-command register <name> <script>` and run it with
+`zovo reusable-command run <name> [args...]`. The invocation runs directly
+under the caller's local account and uses its existing environment. It does
+not start an agent session. Registration stores a local executable copy inside
+the vault's ignored `.reusable-commands/` directory. Use `list` to see
+the local names and `unregister <name>` to remove a registration.
+
+A paired worker reports command names to the Reusable Commands tab on Hosts. The tab
+shows which machine reported each command and when. It never receives the
+script, its path, its arguments, or its output. Run a command from a session
+on a machine that has registered it. Paired board tickets can launch through
+Agent Dock with an empty command catalog and without the legacy host registry.
+
+
 Enable the nodes module with `MODULES=nodes`.
 
 ## Paired workstations

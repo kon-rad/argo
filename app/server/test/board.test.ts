@@ -1,4 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
@@ -11,6 +13,7 @@ import {
 } from '../src/board.js';
 import { formatCard, formatDetail, HttpBoard, main, parseHermesExport } from '../src/cli-board.js';
 import { agentDatabaseUrl } from '../src/cli-org.js';
+import { runBoardTicket } from '../src/hosts/board-worker.js';
 import { query, setDatabaseUrl } from '../src/db.js';
 import { getAgent, importOrg } from '../src/org.js';
 import { ALL_MODULES, truncateAll } from './helpers.js';
@@ -88,6 +91,47 @@ it('only the selected paired machine can claim a coding card, once', async () =>
   expect(await run('studio', lease)).toBeTruthy();
   expect(await run('studio', { ...lease, result: 'Episode drafted', done: true })).toBeTruthy();
   expect(await run('studio', lease)).toBeNull();
+});
+
+it('runs a paired ticket through the candidate Agent Dock and records completion without a command registry', async () => {
+  const app = createApp({ modules: ALL_MODULES, board: { owner: 'owner' } });
+  const machine = 'board-worker-fixture';
+  const token = randomBytes(32).toString('base64url');
+  const card = await createCard('owner', {
+    title: 'Run the local fixture', assignee: 'cc-writer', work: 'coding', contract: { runOn: machine },
+  });
+  await query('INSERT INTO hc_tokens(token_hash,machine) VALUES ($1,$2)',
+    [createHash('sha256').update(token).digest('hex'), machine]);
+  const vault = await mkdtemp(resolve('paired-board-fixture-'));
+  const server = createServer(app);
+  try {
+    const roster = join(vault, '.agents', 'org');
+    await mkdir(roster, { recursive: true });
+    await writeFile(join(roster, 'org-agents.json'), JSON.stringify({
+      agents: { 'cc-writer': { runtime: 'claude-code', role: 'Writer' } },
+    }));
+    const executable = join(vault, 'fake-claude');
+    await writeFile(executable, [
+      '#!/bin/sh',
+      'test "$ORG_AGENT" = cc-writer || exit 1',
+      'test -z "$SECONDBRAIN_HOST_TOKEN" || exit 1',
+      'for arg do',
+      '  if [ "$arg" = --dangerously-skip-permissions ]; then echo "Ticket completed"; exit 0; fi',
+      'done',
+      'exit 1',
+      '',
+    ].join('\n'), { mode: 0o700 });
+    await writeFile(join(vault, 'secondbrain.json'), JSON.stringify({
+      agentDock: { runtimes: { claude: { command: executable, boardPermissionMode: 'bypassPermissions' } } },
+    }));
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+    expect(await runBoardTicket(origin, token, vault, new AbortController().signal)).toBe(true);
+    expect((await query('SELECT status FROM cards WHERE id=$1', [card.id])).rows[0]).toEqual({ status: 'done' });
+  } finally {
+    if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(vault, { recursive: true, force: true });
+  }
 });
 
 describe('the record', () => {
@@ -584,6 +628,48 @@ describe('cli-board parity: --repo/--ship-now on assign, redo, unknown flags', (
     } finally {
       setDatabaseUrl(ownerUrl);
     }
+  });
+
+  it('records the same create and assign events over the direct CLI and HTTP routes', async () => {
+    const app = createApp({ modules: ALL_MODULES, board: { owner: 'owner' } });
+    const parent = await createCard('owner', { title: 'Prerequisite', board: 'exo' });
+    const created = await run([
+      'create', 'Parity fixture', '--area', 'secondbrain-app', '--project', 'board',
+      '--after', parent.id, '--body', 'Example work', '--json',
+    ]);
+    const cliId = JSON.parse(created.lines[0]!).card.id as string;
+    const api = await request(app).post('/api/board/cards').send({
+      title: 'Parity fixture', area: 'secondbrain-app', project: 'board',
+      body: 'Example work', deps: [parent.id],
+    }).expect(201);
+    const apiId = api.body.card.id as string;
+
+    const assigned = await run(['assign', cliId, 'lena', '--repo', 'reports', '--ship-now']);
+    expect(assigned.code).toBe(0);
+    await request(app).post(`/api/board/cards/${apiId}/assign`).send({
+      assignee: 'lena', repo: 'reports', ship_now: true,
+    }).expect(200);
+
+    const direct = await getCard(cliId);
+    const overHttp = await getCard(apiId);
+    const inspect = ({ card, comments, depends_on, events }: typeof direct) => ({
+      fields: {
+        author: card.created_by, assignee: card.assignee, area: card.area_slug,
+        project: card.project_slug, repo: card.repo, ship: card.ship_now,
+      },
+      prerequisites: depends_on.map(({ id }) => id),
+      events: events.map(({ kind, actor, payload }) => ({
+        kind, actor,
+        payload: kind === 'commented' ? {
+          ...payload, comment: comments.findIndex(({ id }) => id === payload?.comment),
+        } : payload,
+      })),
+      comments: comments.map(({ author, body }) => ({ author, body: body.replaceAll(card.id, '<card>') })),
+    });
+    expect(inspect(direct)).toEqual(inspect(overHttp));
+    expect(direct.events.filter(({ kind }) => kind === 'created')).toHaveLength(1);
+    expect(direct.events.filter(({ kind }) => kind === 'assigned')).toHaveLength(1);
+    expect(direct.depends_on.map(({ id }) => id)).toEqual([parent.id]);
   });
 
   it('an unknown flag is a hard error, not a silent drop', async () => {

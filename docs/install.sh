@@ -101,7 +101,15 @@ Next, make your vault (your notes stay yours; this only creates empty PARA folde
   .secondbrain/bin/secondbrain-vault init .
   cp .env.example .env
   git add -A && git commit -m "new vault"
-  .secondbrain/app/bin/secondbrain        # installs, migrates, builds, starts, opens the browser
+  .secondbrain/app/bin/zovo start         # installs, migrates, builds and starts
+
+Optional: put zovo on your PATH from the vault directory:
+  mkdir -p "$HOME/.local/bin"
+  if [ ! -e "$HOME/.local/bin/zovo" ] && [ ! -L "$HOME/.local/bin/zovo" ]; then
+    ln -s "$(pwd -P)/.secondbrain/app/bin/zovo" "$HOME/.local/bin/zovo"
+  fi
+  export PATH="$HOME/.local/bin:$PATH"
+  zovo help
 
 Then read the two onboarding pages:
   https://kon-rad.github.io/argo/onboarding/02-set-up-your-vault/

@@ -16,7 +16,7 @@ import { ago } from '../lib/time.js';
 import DataTable from '../components/DataTable.js';
 import RegistryApply from './RegistryApply.js';
 
-type TabId = 'matrix' | 'machines' | 'registry' | 'history';
+type TabId = 'matrix' | 'machines' | 'registry' | 'reusable' | 'history';
 
 type Catalog = { revision: string | null; commands: DiscoveredCommand[] };
 type LegacyHistory = { runs: HostCommandHistoryEntry[] };
@@ -85,6 +85,9 @@ interface PreflightResponse {
 const nodesApi = {
   matrix: () => request<CapabilityMatrixResponse>('/nodes/matrix'),
   catalog: () => request<Catalog>('/nodes/commands'),
+  reusable: () => request<{ machines: { machine: string; commands: string[]; reported_at: string }[] }>(
+    '/nodes/reusable-commands',
+  ),
   items: (params: { state?: string; cardId?: string }) =>
     request<{ items: NodeJobItem[] }>('/nodes/items', params),
   itemDetail: (id: string) => request<NodeItemDetail>(`/nodes/items/${encodeURIComponent(id)}`),
@@ -99,7 +102,7 @@ const nodesApi = {
 };
 
 const chip = 'inline-block rounded border px-1.5 py-0.5 text-xs';
-const control = 'rounded border border-[var(--rule)] bg-transparent px-2 py-1 text-sm';
+const control = 'workspace-field text-sm';
 
 const AVAILABILITY: Record<HostAvailability, { label: string; hint: string; tone: string }> = {
   available: { label: 'Available', hint: 'An eligible machine is online with a free slot', tone: 'border-emerald-600 text-emerald-700' },
@@ -318,7 +321,7 @@ function PreflightForm({ personas, machines }: { personas: string[]; machines: s
         </select>
         <button
           type="button"
-          className="rounded border border-[var(--rule)] px-3 py-1 text-sm"
+          className="workspace-control text-sm"
           disabled={!subtype.trim() || check.isPending}
           onClick={() => check.mutate()}
         >
@@ -380,6 +383,14 @@ export default function Hosts() {
     queryFn: nodesApi.catalog,
     refetchInterval: 15_000,
   });
+  const reusable = useQuery({
+    queryKey: ['reusable-commands'],
+    queryFn: nodesApi.reusable,
+    enabled: tab === 'reusable',
+    refetchInterval: 15_000,
+  });
+  const registered = reusable.data?.machines.flatMap(machine =>
+    machine.commands.map(name => ({ name, machine: machine.machine, reportedAt: machine.reported_at }))) ?? [];
   const itemsQuery = useQuery({
     queryKey: ['nodes-items', historyState, cardFilter],
     queryFn: () => nodesApi.items({ state: historyState || undefined, cardId: cardFilter || undefined }),
@@ -449,13 +460,14 @@ export default function Hosts() {
     { id: 'matrix', label: 'Persona & Capability Matrix' },
     { id: 'machines', label: 'Machines & Readiness' },
     { id: 'registry', label: 'Registry & Commands' },
+    { id: 'reusable', label: 'Reusable Commands' },
     { id: 'history', label: 'Unified Run History' },
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5 p-4">
+    <div className="workspace-focus mx-auto max-w-6xl space-y-5 p-[var(--space)]">
       <header className="space-y-1">
-        <h1 className="text-lg font-semibold">Hosts &amp; Capability Matrix</h1>
+        <h1 className="workspace-title">Hosts &amp; Capability Matrix</h1>
         <p className="text-sm text-[var(--ink-dim)]">
           Inspect persona grants, machine tool and credential readiness, apply registry revisions, and monitor unified runs.
           Board tickets live on the <Link className="underline" to="/board">board</Link>.
@@ -793,6 +805,24 @@ export default function Hosts() {
             )}
           </section>
         </div>
+      )}
+
+      {tab === 'reusable' && (
+        <section aria-labelledby="reusable-commands-h" className="space-y-2">
+          <h2 id="reusable-commands-h" className="text-sm font-semibold">Reusable commands</h2>
+          {reusable.isError && <p role="alert">Could not load reusable commands.</p>}
+          {reusable.data && !registered.length && <p>No paired machines have reported reusable commands.</p>}
+          {registered.length > 0 && (
+            <DataTable label="Reusable commands" phone="cards" className="w-full text-sm">
+              <thead><tr><th>Command</th><th>Machine</th><th>Last reported</th></tr></thead>
+              <tbody>
+                {registered.map(({ name, machine, reportedAt }) => (
+                  <tr key={machine + ':' + name}><td><code>{name}</code></td><td>{machine}</td><td>{ago(reportedAt)}</td></tr>
+                ))}
+              </tbody>
+            </DataTable>
+          )}
+        </section>
       )}
 
       {tab === 'history' && (

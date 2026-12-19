@@ -67,6 +67,14 @@ The rule that keeps this clean: **every value that differs between two users is 
 
 **Editing.** The editor saves through `PUT /api/file/source` with an optimistic lock: the file's sha256 when you opened it. If an agent, Obsidian or a git sync changed the file meanwhile, the save comes back as a 409 and nothing is overwritten. Writes go to a temp file and are renamed into place.
 
+### Web appearance
+
+The app header offers spacing, font size and theme as independent controls. Spacing uses an 8, 12 or 16 px scale. Text sizes use rem units and respect the browser's base font setting. Theme follows the system until changed explicitly. Both themes use the same paper, sunken paper, rule and ink tokens in `app/web/src/index.css` and retain the chart palettes.
+
+Use a violet focus indicator, 9 px control corners and thin dividers for new app controls. Keep phone targets at least 44 px tall and phone inputs at least 16 px. Components use native buttons and form controls. Data tables, charts and Markdown retain their own layout rules.
+
+The browser stores only the three appearance values under `zovo.appearance.v1`. Each unset or invalid value uses its default. If storage is unavailable, changes apply to the current session. Appearance does not require a server setting or vault change.
+
 ## 3. Deployment modes
 
 | | `DEPLOYMENT=local` (default) | `DEPLOYMENT=server` |
@@ -81,13 +89,13 @@ One machine can also be a **client** of another's database: set `SECONDBRAIN_DB_
 
 ## 4. Modules
 
-Everything beyond browse, search, the database page and the editor is a module: `ring`, `agents`, `projects`, `org`, `board`, `usage`, `map`, `tv`, `voice`, `livestream`, `media`, `social`, `fund`, `chat`. A module that is not listed in `MODULES`:
+A fresh vault includes browsing, search, database access and editing, plus seven always-on features. See the generated core and add-on lists in [Add-ons](addons.md). Enable a first-party add-on through `MODULES` or the vault’s `addons` settings list. A disabled first-party add-on has these properties in the running server.
 
-- mounts no API routes (`app/server/src/app.ts`),
+- loads no route implementation and mounts no API routes (`app/server/src/addons/runtime.ts` and `app/server/src/app-factory.ts`),
 - shows no nav link,
 - gets no systemd timers from `deploy.sh`.
 
-Module tables are created by migrations whether or not the module is on, so turning one on later needs no migration step. Per-module detail: [modules.md](modules.md). The core features are each described by one manifest (`app/server/src/features/<name>/manifest.ts`: nav, commands, timers, wrappers, env, docs) that `app.ts`, `/api/meta`, the launcher and `deploy.sh` read, so a feature is wired in one place. A wrapper the manifest lists in `remoteWrappers` also runs on a client machine: `secondbrain-vault clis install` reads the generated `app/bin/agent-clis.json` and installs it there as a bundled HTTPS client (today `cli-board`, door 2 of the [board](kanban-board.md#2-the-three-doors)), and every other wrapper as a one-line server-only notice.
+Module tables are created by migrations whether or not the module is on, so turning one on later needs no migration step. Per-module detail: [modules.md](modules.md). The core features are each described by one manifest (`app/server/src/features/<name>/manifest.ts`: nav, commands, timers, wrappers, env, docs) that the app factory, `/api/meta`, the launcher and `deploy.sh` read, so a feature is wired in one place. A wrapper the manifest lists in `remoteWrappers` also runs on a client machine: `secondbrain-vault clis install` reads the generated `app/bin/agent-clis.json` and installs it there as a bundled HTTPS client (today `cli-board`, door 2 of the [board](kanban-board.md#2-the-three-doors)), and every other wrapper as a one-line server-only notice.
 
 ## 5. The agent harness
 

@@ -48,10 +48,8 @@ export const FEATURE_ROUTES: Record<string, ReactElement[]> = {
   ],
   memory: [<Route key="memory" path="/memory" element={<Memory />} />],
   org: [<Route key="org" path="/org/*" element={<Org />} />],
-  board: [
-    <Route key="board" path="/board" element={<BoardPage />} />,
-    <Route key="board-card" path="/board/:cardId" element={<BoardPage />} />,
-  ],
+  // Keep the board mounted while a card is inspected so lane scroll and focus survive.
+  board: [<Route key="board" path="/board/:cardId?" element={<BoardPage />} />],
   usage: [
     <Route key="usage" path="/usage" element={<Usage />} />,
     <Route key="usage-live" path="/usage/live" element={<LiveAgents />} />,

@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import {
   assignCard, blockCard, BoardBus, BoardError, claimCard, commentCard, createToken, driftReport, finishCard, flagCard, getCard, heartbeat, importHermesCards, linkCards, listBoards,
-  listCards, listTokens, moveCard, reclaim, recordRunOutput, revokeToken, type BlockOpts, type CardFilter, type ClaimOpts, type Contract, type FinishOpts, type HermesCard,
+  listCards, listTokens, moveCard, reclaim, recordRunOutput, revokeToken, type BlockOpts, type CardFilter, type ClaimOpts, type FinishOpts, type HermesCard,
 } from './service/index.js';
 import { CLIENT_VERBS, HttpBoard, NODE_CONTROLS_NEED_HTTPS, num, parseVerb, runVerb, str, USAGE, when, type BoardClient } from './cli-core.js';
 import { config } from '../../config.js';
-import { pool, setDatabaseUrl } from '../../db.js';
-import { agentDatabaseUrl } from '../../cli-org.js';
-import { assignTask, createTask, getAgent, OrgError, redoTask, trackerRef } from '../../org.js';
+import { pool } from '../../db.js';
+import { agentDatabaseUrl, selectAgentConnection } from '../../cli-caller.js';
+import { getAgent, OrgError, redoTask, trackerRef } from '../../org.js';
+import { assignBoardTask, createBoardTask, type BoardCreateInput } from './mutations.js';
 
 /**
  * cli-board (also `secondbrain board`): the board from a terminal, for people and agents. Design: docs/board-design.md
@@ -41,14 +42,14 @@ export class DbBoard implements BoardClient {
   }
   show(id: string) { return getCard(id, this.viewer); }
   async create(c: Record<string, unknown>) {
-    const b = c as { title: string; assignee?: string | null; body?: string; contract?: Contract; area?: string; project?: string; feature?: string; board?: string; priority?: number; work?: string; needs?: string; repo?: string; ship_now?: boolean; kind?: string; deps?: string[] };
-    const r = await createTask(await getAgent(this.me), { assignee: b.assignee ?? null, title: b.title, body: b.body, contract: b.contract, ...(await trackerRef(b)), board: b.board, priority: b.priority, type: b.work, needs: b.needs, repo: b.repo, shipNow: b.ship_now, kind: b.kind, deps: b.deps, run: config.env.ORG_RUN });
+    const r = await createBoardTask(await getAgent(this.me), c as unknown as BoardCreateInput, config.env.ORG_RUN);
     return { card: r.card, message: r.message };
   }
   async comment(id: string, body: string) { await commentCard(this.me, id, body); }
   async assign(id: string, assignee: string | null, o: { area?: string; project?: string; feature?: string; work?: string; needs?: string; repo?: string; shipNow?: boolean }) {
     if (assignee === null) return assignCard(this.me, id, null);
-    return (await assignTask(await getAgent(this.me), { taskId: id, assignee, ...(await trackerRef(o)), type: o.work, needs: o.needs, repo: o.repo, shipNow: o.shipNow, run: config.env.ORG_RUN })).card;
+    const { shipNow, ...fields } = o;
+    return (await assignBoardTask(await getAgent(this.me), id, assignee, { ...fields, ship_now: shipNow }, config.env.ORG_RUN)).card;
   }
   async redo(id: string, changes: string, runId?: string) {
     const r = await redoTask(await getAgent(this.me), id, changes, runId);
@@ -77,9 +78,8 @@ export function boardClient(env: NodeJS.ProcessEnv = process.env, fetchFn: typeo
   const url = env.BOARD_URL ?? config.boardUrl;
   const token = env.BOARD_TOKEN ?? config.boardToken;
   if (url && token) return new HttpBoard(url.replace(/\/+$/, ''), token, fetchFn);
-  const agent = env.ORG_AGENT?.trim();
-  if (agent && env.SB_ORG_DB_URL) setDatabaseUrl(agentDatabaseUrl(env.SB_ORG_DB_URL, agent));
-  return new DbBoard(agent || config.orgOwner, agent ? agent : null);
+  const agent = selectAgentConnection(env);
+  return new DbBoard(agent ?? config.orgOwner, agent ?? null);
 }
 
 const HermesDoc = z.object({ id: z.string(), title: z.string() }).passthrough();

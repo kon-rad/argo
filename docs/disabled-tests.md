@@ -246,8 +246,6 @@ Listed in `ci-disabled-test-files.ts` by group (4, 5, 6, 7, 10, 11, 12, 13). Tim
 - `server/test/usage-store.test.ts`
 - `server/test/usage-subscriptions.test.ts`
 - `server/test/usage-sync.test.ts`
-- `server/test/verification-artifact.test.ts`
-- `server/test/verification-runner.test.ts`
 - `server/test/voice.test.ts`
 - `server/test/walk.test.ts`
 - `server/test/zen-proxy.test.ts`

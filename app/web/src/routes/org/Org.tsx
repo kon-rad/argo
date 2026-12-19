@@ -23,8 +23,6 @@ import { useAppTimezone } from '../../lib/useTimezone.js';
  * TV. An agent's page shows its definition, inbox, runs, posts and memory file.
  */
 
-const tab = ({ isActive }: { isActive: boolean }): string =>
-  `px-3 py-1.5 text-sm border-b-2 max-md:inline-flex max-md:min-h-11 max-md:items-center ${isActive ? 'border-[var(--accent)] text-[var(--ink)]' : 'border-transparent text-[var(--ink-dim)] hover:text-[var(--ink)]'}`;
 const POLL_MS = 5000;
 const KIND_LABEL: Record<string, string> = {
   message: '', status: 'status', decision: 'decision', handoff: 'handoff', 'question-for-owner': 'question for you',
@@ -266,17 +264,18 @@ function Channels() {
 
 function Chart() {
   const chart = useQuery({ queryKey: ['org', 'chart'], queryFn: api.orgChart, refetchInterval: 30_000 });
-  if (chart.isError) return <p className="p-4 text-sm">⚠ {chart.error.message}</p>;
+  if (chart.isError) return <p role="alert" className="p-[var(--space)] text-sm text-[var(--warn)]">⚠ {chart.error.message}</p>;
   const d = chart.data;
-  if (!d) return null;
+  if (!d) return <p role="status" className="p-[var(--space)] text-sm text-[var(--ink-dim)]">Loading directory…</p>;
   const human = d.agents.find((a) => a.runtime === 'human');
   const card = (a: OrgChartAgent) => (
-    <Link key={a.name} to={`/org/agents/${a.name}`} className="block rounded border border-[var(--rule)] bg-[var(--paper)] p-2 text-sm hover:border-[var(--accent)]">
+    <Link key={a.name} to={`/org/agents/${a.name}`} className="workspace-panel block p-[var(--space)] text-sm [overflow-wrap:anywhere] hover:border-[var(--accent)]">
       <div className="flex items-center gap-2">
-        <AgentAvatar name={a.name} team={a.team_slug} avatar={a.avatar === undefined ? undefined : a.avatar} size={40} />
-        <span className="rounded px-1.5 py-0.5 text-[0.7rem] font-medium text-white" style={{ background: teamColor(a.team_slug) }}>{a.name}</span>
-        <span className="font-medium">{a.role}</span>
-        {a.is_lead && <span className="text-[0.65rem] text-[var(--ink-faint)]">lead</span>}
+        <AgentAvatar name={a.name} team={a.team_slug} avatar={a.avatar} size={40} />
+        <div className="min-w-0">
+          <p className="font-semibold">{a.name}{a.is_lead && <span className="ml-1.5 text-xs font-normal text-[var(--ink-dim)]">lead</span>}</p>
+          <p>{a.role}</p>
+        </div>
       </div>
       <div className="mt-1 text-xs text-[var(--ink-dim)]">
         {a.runtime}{a.model ? ` · ${a.model}` : ''}{a.reports_to ? ` · reports to ${a.reports_to}` : ''}
@@ -291,20 +290,22 @@ function Chart() {
     </Link>
   );
   return (
-    <div className="h-full overflow-y-auto p-4">
-      {human && <div className="mb-4 max-w-sm">{card(human)}</div>}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div className="workspace-focus h-full overflow-y-auto bg-[var(--paper-sunk)] p-[var(--space)]">
+      <h1 className="workspace-title mb-[var(--space)]">Agent directory</h1>
+      {human && <div className="mb-[var(--space)] max-w-sm">{card(human)}</div>}
+      {!d.agents.length && <p className="text-sm text-[var(--ink-dim)]">No agents configured.</p>}
+      <div className="grid gap-[var(--space)] md:grid-cols-2 xl:grid-cols-4">
         {d.teams.map((t) => {
           const members = d.agents.filter((a) => a.team_slug === t.slug);
           const lead = members.find((a) => a.is_lead);
           return (
-            <section key={t.slug} className="rounded border border-[var(--rule)] p-2">
-              <h2 className="mb-2 flex items-center gap-2 font-semibold tracking-tight">
-                <span className="inline-block h-3 w-3 rounded-full" style={{ background: teamColor(t.slug) }} aria-hidden />
+            <section key={t.slug} className="min-w-0 [overflow-wrap:anywhere]">
+              <h2 className="mb-[calc(var(--space)/2)] flex flex-wrap items-baseline gap-2 text-[1.2rem] font-semibold">
+                <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: teamColor(t.slug) }} aria-hidden />
                 {t.name}
                 <Link to={`/org?channel=${t.slug}`} className="ml-auto text-xs font-normal text-[var(--accent)]">#{t.slug}</Link>
               </h2>
-              <div className="space-y-2">
+              <div className="space-y-[calc(var(--space)/2)]">
                 {lead && card(lead)}
                 {members.filter((a) => !a.is_lead).map(card)}
               </div>
@@ -626,11 +627,11 @@ export default function Org() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <nav className="flex shrink-0 gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--rule)] px-3" aria-label="Org">
-        <NavLink to="/org" end className={tab}>Channels</NavLink>
-        <NavLink to="/org/chart" className={tab}>Org chart</NavLink>
-        <NavLink to="/org/live" className={tab}>Live</NavLink>
-        <NavLink to="/org/approvals" className={tab}>Approvals</NavLink>
-        <NavLink to="/org/runtime" className={tab}>Runtime settings</NavLink>
+        <NavLink to="/org" end className="workspace-tab">Channels</NavLink>
+        <NavLink to="/org/chart" className="workspace-tab">Org chart</NavLink>
+        <NavLink to="/org/live" className="workspace-tab">Live</NavLink>
+        <NavLink to="/org/approvals" className="workspace-tab">Approvals</NavLink>
+        <NavLink to="/org/runtime" className="workspace-tab">Runtime settings</NavLink>
       </nav>
       <div className="min-h-0 flex-1">
         <Routes>

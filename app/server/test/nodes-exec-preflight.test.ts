@@ -695,6 +695,49 @@ describe('Live preflight(), approval gates, and unknown blocking in NodeQueueSer
     assert.deepEqual(readyResult.blockers, []);
   });
 
+  it('keeps ordered persona blockers in preflight and refuses enqueue at the first denial', async () => {
+    const db = new InMemoryNodeQueueDb();
+    const queue = new NodeQueueService(db);
+    const registry = buildTestRegistry('/usr/local/bin/schedule.mjs', 'a'.repeat(64));
+    registry.agents = [{ id: 'writer-bot', commands: [], environments: [], credentialRefs: [], repos: [] }];
+
+    const probes = {
+      'host-a': {
+        machineId: 'host-a',
+        registryRevision: 'r1',
+        tools: { node: 'ok' as const },
+        credentials: { 'social.api-key': 'ready' as const },
+        probedAt: new Date().toISOString(),
+      },
+    };
+    const result = evaluatePreflight(
+      registry,
+      probes,
+      { persona: 'writer-bot', type: 'command', subtype: 'schedule-post', repo: 'example' },
+    );
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.eligibleHosts, ['host-a']);
+    assert.deepEqual(result.blockers.map(blocker => blocker.code), [
+      'command_not_granted', 'environment_not_granted', 'credential_not_granted', 'repo_not_granted',
+    ]);
+
+    await assert.rejects(
+      queue.enqueueItem(
+        { kind: 'agent', id: 'writer-bot', hostId: 'host-a' },
+        {
+          type: 'command',
+          subtype: 'schedule-post',
+          requirements: { repo: 'example' },
+          idempotencyKey: 'post-denied',
+          payload: { draftPath: 'Areas/posts/hello.md', networks: ['x'] },
+        },
+        registry,
+      ),
+      { message: result.blockers[0]!.detail, status: 403 },
+    );
+    assert.equal(db.jobs.length, 0);
+  });
+
   it('enforces owner-required approval gate and credential probes before pollNext can claim', async () => {
     const db = new InMemoryNodeQueueDb();
     const queue = new NodeQueueService(db);

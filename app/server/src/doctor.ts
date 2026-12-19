@@ -13,6 +13,8 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, s
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { config } from './config.js';
+import { catalogEntries, extensionSettings, externalAddonStatus } from './addons/catalog.js';
+import type { ExternalAddons } from './addons/external.js';
 import { pool } from './db.js';
 import { agentClis, enabledManifests } from './features/registry.js';
 import { loadSettingsFile } from './settings-file.js';
@@ -33,6 +35,7 @@ export interface Check {
 }
 
 export interface DoctorOptions {
+  externalAddons?: ExternalAddons;
   modules?: ReadonlySet<string>;
   /** Also run the checks that need the deployed server (timers, last backup). */
   deep?: boolean;
@@ -170,14 +173,14 @@ async function checkFeatures(modules: ReadonlySet<string>, connected: boolean): 
 /** The marker line `secondbrain-vault clis install` (tools/sbclis.py) writes into each wrapper it owns. */
 const CLI_MARK = '# secondbrain-agent-cli:';
 
-/** The first three lines of a regular file, or '' (a directory, an unreadable file). */
+/** Read enough of a wrapper to cover its marker and quoted bundle path. */
 function head(path: string): string {
   try {
     if (!statSync(path).isFile()) return '';
     const fd = openSync(path, 'r');
     try {
-      const buf = Buffer.alloc(512);
-      return buf.subarray(0, readSync(fd, buf, 0, 512, 0)).toString('utf8');
+      const buf = Buffer.alloc(4096);
+      return buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
     } finally {
       closeSync(fd);
     }
@@ -239,12 +242,33 @@ async function checkServer(deep: boolean, connected: boolean): Promise<Check[]> 
   return runServerChecks(connected);
 }
 
+async function addonChecks(opts: DoctorOptions): Promise<Check[]> {
+  const { appRoot, vaultRoot } = config;
+  const statuses = opts.externalAddons?.statuses ?? externalAddonStatus(catalogEntries(appRoot), extensionSettings(vaultRoot).enabled);
+  const checks = statuses.map(({ id, state, reason }) => {
+    const name = `addon:${id}`;
+    if (reason) return fail(name, state, reason, false);
+    return pass(name, state === 'enabled' && !opts.externalAddons ? 'enabled in configuration' : state);
+  });
+  if (opts.deep && opts.externalAddons) {
+    for (const [id, addon] of opts.externalAddons.active) {
+      for (const [name, check] of addon.health) {
+        const key = `addon:${id}:${name}`;
+        const ok = await Promise.resolve().then(check).catch(() => false);
+        checks.push(ok ? pass(key, 'passed') : fail(key, 'health check failed', 'Check the add-on guide and settings.', false));
+      }
+    }
+  }
+  return checks;
+}
+
 export async function runChecks(opts: DoctorOptions = {}): Promise<Check[]> {
   const modules = opts.modules ?? config.modules;
   const checks: Check[] = [checkNode(), await checkDatabase()];
   const connected = checks[1]!.ok;
   checks.push(await checkPgvector(connected), await checkMigrations(connected), checkModules(modules), checkVault(), checkSettings(), checkSync());
   checks.push(...(await checkFeatures(modules, connected)), ...(await checkServer(opts.deep === true, connected)));
+  checks.push(...await addonChecks(opts));
   if (opts.clis) checks.push(...checkAgentClis(opts.clis === true ? {} : opts.clis));
   return checks;
 }

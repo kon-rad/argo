@@ -354,6 +354,60 @@ function isRepoDisabled(registry: HostRegistry, repoId: string): boolean {
   return registry.repositories?.some(r => r.id === repoId && r.enabled === false) ?? false;
 }
 
+/** Check the same persona grants for advisory preflight and live enqueue. */
+function evaluatePersonaGrants(
+  agent: NonNullable<HostRegistry['agents']>[number],
+  type: string,
+  subtype: string,
+  requirements: NodeItemRequirements,
+): { approvalMode: 'auto' | 'owner-required'; blockers: PreflightBlocker[] } {
+  let approvalMode: 'auto' | 'owner-required' = 'auto';
+  const blockers: PreflightBlocker[] = [];
+  if (type === 'command') {
+    const grantEntry = agent.commands.find(entry => normalizeAgentCommand(entry).id === subtype);
+    if (!grantEntry) {
+      blockers.push({
+        scope: 'persona',
+        code: 'command_not_granted',
+        detail: `Persona '${agent.id}' is not granted command '${subtype}'`,
+      });
+    } else {
+      approvalMode = normalizeAgentCommand(grantEntry).approval;
+    }
+  }
+  if (requirements.environment && agent.environments) {
+    if (!agent.environments.includes(requirements.environment)) {
+      blockers.push({
+        scope: 'persona',
+        code: 'environment_not_granted',
+        detail: `Persona '${agent.id}' is not granted environment '${requirements.environment}'`,
+      });
+    }
+  }
+  if (agent.credentialRefs) {
+    for (const ref of requirements.credentialRefs ?? []) {
+      if (!agent.credentialRefs.includes(ref)) {
+        blockers.push({
+          scope: 'persona',
+          code: 'credential_not_granted',
+          detail: `Persona '${agent.id}' is not granted credentialRef '${ref}'`,
+          credentialRef: ref,
+        });
+      }
+    }
+  }
+  if (requirements.repo && agent.repos) {
+    if (!agent.repos.some(r => r.repo === requirements.repo)) {
+      blockers.push({
+        scope: 'persona',
+        code: 'repo_not_granted',
+        detail: `Persona '${agent.id}' is not granted repository '${requirements.repo}'`,
+      });
+    }
+  }
+  return { approvalMode, blockers };
+}
+
 /**
  * Pure preflight evaluation: (persona grants) ∧ (machine declarations) ∧ (node_host_probes).
  */
@@ -423,48 +477,9 @@ export function evaluatePreflight(
         detail: `Persona '${query.persona}' is not in the registry`,
       });
     } else {
-      if (query.type === 'command') {
-        const grantEntry = agent.commands.find(entry => normalizeAgentCommand(entry).id === query.subtype);
-        if (!grantEntry) {
-          blockers.push({
-            scope: 'persona',
-            code: 'command_not_granted',
-            detail: `Persona '${agent.id}' is not granted command '${query.subtype}'`,
-          });
-        } else {
-          approvalMode = normalizeAgentCommand(grantEntry).approval;
-        }
-      }
-      if (derived.requirements.environment && agent.environments) {
-        if (!agent.environments.includes(derived.requirements.environment)) {
-          blockers.push({
-            scope: 'persona',
-            code: 'environment_not_granted',
-            detail: `Persona '${agent.id}' is not granted environment '${derived.requirements.environment}'`,
-          });
-        }
-      }
-      if (agent.credentialRefs) {
-        for (const ref of derived.requirements.credentialRefs ?? []) {
-          if (!agent.credentialRefs.includes(ref)) {
-            blockers.push({
-              scope: 'persona',
-              code: 'credential_not_granted',
-              detail: `Persona '${agent.id}' is not granted credentialRef '${ref}'`,
-              credentialRef: ref,
-            });
-          }
-        }
-      }
-      if (derived.requirements.repo && agent.repos) {
-        if (!agent.repos.some(r => r.repo === derived.requirements.repo)) {
-          blockers.push({
-            scope: 'persona',
-            code: 'repo_not_granted',
-            detail: `Persona '${agent.id}' is not granted repository '${derived.requirements.repo}'`,
-          });
-        }
-      }
+      const decision = evaluatePersonaGrants(agent, query.type, query.subtype, derived.requirements);
+      approvalMode = decision.approvalMode;
+      blockers.push(...decision.blockers);
     }
   }
 
@@ -1056,39 +1071,10 @@ export class NodeQueueService {
       if (!agent) {
         throw new HostServiceError(403, `Unknown persona '${personaId}'`);
       }
-      if (input.type === 'command') {
-        const grantEntry = agent.commands.find(entry => normalizeAgentCommand(entry).id === input.subtype);
-        if (!grantEntry) {
-          throw new HostServiceError(403, `Persona '${agent.id}' is not granted command '${input.subtype}'`);
-        }
-        approvalMode = normalizeAgentCommand(grantEntry).approval;
-      }
-      if (derived.requirements.environment && agent.environments) {
-        if (!agent.environments.includes(derived.requirements.environment)) {
-          throw new HostServiceError(
-            403,
-            `Persona '${agent.id}' is not granted environment '${derived.requirements.environment}'`,
-          );
-        }
-      }
-      if (agent.credentialRefs) {
-        for (const ref of derived.requirements.credentialRefs ?? []) {
-          if (!agent.credentialRefs.includes(ref)) {
-            throw new HostServiceError(
-              403,
-              `Persona '${agent.id}' is not granted credentialRef '${ref}'`,
-            );
-          }
-        }
-      }
-      if (derived.requirements.repo && agent.repos) {
-        if (!agent.repos.some(r => r.repo === derived.requirements.repo)) {
-          throw new HostServiceError(
-            403,
-            `Persona '${agent.id}' is not granted repository '${derived.requirements.repo}'`,
-          );
-        }
-      }
+      const decision = evaluatePersonaGrants(agent, input.type, input.subtype, derived.requirements);
+      const denied = decision.blockers[0];
+      if (denied) throw new HostServiceError(403, denied.detail);
+      approvalMode = decision.approvalMode;
     }
 
     const initialState = approvalMode === 'owner-required' ? 'awaiting_approval' : 'queued';

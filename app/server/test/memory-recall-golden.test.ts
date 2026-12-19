@@ -1,8 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { main as memoryMain } from '../src/cli-memory.js';
+import { main as orgMain } from '../src/cli-org.js';
 import { query } from '../src/db.js';
+import { embedVault } from '../src/embeddings/embed.js';
+import * as embeddingFactory from '../src/embeddings/factory.js';
 import { importOrg } from '../src/org.js';
-import { listFacts, recallFacts, remember } from '../src/org-powers.js';
+import { listFacts, recallFacts, remember, type RecallHit } from '../src/org-powers.js';
+import { resetSettings } from '../src/settings.js';
+import { fakeProvider } from './embedProvider.js';
 import { truncateAll } from './helpers.js';
 
 /**
@@ -96,5 +104,58 @@ describe('the memory CLI', () => {
     expect(await memoryMain(['retire', String(listed[0]!.id), 'no longer true'], out)).toBe(0);
     expect(lines.join('\n')).toBe(`fact #${listed[0]!.id} closed`);
     expect((await listFacts({ all: true }))[0]!.valid_to).not.toBeNull();
+  });
+});
+
+
+describe('recall vault privacy across CLI entry points', () => {
+  const paths = ['Projects/public.md', 'Areas/settings-private/note.md', 'Areas/env-private/note.md', 'Areas/example/.env'];
+  let fixture: string;
+
+  beforeEach(async () => {
+    fixture = mkdtempSync(join(tmpdir(), 'recall-settings-'));
+    const settingsPath = join(fixture, 'secondbrain.json');
+    writeFileSync(settingsPath, JSON.stringify({ memory: { exclude: ['Areas/settings-private/'] } }));
+    vi.stubEnv('SECONDBRAIN_SETTINGS', settingsPath);
+    vi.stubEnv('ORG_RECALL_EXCLUDE', ' Areas/env-private/ ');
+    resetSettings();
+    for (const path of paths) {
+      await query(
+        `INSERT INTO vault_files (path,parent_path,name,title,ext,is_markdown,size_bytes,mtime,content_hash,body)
+         VALUES ($1,'',$2,$1,'.md',true,30,now(),$1,'Sourdough starter with flour.')`,
+        [path, path.split('/').at(-1)],
+      );
+    }
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    resetSettings();
+    rmSync(fixture, { recursive: true, force: true });
+  });
+
+  it.each(['keyword', 'hybrid'] as const)('excludes settings, env and default paths during %s recall', async (mode) => {
+    const warning = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const provider = fakeProvider();
+    const getProvider = vi.spyOn(embeddingFactory, 'defaultEmbeddingProvider');
+    if (mode === 'hybrid') {
+      await embedVault({ provider, maxChunkTokens: 200, overlapTokens: 20, batchSize: 8 });
+      getProvider.mockReturnValue(provider);
+    } else {
+      getProvider.mockImplementation(() => { throw new Error('no embedding provider'); });
+    }
+    const callsBefore = provider.calls;
+    const results: RecallHit[][] = [];
+    for (const main of [memoryMain, orgMain]) {
+      const stdout: string[] = [];
+      expect(await main(['recall', 'sourdough', '--json', '--limit', '4'], (s) => stdout.push(s))).toBe(0);
+      results.push(JSON.parse(stdout.join('')) as RecallHit[]);
+    }
+    expect(getProvider).toHaveBeenCalledTimes(2);
+    expect(provider.calls - callsBefore).toBe(mode === 'hybrid' ? 2 : 0);
+    expect(warning).toHaveBeenCalledWith('deprecated: use `secondbrain memory recall`; this alias goes in one release.');
+    expect(results[0]?.map((hit) => hit.ref)).toEqual([paths[0]]);
+    expect(results[1]).toEqual(results[0]);
   });
 });

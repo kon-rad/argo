@@ -98,8 +98,6 @@ export const DISABLED_SERVER_TEST_FILES: readonly string[] = [
   'test/walk.test.ts',
 
   // Group 12: CI verification harness
-  'test/verification-artifact.test.ts',
-  'test/verification-runner.test.ts',
 ];
 
 export const DISABLED_WEB_TEST_FILES: readonly string[] = [

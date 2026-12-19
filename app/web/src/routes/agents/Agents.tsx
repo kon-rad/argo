@@ -7,9 +7,6 @@ import ZenChat from './ZenChat.js';
  * Agents: chats with Claude Code or zen-agent on the
  * server (the Chat tab, with a harness switch), and the history of every Hermes conversation.
  */
-const tab = ({ isActive }: { isActive: boolean }): string =>
-  `px-3 py-1.5 text-sm border-b-2 max-md:inline-flex max-md:min-h-11 max-md:items-center ${isActive ? 'border-[var(--accent)] text-[var(--ink)]' : 'border-transparent text-[var(--ink-dim)] hover:text-[var(--ink)]'}`;
-
 export default function Agents() {
   const location = useLocation();
   // The Chat tab covers both harnesses: /agents/chat and /agents/zen.
@@ -17,8 +14,8 @@ export default function Agents() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <nav className="flex shrink-0 gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--rule)] px-3" aria-label="Agents">
-        <Link to="/agents/chat" aria-current={onChat ? 'page' : undefined} className={tab({ isActive: onChat })}>Chat</Link>
-        <NavLink to="/agents/history" className={tab}>History</NavLink>
+        <Link to="/agents/chat" aria-current={onChat ? 'page' : undefined} className="workspace-tab">Chat</Link>
+        <NavLink to="/agents/history" className="workspace-tab">History</NavLink>
       </nav>
       <div className="min-h-0 flex-1">
         <Routes>

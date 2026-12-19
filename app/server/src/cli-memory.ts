@@ -1,13 +1,13 @@
 import { exitFlushed } from './cli-exit.js';
 import { z } from 'zod';
 import { config } from './config.js';
-import { pool, setDatabaseUrl } from './db.js';
+import { pool } from './db.js';
 import { areaFlag, getAgent, createTask, OrgError } from './org.js';
-import { factById, factStats, forget, listFacts, recallFacts, recallMemoryFiles, remember, type Fact, type RecallHit } from './org-powers.js';
+import { factById, factStats, forget, listFacts, remember, type Fact } from './org-powers.js';
 import { runCapture } from './memory-capture.js';
-import { recallVault } from './recall.js';
-import { settings } from './settings.js';
-import { agentDatabaseUrl, identityName, parseArgs } from './cli-org.js';
+import { assembleRecallHits, recallVault } from './recall.js';
+import { selectAgentConnection } from './cli-caller.js';
+import { parseArgs } from './cli-args.js';
 
 /**
  * `secondbrain memory` (docs/memory.md, engine core v2 phase 6): the one door onto the shared memory.
@@ -87,20 +87,16 @@ async function main(argv: string[], out: (s: string) => void = console.log): Pro
   // The vault arm runs on the app's own connection (sb_org has no grant on the index), before any switch to a bot's.
   // The capture loop also stays on the app's own connection: it writes as the table owner, and memory_facts' write
   // policy would refuse an agent identity.
-  const vaultHits = sub === 'recall' && pos[0] ? await recallVault(pos[0], num(opts.limit, 'limit') ?? 8, process.env, settings().memory.exclude) : null;
-  if (sub !== 'capture' && config.env.ORG_AGENT?.trim() && config.env.SB_ORG_DB_URL) setDatabaseUrl(agentDatabaseUrl(config.env.SB_ORG_DB_URL, identityName()));
-  const me = async (): Promise<{ name: string }> => (config.env.ORG_AGENT?.trim() ? await getAgent(identityName()) : { name: config.orgOwner });
+  const vaultHits = sub === 'recall' && pos[0] ? await recallVault(pos[0], num(opts.limit, 'limit') ?? 8) : [];
+  const agent = sub === 'capture' ? undefined : selectAgentConnection(config.env);
+  const me = async (): Promise<{ name: string }> => (agent ? await getAgent(agent) : { name: config.orgOwner });
 
   switch (sub) {
     case 'recall': {
       const [q] = pos;
       if (!q) throw new OrgError('recall "<query>" [--area a] [--limit N]');
       const limit = num(opts.limit, 'limit') ?? 8;
-      const hits: RecallHit[] = [
-        ...(await recallFacts(q, { area: areaFlag(str(opts.area), str(opts.project)), limit })),
-        ...recallMemoryFiles(config.vaultRoot, q, Math.ceil(limit / 2)),
-        ...(vaultHits ?? []),
-      ];
+      const hits = await assembleRecallHits(q, config.vaultRoot, { area: areaFlag(str(opts.area), str(opts.project)), limit }, vaultHits);
       if (json) return (out(JSON.stringify(hits, null, 2)), 0);
       if (!hits.length) return (out('nothing found; try other words, or it is not written down yet'), 0);
       for (const h of hits) out(`[${h.source}] ${h.ref}${h.title && h.source !== 'memory' ? `  ${h.title}` : ''}\n  ${h.text.replace(/\s+/g, ' ').slice(0, 400)}`);

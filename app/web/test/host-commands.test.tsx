@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import Hosts from '../src/routes/Hosts.js';
 import HostCommands from '../src/routes/HostCommands.js';
 
 const sha = 'a'.repeat(64);
@@ -93,4 +94,20 @@ describe('Host commands page', () => {
     render(<QueryClientProvider client={qc}><MemoryRouter><HostCommands /></MemoryRouter></QueryClientProvider>);
     expect((await screen.findAllByRole('alert')).length).toBe(2);
   });
+});
+
+it('lists reusable commands from the mounted Hosts page', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === '/api/nodes/reusable-commands') return Response.json({
+      machines: [{ machine: 'script-host', commands: ['render-notes'], reported_at: '2026-11-30T01:00:00Z' }],
+    });
+    return new Response('{}', { status: 404 });
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><Hosts /></MemoryRouter></QueryClientProvider>);
+  fireEvent.click(screen.getByRole('tab', { name: 'Reusable Commands' }));
+  const table = await screen.findByRole('table', { name: 'Reusable commands' });
+  expect(within(table).getByText('render-notes')).toBeTruthy();
+  expect(within(table).getByText('script-host')).toBeTruthy();
+  expect(within(table).queryByRole('button')).toBeNull();
 });

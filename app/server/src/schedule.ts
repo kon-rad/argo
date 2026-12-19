@@ -4,6 +4,15 @@ import { log } from './logger.js';
 import * as queue from './queue.js';
 import { createRun, runConnector, type SourceRow } from './runner.js';
 
+/** Schedule a recurring job on the serving process and provide its stop handle. */
+export function schedulePeriodic(periodMs: number, job: () => void | Promise<void>, onError: (error: unknown) => void) {
+  const timer = setInterval(() => {
+    void Promise.resolve().then(job).catch(onError);
+  }, periodMs);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 /**
  * Periodic rescan + re-embed. On a local install a rescan is a button; on the server
  * the vault is rewritten underneath the app every 30 minutes by the git
@@ -31,10 +40,7 @@ export function startAutoSync(connectors: ConnectorRegistry, intervalMinutes: nu
     }
   };
 
-  const timer = setInterval(() => {
-    tick().catch((err) => log.warn('scheduled sync failed:', err));
-  }, intervalMinutes * 60_000);
-  timer.unref();
+  const stop = schedulePeriodic(intervalMinutes * 60_000, tick, (err) => log.warn('scheduled sync failed:', err));
   log.info(`auto-sync every ${intervalMinutes} min (vault scan, then embeddings)`);
-  return () => clearInterval(timer);
+  return stop;
 }

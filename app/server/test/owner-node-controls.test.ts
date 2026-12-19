@@ -100,8 +100,9 @@ describe('owner node command over board HTTPS', () => {
     await post(CARD, { ...body, payload: { text: 'different' } }).expect(409);
     await post(OTHER_CARD, body).expect(409);
     const rows = (await pool.query('SELECT card_id, target_machine, source_kind, payload FROM node_jobs')).rows;
+    // Persona authorizes the enqueue above. The command payload must match its declared input schema.
     expect(rows).toEqual([{ card_id: CARD, target_machine: 'worker-a', source_kind: 'owner',
-      payload: { text: 'one two three', persona: 'analyst' } }]);
+      payload: body.payload }]);
   });
 
   it('keeps the persona grant and disabled-command checks', async () => {

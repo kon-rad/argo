@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAppTimezone } from './lib/useTimezone.js';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Browse from './routes/Browse.js';
+import AddonPage from './routes/AddonPage.js';
 import Search from './routes/Search.js';
 import VectorSearch from './routes/VectorSearch.js';
 import Database from './routes/Database.js';
@@ -23,6 +24,7 @@ const MapPage = lazy(() => import('./routes/Map.js'));
 import Login from './routes/Login.js';
 import { api, AUTH_EXPIRED_EVENT, type AppMeta, type FeatureNav } from './lib/api.js';
 import SearchBox from './components/SearchBox.js';
+import Appearance, { useAppearance } from './components/Appearance.js';
 import IndexStatus from './components/IndexStatus.js';
 import SyncChip from './components/SyncChip.js';
 import FriendlyButton from './components/FriendlyButton.js';
@@ -37,6 +39,7 @@ const navClass = ({ isActive }: { isActive: boolean }): string =>
   `px-2 py-1 rounded ${isActive ? 'text-[var(--ink)] bg-[var(--paper-sunk)]' : 'text-[var(--ink-dim)] hover:text-[var(--ink)]'}`;
 
 export default function App() {
+  const appearance = useAppearance();
   const queryClient = useQueryClient();
   const auth = useQuery({ queryKey: ['auth'], queryFn: api.me, staleTime: Infinity, retry: false });
 
@@ -66,10 +69,10 @@ export default function App() {
       />
     );
   }
-  return <Shell loginRequired={auth.data?.required ?? false} />;
+  return <Shell loginRequired={auth.data?.required ?? false} appearance={appearance} />;
 }
 
-function Shell({ loginRequired }: { loginRequired: boolean }) {
+function Shell({ loginRequired, appearance }: { loginRequired: boolean; appearance: ReturnType<typeof useAppearance> }) {
   const queryClient = useQueryClient();
   // Which optional pages and note links this install has; nothing until it answers.
   const meta = useQuery({ queryKey: ['meta'], queryFn: api.meta, staleTime: Infinity });
@@ -142,7 +145,7 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[var(--rule)] px-3 py-2">
+      <header className="app-header relative flex shrink-0 flex-wrap items-center border-b border-[var(--rule)]">
         <Link to="/" className="inline-flex min-h-11 items-center font-semibold tracking-tight whitespace-nowrap md:min-h-0">
           Second Brain
         </Link>
@@ -162,10 +165,10 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
           onSubmit={(q) => navigate(`/search?q=${encodeURIComponent(q)}`)}
         />
 
-        <nav className="flex items-center gap-1">
+        <nav aria-label="Sections" className="flex items-center gap-1">
           {/* Menus list only the pages this install has; an empty menu is not shown. */}
           {sections.map(([label, items]) => (
-            <NavMenu key={label} label={label} items={items} />
+            <NavMenu key={label} label={label} items={items} current={here} />
           ))}
           {/* Only where a launch script is configured; the server never mounts the route. */}
           {!loginRequired && meta.data?.robot && <FriendlyButton />}
@@ -196,6 +199,7 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
           <ShortcutsHelp shortcuts={shortcuts} go={goShortcuts} open={helpOpen} onOpenChange={setHelpOpen} build={meta.data} />
         </div>
         </div>
+        <Appearance {...appearance} />
       </header>
 
       {modules.has('chat') && chatOpen && (
@@ -241,6 +245,9 @@ function Shell({ loginRequired }: { loginRequired: boolean }) {
           {modules.has('ring') && <Route path="/ring" element={<Ring />} />}
           {/* Core features' pages, for the modules that are on (features.tsx; the nav comes from the server's manifests). */}
           {[...modules].flatMap((m) => FEATURE_ROUTES[m] ?? [])}
+          {(meta.data?.nav ?? []).filter(({ path }) => /^\/addons\/[a-z][a-z0-9-]*$/.test(path)).map(({ path }) => (
+            <Route key={path} path={path} element={<AddonPage id={path.slice('/addons/'.length)} />} />
+          ))}
           {modules.has('tv') && <Route path="/tv" element={<Tv />} />}
           {modules.has('media') && <Route path="/media" element={<Media />} />}
           {modules.has('uploads') && <Route path="/uploads" element={<Uploads />} />}
